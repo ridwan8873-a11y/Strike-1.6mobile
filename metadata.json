@@ -1,0 +1,6 @@
+{
+  "name": "Strike 1.6 Mobile",
+  "description": "Game FPS taktis klasik bergaya CS 1.6 untuk Android dalam mode miring (landscape), lengkap dengan lobby, skin senjata, dan map ikonik.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
