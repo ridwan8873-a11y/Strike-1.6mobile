@@ -168,61 +168,59 @@ export function applyChristmasDecorations({
       fogDensity: 0.0041,
     };
 
-    // Christmas trees at T Spawn (East), CT Spawn (SW), Top Mid, Site A (South) & Site B (NW)
+    // Christmas trees at CT Spawn (North), T Spawn (South), Mid, Site A & Site B
     treeSpots.push(
-      [53, 0, -17, 1.05],
-      [53, 0, 17, 1.05],
-      [-51, 0, 46, 1.0],
-      [-28, 0, 49, 0.95],
-      [30, 0, 8, 0.9],
-      [13, 0, 35, 1.0],
-      [-52, 0, -48, 1.0]
+      [0, 0, -48, 1.05], // CT Spawn Plaza
+      [0, 0, 48, 1.05], // T Spawn Plaza
+      [-36, 0, 10, 1.0], // Site A Fountain Courtyard
+      [44, 0, -8, 1.0], // Site B Courtyard
+      [10, 0, -2, 0.95], // Middle near Mid Box
+      [-20, 0, 46, 0.95], // T-Ramp Approach
+      [20, 0, -42, 0.95] // CT-Arcade Entrance
     );
 
-    // Wreaths on Top Mid arch, A Ramp arch, B Short arch, Market doors, Connector & Ticket Booth
+    // Wreaths on Mid Doors arch, CT-Bee arch, Lanes 2, Apartments & Courtyard arches
     wreathSpots.push(
-      [36.15, 5.3, -4, Math.PI / 2],
-      [27.25, 5.6, 29, Math.PI / 2],
-      [-23.15, 5.4, -18, Math.PI / 2],
-      [-44, 4.3, 9.05, 0],
-      [-35.5, 4.3, -13.05, 0],
-      [8, 5.0, -2.45, 0],
-      [-21, 3.0, 41.35, 0]
+      [0, 4.4, -14.1, 0], // Mid Doors Arch
+      [42, 4.4, -15.1, 0], // CT-Bee Arch
+      [14.1, 4.4, 0, Math.PI / 2], // Lanes 2 Entrance Arch
+      [-39.1, 3.8, 0, Math.PI / 2], // Apartments Exit Balcony Arch
+      [0, 4.4, 14.1, 0], // Lower Mid Entrance Arch
+      [-42, 4.4, 24.1, 0], // Site A South Entrance Arch
+      [42, 4.4, 18.1, 0] // Site B South Entrance Arch
     );
 
-    // Festive Christmas lights across East-West Mirage walls, Palace, Apartments, Market & Mid
-    addLightString(55, 5.6, -18, 55, 5.6, 18, 14); // T Spawn East courtyard
-    addLightString(-55, 5.4, 26, -55, 5.4, 48, 10); // CT Spawn SW wall
-    addLightString(13, 5.2, 10.7, 34, 5.2, 10.7, 10); // South Mid divider wall
-    addLightString(9, 5.2, -22.7, 34, 5.2, -22.7, 11); // North Mid divider wall
-    addLightString(-22, 4.4, -37.2, 14, 4.4, -37.2, 13); // B Apartments South windows
-    addLightString(-30.2, 4.2, -50, -30.2, 4.2, -39, 7); // Apartments Balcony over B
-    addLightString(7.8, 4.6, 40, 7.8, 4.6, 50, 7); // Palace Balcony over A
-    addLightString(-12, 4.6, 52, 12, 4.6, 52, 10); // Bombsite A South wall
-    addLightString(-52, 4.6, -11.0, -34, 4.6, -11.0, 8); // Market North wall facing Site B
-    addLightString(-18, 2.3, -14.0, 2, 2.3, -14.0, 8); // Catwalk parapet facing Mid
+    // Festive Christmas lights across Mid Doors, Catwalk, Apartments, Fountain & Spawns
+    addLightString(-10, 5.2, -14, 10, 5.2, -14, 12); // Mid Doors wall
+    addLightString(-9.8, 2.6, -14, -9.8, 2.6, 2, 9); // Catwalk parapet facing Mid
+    addLightString(-39.2, 2.8, -4, -39.2, 2.8, 4, 7); // Apartments Balcony overlooking Site A
+    addLightString(-48, 4.2, 8, -40, 4.2, 14, 8); // Site A Market stalls
+    addLightString(36, 5.2, 2, 52, 5.2, 2, 10); // Site B Fortress battlements
+    addLightString(-6, 5.4, -60, 14, 5.4, -60, 12); // CT Spawn North wall
+    addLightString(-6, 5.4, 60, 14, 5.4, 60, 12); // T Spawn South wall
+    addLightString(24, 5.2, -34, 40, 5.2, -34, 10); // CT Arcade colonnade
 
-    // Gift boxes across Site A, Site B, Market, Apartments, Mid & Spawns
+    // Gift boxes across Site A Fountain, Site B Pillar, Mid Box & Spawns
     giftSpots.push(
-      [51.4, 0, -15.5, 0.25, 1.0],
-      [51.4, 0, 15.5, -0.3, 1.0],
-      [-49.5, 0, 44.5, 0.4, 1.0],
-      [4.2, 0, 34.0, 0.35, 1.0], // Site A Triple Box
-      [-0.8, 0, 44.0, -0.2, 0.9], // Site A Default
-      [-34.0, 0, -32.4, 0.3, 1.0], // Site B Van
-      [-38.8, 0, -29.0, -0.35, 0.85], // Site B Pillar
-      [-43.0, 0.04, 0.2, 0.2, 0.9], // Inside Market
-      [-4.0, 2.0, -45.0, 0.4, 0.8], // Inside Apartments
-      [15.8, 0, -2.0, -0.3, 0.9] // Top Mid Box
+      [-4, 0, -48, 0.2, 1.0], // CT Spawn
+      [8, 0, -48, -0.25, 0.9],
+      [-4, 0, 48, 0.3, 1.0], // T Spawn
+      [8, 0, 48, -0.2, 0.9],
+      [-44, 0.85, 5.4, 0.15, 0.9], // Site A Fountain Rim
+      [-44, 0.85, -1.4, -0.2, 0.9],
+      [2.0, 0, -2.0, 0.3, 1.0], // Mid Box
+      [44, 0, -2.5, -0.3, 1.0], // Site B Center Pillar
+      [41.5, 0, 4.2, 0.25, 0.85],
+      [-36, 1.8, 2.0, 0.3, 0.9] // Inside Apartments
     );
 
     // Warm festive Arabian Winter night lighting (low count for Android FPS)
     const midWarm = new THREE.PointLight(0xffb454, 2.6, 34, 1.4);
-    midWarm.position.set(5, 7.5, -4);
+    midWarm.position.set(0, 6.8, 0);
     const siteAWarm = new THREE.PointLight(0xffa94d, 2.4, 30, 1.4);
-    siteAWarm.position.set(1, 6.8, 38);
+    siteAWarm.position.set(-44, 6.8, 2);
     const siteBWarm = new THREE.PointLight(0xffa94d, 2.4, 30, 1.4);
-    siteBWarm.position.set(-42, 6.8, -32);
+    siteBWarm.position.set(44, 6.8, 2);
     group.add(midWarm, siteAWarm, siteBWarm);
   } else if (mapId === 'jade_ruins') {
     // =========================================================================

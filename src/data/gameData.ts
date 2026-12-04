@@ -25,11 +25,11 @@ export const MAPS: MapInfo[] = [
   },
   {
     id: 'kasbah',
-    name: 'Oasis Kasbah',
-    title: 'Oasis Kasbah — Arabian Winter',
-    environment: 'Malam Natal Hangat · Istana · Pasar · Alun-Alun · Site A & B',
+    name: 'Oasis Kasbah (de_oasis)',
+    title: 'de_oasis — Kasbah Arabian Winter',
+    environment: 'Air Mancur Site A · Underpass & Mid Doors · CT-Arcade Site B',
     description:
-      'Benteng kota Maroko dengan atmosfer Arabian Winter: lampu Natal di lorong dan bangunan, pohon Natal di spawn, serta dekorasi meriah di Site A, B, Pasar, dan Balkon.',
+      'Layout kompetitif de_oasis 128x128m: CT-Spawn di atas, T-Spawn di bawah, Middle dengan Mid Doors & Underpass di tengah, Bombsite A (Air Mancur & Apartemen) di kiri, dan Bombsite B (CT-Arcade & Lanes 2) di kanan.',
     image: '/src/assets/images/map_kasbah_thumb_1796377767014.jpg',
     recommendedMode: 'Mode Bom C4 5v5',
   },

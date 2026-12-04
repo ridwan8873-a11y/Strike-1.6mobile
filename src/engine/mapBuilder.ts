@@ -700,13 +700,19 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     ];
     waypoints = navNodes.map((n) => n.pos);
   } else if (mapId === 'kasbah') {
+    // =========================================================================
+    // DE_OASIS / OASIS KASBAH — 128x128m BALANCED COMPETITIVE SCHEMATIC
+    // CT-Spawn (North: -Z), T-Spawn (South: +Z), Middle (Center),
+    // Bombsite A with Fountain & Apartments (West: -X),
+    // Bombsite B with CT-Arcade & Lanes 2 (East: +X).
+    // =========================================================================
     skyColor = 0x67b8f4;
     fogColor = 0xe5d4b7;
-    fogDensity = 0.0034;
-    tSpawnYaw = Math.PI / 2; // T Spawn on East facing West (-X)
-    ctSpawnYaw = -Math.PI * 0.35; // CT Spawn on South-West facing East-North-East toward Jungle & A
+    fogDensity = 0.0032;
+    tSpawnYaw = Math.PI; // T Spawn at South facing North (-Z)
+    ctSpawnYaw = 0; // CT Spawn at North facing South (+Z)
 
-    const floorTex = registerTexture(createMapTexture('mirage_cobble', 34, 34, maxAnisotropy));
+    const floorTex = registerTexture(createMapTexture('mirage_cobble', 36, 36, maxAnisotropy));
     const tileTex = registerTexture(createMapTexture('mirage_tile', 18, 18, maxAnisotropy));
     const marketTileTex = registerTexture(createMapTexture('mirage_market_tile', 6, 6, maxAnisotropy));
     const wallTex = registerTexture(createMapTexture('mirage_stucco', 3.5, 1.8, maxAnisotropy));
@@ -718,6 +724,7 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const carpetTex = registerTexture(createMapTexture('mirage_carpet', 3, 6, maxAnisotropy));
     const redAwningTex = registerTexture(createMapTexture('awning_red', 3, 1, maxAnisotropy));
     const cobaltAwningTex = registerTexture(createMapTexture('awning_cobalt', 3, 1, maxAnisotropy));
+    const waterTex = registerTexture(createMapTexture('aztec_water', 8, 8, maxAnisotropy));
 
     const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.88, metalness: 0.02 });
     const tileMat = new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.84, metalness: 0.03 });
@@ -731,6 +738,7 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const carpetMat = new THREE.MeshStandardMaterial({ map: carpetTex, roughness: 0.9, metalness: 0.02 });
     const redAwningMat = new THREE.MeshStandardMaterial({ map: redAwningTex, roughness: 0.85, side: THREE.DoubleSide });
     const cobaltAwningMat = new THREE.MeshStandardMaterial({ map: cobaltAwningTex, roughness: 0.85, side: THREE.DoubleSide });
+    const waterMat = new THREE.MeshStandardMaterial({ map: waterTex, roughness: 0.15, metalness: 0.08, transparent: true, opacity: 0.82 });
     const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2f8545, roughness: 0.82 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9 });
     const potMat = new THREE.MeshStandardMaterial({ color: 0xb45a3a, roughness: 0.82 });
@@ -748,6 +756,7 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       carpetMat,
       redAwningMat,
       cobaltAwningMat,
+      waterMat,
       foliageMat,
       trunkMat,
       potMat
@@ -778,259 +787,248 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       }
     };
 
-    // Sub-ground safety floor + y = 0 slabs split cleanly around Underpass trench (x: -10..-2, z: -32..-6)
-    addWalkablePlatform(260, 1.0, 260, 0, -1.9, 0, floorMat);
-    addWalkablePlatform(48, 1.9, 108, -34, 0, 0, floorMat); // West ground (x: -58..-10)
-    addWalkablePlatform(60, 1.9, 108, 28, 0, 0, floorMat); // East ground (x: -2..+58)
-    addWalkablePlatform(8, 1.9, 22, -6, 0, -43, floorMat); // North center strip (z: -54..-32)
-    addWalkablePlatform(8, 1.9, 60, -6, 0, 24, floorMat); // South center strip (z: -6..+54)
+    // --- 1. SUB-GROUND & WALKABLE GROUND SLABS ---
+    // Safety bedrock floor
+    addWalkablePlatform(260, 1.0, 260, 0, -2.1, 0, floorMat);
+
+    // Main ground slabs partitioned around the Underpass trench (x: -9..-3, z: -14..+12)
+    addWalkablePlatform(54, 2.0, 126, -36.5, 0, 0, floorMat); // West ground (x: -63.5..-9.5)
+    addWalkablePlatform(60, 2.0, 126, 27.5, 0, 0, floorMat); // East ground (x: -2.5..+57.5)
+    addWalkablePlatform(7, 2.0, 48, -6, 0, -38, floorMat); // North center strip (x: -9.5..-2.5, z: -62..-14)
+    addWalkablePlatform(7, 2.0, 50, -6, 0, 37, floorMat); // South center strip (x: -9.5..-2.5, z: +12..+62)
 
     // Outer courtyard apron outside perimeter walls
-    addBox(320, 0.4, 96, 0, -0.4, -104, floorMat, false);
-    addBox(320, 0.4, 96, 0, -0.4, 104, floorMat, false);
-    addBox(96, 0.4, 116, -108, -0.4, 0, floorMat, false);
-    addBox(96, 0.4, 116, 108, -0.4, 0, floorMat, false);
+    addBox(320, 0.4, 96, 0, -0.4, -110, floorMat, false);
+    addBox(320, 0.4, 96, 0, -0.4, 110, floorMat, false);
+    addBox(96, 0.4, 128, -114, -0.4, 0, floorMat, false);
+    addBox(96, 0.4, 128, 114, -0.4, 0, floorMat, false);
 
-    // Outer Grand Mirage Perimeter (116m x 108m arena)
-    addBox(118, 10.6, 2.4, 0, -1.6, -54, tallWallMat, true, '#dfcaa7');
-    addBox(118, 0.7, 2.7, 0, 8.9, -54, trimMat, false);
-    addBox(118, 10.6, 2.4, 0, -1.6, 54, tallWallMat, true, '#dfcaa7');
-    addBox(118, 0.7, 2.7, 0, 8.9, 54, trimMat, false);
-    addBox(2.4, 10.6, 110, -58, -1.6, 0, tallWallMat, true, '#dfcaa7');
-    addBox(2.7, 0.7, 110, -58, 8.9, 0, trimMat, false);
-    addBox(2.4, 10.6, 110, 58, -1.6, 0, tallWallMat, true, '#dfcaa7');
-    addBox(2.7, 0.7, 110, 58, 8.9, 0, trimMat, false);
+    // --- 2. OUTER PERIMETER (126m x 126m arena) ---
+    addBox(126, 10.6, 2.4, 0, -1.6, -62, tallWallMat, true, '#dfcaa7');
+    addBox(126, 0.7, 2.7, 0, 8.9, -62, trimMat, false);
+    addBox(126, 10.6, 2.4, 0, -1.6, 62, tallWallMat, true, '#dfcaa7');
+    addBox(126, 0.7, 2.7, 0, 8.9, 62, trimMat, false);
+    addBox(2.4, 10.6, 126, -62, -1.6, 0, tallWallMat, true, '#dfcaa7');
+    addBox(2.7, 0.7, 126, -62, 8.9, 0, trimMat, false);
+    addBox(2.4, 10.6, 126, 62, -1.6, 0, tallWallMat, true, '#dfcaa7');
+    addBox(2.7, 0.7, 126, 62, 8.9, 0, trimMat, false);
 
-    // Distant Moroccan minarets, domes & upper-story facades
+    // Distant Moroccan skyline
     const skylineMat = new THREE.MeshStandardMaterial({ color: 0xd9ba8c, roughness: 0.9 });
     const domeMat = new THREE.MeshStandardMaterial({ color: 0xa44a34, roughness: 0.7 });
     materials.push(skylineMat, domeMat);
-    addBox(26, 22, 18, -74, 0, -64, skylineMat, false);
-    addBox(12, 6, 12, -74, 22, -64, domeMat, false);
-    addBox(30, 26, 20, 72, 0, -60, skylineMat, false);
-    addBox(14, 7, 14, 72, 26, -60, trimMat, false);
-    addBox(24, 18, 20, 74, 0, 62, skylineMat, false);
-    addBox(22, 20, 18, -72, 0, 60, skylineMat, false);
+    addBox(26, 22, 18, -74, 0, -68, skylineMat, false);
+    addBox(12, 6, 12, -74, 22, -68, domeMat, false);
+    addBox(30, 26, 20, 72, 0, -66, skylineMat, false);
+    addBox(14, 7, 14, 72, 26, -66, trimMat, false);
+    addBox(24, 18, 20, 74, 0, 68, skylineMat, false);
+    addBox(22, 20, 18, -72, 0, 68, skylineMat, false);
 
-    // =========================================================================
-    // 1. TERRORIST SPAWN (EAST SIDE: x: +36..+56, z: -20..+24, facing West)
-    // =========================================================================
-    addBox(5.5, 0.25, 16, 52, 5.4, -10, redAwningMat, false);
-    addBox(5.5, 0.25, 16, 52, 5.4, 10, cobaltAwningMat, false);
-    addBox(4.2, 0.25, 12, 36, 5.2, -4, redAwningMat, false); // Top Mid exit awning
-    addBox(2.6, 2.1, 2.6, 42, 0, -11, crateMat, true, '#9a6b3e');
-    addBox(2.6, 2.1, 2.6, 42, 0, 11, crateMat, true, '#9a6b3e');
-    addBox(3.4, 3.8, 0.35, 56.7, 0, -14, woodDoorMat, false);
-    addBox(3.4, 3.8, 0.35, 56.7, 0, 14, woodDoorMat, false);
+    // --- 3. CT-SPAWN (TOP / NORTH: x: -8..+16, z: -58..-42) ---
+    // Awnings and decorative cedar doors on North perimeter
+    addBox(6.0, 0.25, 14, -2, 5.4, -60.5, cobaltAwningMat, false);
+    addBox(6.0, 0.25, 14, 10, 5.4, -60.5, redAwningMat, false);
+    addBox(3.4, 3.8, 0.35, -2, 0, -60.6, woodDoorMat, false);
+    addBox(3.4, 3.8, 0.35, 10, 0, -60.6, woodDoorMat, false);
+    addBox(2.6, 2.2, 2.6, -4, 0, -49, crateMat, true, '#9a6b3e');
+    addBox(2.0, 2.0, 2.0, -4, 2.2, -49, blueCrateMat, true, '#25547a');
+    addBox(2.4, 2.2, 2.4, 12, 0, -49, crateMat, true, '#9a6b3e');
 
-    // Top Mid Arch Wall (x = +35) separating T Spawn from Mid/A/B lanes
-    addBox(2.0, 7.2, 14, 35, 0, -17, wallMat, true, '#dfcaa7'); // North of Top Mid Arch (z: -24..-10)
-    addBox(2.0, 7.2, 12, 35, 0, 8, wallMat, true, '#dfcaa7'); // South of Top Mid Arch (z: +2..+14)
-    addArchway('x', 35, 0, -4, 12, 2.0, 4.6, wallMat); // Wide Top Mid Archway (z: -10..+2)
+    // CT Spawn West boundary wall with CT-to-A Arch
+    addBox(2.0, 7.2, 16, -10, 0, -50, wallMat, true, '#dfcaa7');
+    addArchway('x', -10, 0, -36, 8, 2.0, 4.4, wallMat); // Passage to Site A
+    addBox(2.0, 7.2, 12, -10, 0, -26, wallMat, true, '#dfcaa7');
 
-    // =========================================================================
-    // 2. EAST-WEST DIVIDERS (Separating Mid from A-Site South & B-Apps North)
-    // =========================================================================
-    // South Divider Wall (z = +12, x: +12..+35): separates Top Mid from A Ramp
-    addBox(23, 7.2, 2.2, 23.5, 0, 12, tallWallMat, true, '#dfcaa7');
-    addBox(23, 0.6, 2.5, 23.5, 7.1, 12, trimMat, false);
+    // CT Spawn East boundary wall with CT-Arcade entrance
+    addBox(2.0, 7.2, 16, 16, 0, -50, wallMat, true, '#dfcaa7');
+    addArchway('x', 16, 0, -36, 8, 2.0, 4.4, wallMat); // Entrance into CT-Arcade
+    addBox(2.0, 7.2, 12, 16, 0, -26, wallMat, true, '#dfcaa7');
 
-    // North Divider Wall (z = -24, x: +8..+35): separates Catwalk/Mid from T Alley & B Apps
-    addBox(27, 7.2, 2.2, 21.5, 0, -24, tallWallMat, true, '#dfcaa7');
-    addBox(27, 0.6, 2.5, 21.5, 7.1, -24, trimMat, false);
+    // --- 4. CT-MID & MID DOORS (z: -42..-14) ---
+    // North-South passage from CT Spawn down to Middle
+    addBox(1.8, 6.8, 20, -5.5, 0, -28, wallMat, true, '#dfcaa7'); // West CT-Mid wall
+    addBox(1.8, 6.8, 20, 7.5, 0, -28, wallMat, true, '#dfcaa7'); // East CT-Mid wall
 
-    // =========================================================================
-    // 3. UNDERPASS (x: -10..-2, z: -32..-6, y = -1.5m) beneath Catwalk
-    // =========================================================================
-    addWalkablePlatform(8, 0.5, 12, -6, -1.5, -18, tileMat);
-    addRamp(8, 6, -6, -9, 'z', -1.5, 0, tileMat); // South stairs up to Mid (z: -12..-6)
-    addRamp(8, 8, -6, -28, 'z', 0, -1.5, tileMat); // North stairs up to T Alley (z: -32..-24)
-    // Trench retaining walls (under Catwalk z: -22..-14 capped at y = 1.0m so Catwalk is unobstructed!)
-    addBox(1.0, 2.8, 10, -10.5, -1.9, -27, wallMat, true, '#c4a67d');
-    addBox(1.0, 2.8, 10, -1.5, -1.9, -27, wallMat, true, '#c4a67d');
-    addBox(1.0, 2.9, 8, -10.5, -1.9, -18, wallMat, true, '#c4a67d');
-    addBox(1.0, 2.9, 8, -1.5, -1.9, -18, wallMat, true, '#c4a67d');
-    addBox(1.0, 2.8, 8, -10.5, -1.9, -10, wallMat, true, '#c4a67d');
-    addBox(1.0, 2.8, 8, -1.5, -1.9, -10, wallMat, true, '#c4a67d');
+    // Mid Doors Wall (z = -14) separating CT territory from Middle
+    addBox(9.0, 7.2, 2.2, -10, 0, -14, tallWallMat, true, '#dfcaa7'); // West of Mid Doors
+    addBox(9.0, 7.2, 2.2, 10, 0, -14, tallWallMat, true, '#dfcaa7'); // East of Mid Doors
+    addArchway('z', 0, 0, -14, 7.2, 2.2, 4.4, wallMat); // Mid Doors Archway
+    // Mid Doors: Double wooden doors slightly ajar
+    addBox(2.6, 3.8, 0.35, -1.8, 0, -14.2, woodDoorMat, true, '#5e3c23', 0.28);
+    addBox(2.6, 3.8, 0.35, 1.8, 0, -14.2, woodDoorMat, true, '#5e3c23', -0.28);
+
+    // --- 5. MIDDLE, UNDERPASS & CATWALK (x: -14..+14, z: -14..+14) ---
+    // Underpass Sunken Trench (x: -9..-3, z: -14..+12, y = -1.6m)
+    addWalkablePlatform(6.0, 0.4, 16.0, -6.0, -1.6, -1.0, tileMat);
+    addRamp(6.0, 8.0, -6.0, -10.0, 'z', 0, -1.6, tileMat); // North stairs entering Underpass (z: -14 to -6)
+    addRamp(6.0, 8.0, -6.0, 8.0, 'z', -1.6, 0, tileMat); // South stairs exiting Underpass (z: +4 to +12)
+    // Trench retaining walls
+    addBox(1.0, 2.6, 16.0, -9.5, -1.9, -1.0, wallMat, true, '#c4a67d');
+    addBox(1.0, 2.6, 16.0, -2.5, -1.9, -1.0, wallMat, true, '#c4a67d');
     const underpassLight = new THREE.PointLight(0xffb454, 2.4, 18, 1.6);
-    underpassLight.position.set(-6, 0.4, -18);
+    underpassLight.position.set(-6, 0.2, -1.0);
     group.add(underpassLight);
 
-    // =========================================================================
-    // 4. GRAND MID (East-West), CATWALK & B SHORT (North of Mid)
-    // =========================================================================
-    addBox(2.6, 2.2, 2.6, 18, 0, -2, crateMat, true, '#9a6b3e'); // Top Mid boxes
-    addBox(2.0, 2.0, 2.0, 18, 2.2, -2, blueCrateMat, true, '#25547a');
-    addBox(1.4, 1.5, 5.5, 22, 0, 5.5, trimMat, true, '#b45a3a'); // Top Mid crouch cover
-    addBox(2.4, 1.9, 3.4, 3, 0, -5, crateMat, true, '#9a6b3e'); // Mid Cart
-    addBox(1.8, 1.6, 1.8, 3, 0, -7.8, woodDoorMat, true, '#5e3c23');
+    // Catwalk & Catwalk Stairs (West side of Middle)
+    // Stairs rising from ground y=0 at z=+10 up to y=1.6m at z=+2
+    addRamp(5.0, 8.0, -12.5, 6.0, 'z', 1.6, 0, tileMat);
+    // Catwalk platform overlooking Middle at y = 1.6m (x: -15..-10, z: -14..+2)
+    addWalkablePlatform(5.0, 0.35, 16.0, -12.5, 1.6, -6.0, tileMat);
+    colliders.push({ minX: -15, maxX: -10, minY: 1.25, maxY: 1.6, minZ: -14, maxZ: 2 });
+    minimapWalls.push({ x: -12.5, z: -6.0, w: 5.0, d: 16.0, color: '#a8967d' });
+    // Catwalk parapet wall facing Middle
+    addBox(0.8, 0.95, 16.0, -9.8, 1.6, -6.0, trimMat, true, '#b45a3a');
 
-    // Catwalk & B Short (z: -22..-14, x: -28..+10, y = 1.2m) bridging over Underpass!
-    addRamp(8, 8, 6, -18, 'x', 1.2, 0, floorMat); // Mid -> Catwalk East stairs (x: +2..+10)
-    addWalkablePlatform(14, 0.35, 8, -5, 1.2, -18, tileMat); // Bridge deck over Underpass (x: -12..+2)
-    colliders.push({ minX: -12, maxX: 2, minY: 0.85, maxY: 1.2, minZ: -22, maxZ: -14 });
-    minimapWalls.push({ x: -5, z: -18, w: 14, d: 8, color: '#a8967d' });
+    // Catwalk bridge extending West toward Bomb Site A (x: -30..-15, z: -9..-3, y = 1.6m)
+    addWalkablePlatform(15.0, 0.35, 6.0, -22.5, 1.6, -6.0, tileMat);
+    colliders.push({ minX: -30, maxX: -15, minY: 1.25, maxY: 1.6, minZ: -9, maxZ: -3 });
+    addRamp(8.0, 6.0, -34.0, -6.0, 'x', 0, 1.6, tileMat); // Ramp down into Bomb Site A
 
-    addWalkablePlatform(10, 1.2, 8, -17, 1.2, -18, tileMat); // West Catwalk / B Short (x: -22..-12)
-    addBox(10, 1.1, 8, -17, 0, -18, wallMat, true);
-    addRamp(6, 8, -25, -18, 'x', 0, 1.2, tileMat); // B Short ramp down into Bombsite B (x: -28..-22)
-    addBox(20, 0.9, 0.85, -8, 1.2, -14.4, trimMat, true, '#b45a3a'); // Mid-facing parapet (leaves Ladder x:-24..-18 clear)
-    addBox(16, 4.4, 1.4, -14, 1.2, -22.5, wallMat, true, '#dfcaa7'); // North wall behind West Catwalk
-    addArchway('x', -22, 1.2, -18, 8, 2.0, 3.6, wallMat); // B Short Arches
+    // Mid Box: Central tactical crate stack (x: +4, z: -2)
+    addBox(2.6, 2.2, 2.6, 4.0, 0, -2.0, crateMat, true, '#9a6b3e');
+    addBox(2.0, 2.0, 2.0, 4.0, 2.2, -2.0, blueCrateMat, true, '#25547a');
+    addBox(1.8, 1.1, 1.8, 1.8, 0, -2.0, crateMat, true, '#9a6b3e');
+    addBox(1.4, 1.3, 4.5, 6.5, 0, 4.5, trimMat, true, '#b45a3a'); // Mid sandbag cover
 
-    // =========================================================================
-    // 5. SNIPER'S NEST / CT WINDOW (West of Mid, x: -28..-16, z: -12..+4, y=1.6m)
-    // =========================================================================
-    addBox(12, 1.5, 16, -22, 0, -4, wallMat, true);
-    addWalkablePlatform(12, 0.25, 16, -22, 1.6, -4, tileMat);
-    addRamp(6, 10, -31, -2, 'x', 0, 1.6, tileMat); // Back stairs from CT/Market (x: -34..-28)
-    // East Sniper Window wall overlooking Mid (x = -16.6)
-    addBox(1.2, 4.4, 5, -16.6, 1.6, -9.5, wallMat, true, '#dfcaa7');
-    addBox(1.2, 0.9, 6, -16.6, 1.6, -4, trimMat, true, '#b45a3a'); // Sniper Window sill
-    addBox(1.2, 1.5, 6, -16.6, 4.5, -4, wallMat, false); // Window lintel
-    addBox(1.2, 4.4, 5, -16.6, 1.6, 1.5, wallMat, true, '#dfcaa7');
-    addBox(12, 0.6, 16, -22, 5.4, -4, wallMat, false); // Window room roof
-    // Ladder Room / North Window link up/down to B Short (x: -24..-18, z: -16..-12)
-    addRamp(6, 6, -21, -14, 'z', 1.2, 1.6, tileMat);
-    addBox(4, 4.0, 1.2, -26, 1.6, -12, wallMat, true, '#dfcaa7');
-    addBox(2, 4.0, 1.2, -17, 1.6, -12, wallMat, true, '#dfcaa7');
+    // T-Ramp (North-West elevated overlook platform above Catwalk/Mid Doors)
+    addBox(6.0, 1.6, 6.0, -18.0, 0, -22.0, wallMat, true);
+    addWalkablePlatform(6.0, 0.3, 6.0, -18.0, 1.6, -22.0, tileMat);
+    addBox(6.4, 0.25, 6.4, -18.0, 5.2, -22.0, redAwningMat, false);
 
-    // =========================================================================
-    // 6. CONNECTOR, JUNGLE & A STAIRS (Mid <-> South Bombsite A)
-    // =========================================================================
-    // Connector enclosed corridor (x: +4..+12, z: -2..+14, slopes 0 -> 1.4m)
-    addRamp(8, 16, 8, 6, 'z', 0, 1.4, tileMat);
-    addBox(1.4, 5.6, 12, 3.6, 0, 6, wallMat, true, '#dfcaa7'); // West wall
-    addBox(1.8, 7.2, 16, 12.4, 0, 6, tallWallMat, true, '#dfcaa7'); // East wall
-    addArchway('z', 8, 0, -1.5, 8, 1.6, 4.4, wallMat);
-    addArchway('z', 8, 1.4, 13.5, 8, 1.6, 3.8, wallMat);
-    // South exit ramp from Connector top (y=1.4 at z=14) down into A Site (y=0 at z=21)
-    addRamp(8, 7, 8, 17.5, 'z', 1.4, 0, tileMat);
+    // Connector: Middle to Bomb Site A (West exit of Middle)
+    addBox(14.0, 6.8, 2.0, -22.0, 0, 6.0, wallMat, true, '#dfcaa7');
+    addArchway('x', -14.0, 0, 0, 8.0, 2.0, 4.4, wallMat);
 
-    // Jungle elevated gallery (x: -22..-4, z: +12..+24, y = 1.4m) & Link to Window
-    addBox(18, 1.3, 12, -13, 0, 18, wallMat, true);
-    addWalkablePlatform(18, 0.25, 12, -13, 1.4, 18, tileMat);
-    addRamp(8, 8, -20, 8, 'z', 1.55, 1.4, tileMat); // Window <-> Jungle walkway
-    addBox(8, 1.35, 8, -20, 0, 8, wallMat, true);
-    addBox(0.9, 0.95, 8, -16.4, 1.4, 8, trimMat, true, '#b45a3a');
-    addRamp(6, 8, -25, 18, 'x', 0, 1.4, tileMat); // CT Spawn -> Jungle stairs
-    addBox(12, 0.95, 1.0, -10, 1.4, 12.5, trimMat, true, '#b45a3a'); // Jungle North parapet
-    addBox(2.4, 3.6, 1.8, -12, 1.4, 18, trimMat, true, '#b45a3a'); // Jungle cover pillar
-    addBox(18, 0.55, 12, -13, 5.4, 18, wallMat, false); // Jungle roof
+    // LANES 2: Middle to Bomb Site B (East exit of Middle, x: +14..+30, z: -5..+5)
+    addBox(16.0, 6.8, 1.8, 22.0, 0, -5.0, wallMat, true, '#dfcaa7'); // North wall of Lanes 2
+    addBox(16.0, 6.8, 1.8, 22.0, 0, 5.0, wallMat, true, '#dfcaa7'); // South wall of Lanes 2
+    addArchway('x', 14.0, 0, 0, 7.2, 2.0, 4.4, wallMat); // Middle exit to Lanes 2
 
-    // A Stairs connecting Jungle (x=-4, y=1.4) down East onto A Site (x=+4, y=0)
-    addRamp(8, 10, 0, 19, 'x', 1.4, 0, tileMat);
+    // --- 6. BOMB SITE A (WEST / LEFT: x = -44, z = +2) ---
+    // Central Octagonal Stone Fountain
+    const fountainR = 3.4;
+    for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI) / 4;
+      const fx = -44 + Math.cos(ang) * fountainR;
+      const fz = 2 + Math.sin(ang) * fountainR;
+      addBox(2.6, 0.85, 0.55, fx, 0, fz, trimMat, true, '#b45a3a', ang);
+    }
+    // Fountain water basin
+    const waterGeo = new THREE.CylinderGeometry(fountainR - 0.25, fountainR - 0.25, 0.45, 16);
+    geometries.push(waterGeo);
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.set(-44, 0.25, 2);
+    waterMesh.receiveShadow = true;
+    group.add(waterMesh);
+    // Center fountain nozzle & pedestal
+    addBox(1.2, 1.3, 1.2, -44, 0, 2, wallMat, true, '#dfcaa7');
+    const nozzleGeo = new THREE.CylinderGeometry(0.85, 0.55, 0.45, 8);
+    geometries.push(nozzleGeo);
+    const nozzleMesh = new THREE.Mesh(nozzleGeo, trimMat);
+    nozzleMesh.position.set(-44, 1.5, 2);
+    group.add(nozzleMesh);
 
-    // =========================================================================
-    // 7. A RAMP, PALACE, TICKET BOOTH & BOMBSITE A (South Quadrant)
-    // =========================================================================
-    // A Ramp & Tetris & Sandwich
-    addBox(3.2, 2.2, 3.2, 18, 0, 29, crateMat, true, '#9a6b3e'); // Tetris
-    addBox(2.1, 2.0, 2.1, 18, 2.2, 29, blueCrateMat, true, '#25547a');
-    addBox(4.0, 2.6, 3.0, 13, 0, 21, wallMat, true, '#c9a675'); // Sandwich cover
-    addBox(2.2, 5.8, 10, 26, 0, 17, wallMat, true, '#dfcaa7'); // A Ramp arch pier
-    addArchway('x', 26, 0, 29, 14, 2.2, 5.0, wallMat); // A Ramp entrance arch
+    // Apartments (East and South boundaries of Site A courtyard)
+    // 2-story Moroccan building with elevated interior floor at y = 1.8m
+    addBox(10.0, 1.7, 24.0, -35.0, 0, 9.0, wallMat, true);
+    addWalkablePlatform(10.0, 0.3, 24.0, -35.0, 1.8, 9.0, carpetMat);
+    addBox(10.0, 5.2, 1.8, -35.0, 1.8, -3.0, wallMat, true, '#c9a675'); // North interior wall
+    addBox(1.8, 5.2, 24.0, -30.0, 1.8, 9.0, wallMat, true, '#c9a675'); // East interior wall
+    addBox(10.0, 0.55, 24.0, -35.0, 6.8, 9.0, wallMat, false); // Apartments roof
 
-    // Palace 2nd-story carpeted hall along far South (x: +14..+48, z: +40..+52, y = 2.4m)
-    addBox(34, 2.3, 12, 31, 0, 46, wallMat, true);
-    addWalkablePlatform(34, 0.25, 12, 31, 2.4, 46, carpetMat);
-    addRamp(14, 10, 46, 35, 'z', 0, 2.4, tileMat); // T-South stairs up into Palace (z: 30..40)
-    addBox(32, 6.4, 1.8, 30, 0, 39.2, wallMat, true, '#c9a675'); // Palace North wall
-    addBox(34, 0.65, 12.6, 31, 6.2, 46, wallMat, false); // Palace roof
-    // Palace Balcony overhanging Bombsite A (x: +8..+14, z: +40..+51, y = 2.4m)
-    addWalkablePlatform(6, 0.4, 11, 11, 2.4, 45.5, tileMat);
-    addBox(0.8, 0.9, 6.5, 8.4, 2.4, 47.8, trimMat, true, '#b45a3a'); // Balcony rail (North side open to drop)
-    addBox(3.6, 1.2, 3.8, 8.2, 0, 41.2, crateMat, true, '#9a6b3e'); // Scaffold step box
-    addBox(4.5, 0.25, 11, 12, 5.8, 45.5, redAwningMat, false);
-    const palaceLight = new THREE.PointLight(0xffb454, 2.2, 18, 1.6);
-    palaceLight.position.set(30, 5.2, 46);
-    group.add(palaceLight);
+    // Apartments Exit Balcony overlooking Fountain Courtyard (x: -36, z: 0)
+    addWalkablePlatform(6.0, 0.35, 10.0, -36.0, 1.8, 0.0, tileMat);
+    addBox(0.8, 0.9, 7.0, -39.2, 1.8, 0.0, trimMat, true, '#b45a3a'); // Balcony rail
+    addBox(4.5, 0.25, 10.0, -37.0, 5.4, 0.0, cobaltAwningMat, false); // Awning
+    addArchway('x', -39.0, 1.8, 0.0, 6.0, 1.8, 3.6, wallMat);
+    // Stairs from Apartments down into Site A
+    addRamp(5.0, 8.0, -36.0, 17.0, 'z', 1.8, 0, tileMat);
 
-    // Bombsite A Cover: Triple Box, Default Box, Firebox & Ticket Booth
-    addBox(2.8, 2.5, 2.8, 2, 0, 34, crateMat, true, '#9a6b3e'); // Triple Box
-    addBox(2.2, 2.1, 2.2, 2, 2.5, 34, blueCrateMat, true, '#25547a');
-    addBox(2.8, 2.3, 2.8, -3, 0, 44, crateMat, true, '#9a6b3e'); // Default Box
-    addBox(2.6, 2.4, 2.6, 9, 0, 48, blueCrateMat, true, '#25547a'); // Firebox
-    addBox(5.0, 4.2, 5.0, -21, 0, 44, trimMat, true, '#b45a3a'); // Ticket Booth
-    addBox(2.0, 2.0, 2.0, -17.5, 0, 44, crateMat, true, '#9a6b3e'); // Ticket step box
+    // CT-Default Cover (Tactical stack at x: -48, z: -8)
+    addBox(2.8, 2.4, 2.8, -48.0, 0, -8.0, crateMat, true, '#9a6b3e');
+    addBox(2.2, 2.0, 2.2, -48.0, 2.4, -8.0, blueCrateMat, true, '#25547a');
+    addBox(3.4, 1.2, 1.0, -51.0, 0, -4.0, trimMat, true, '#b45a3a');
 
-    bombsiteA = { id: 'A', center: new THREE.Vector3(1, 0, 38), radius: 6.0 };
-    addSiteMarker('A', 1, 0, 38, 'rgba(239, 68, 68, 0.94)');
+    // Market Stalls with colorful striped awnings
+    addBox(3.2, 0.9, 1.8, -38.0, 0, 12.0, woodDoorMat, true, '#5e3c23');
+    addBox(3.6, 0.2, 2.2, -38.0, 3.6, 12.0, redAwningMat, false);
+    addBox(3.2, 0.9, 1.8, -51.0, 0, 8.0, woodDoorMat, true, '#5e3c23');
+    addBox(3.6, 0.2, 2.2, -51.0, 3.6, 8.0, cobaltAwningMat, false);
+    addBox(3.2, 0.9, 1.8, -51.0, 0, -12.0, woodDoorMat, true, '#5e3c23');
+    addBox(3.6, 0.2, 2.2, -51.0, 3.6, -12.0, redAwningMat, false);
 
-    // =========================================================================
-    // 8. B APARTMENTS, B VAN, MARKET & BOMBSITE B (North-West Quadrant)
-    // =========================================================================
-    // B Apartments 2nd-story hall along far North (x: -24..+16, z: -52..-38, y = 2.0m)
-    addBox(40, 1.9, 14, -4, 0, -45, wallMat, true);
-    addWalkablePlatform(40, 0.25, 14, -4, 2.0, -45, carpetMat);
-    addRamp(10, 14, 21, -45, 'x', 2.0, 0, tileMat); // T Alley -> Apartments Ramp (x: +16..+26)
-    // Apartments South wall (z = -38.2) with 2 windows overlooking Underpass/T Alley
-    addBox(10, 6.0, 1.8, 11, 0, -38.2, wallMat, true, '#c9a675');
-    addBox(5, 2.95, 1.8, 3.5, 0, -38.2, wallMat, true, '#c9a675'); // Window 1 sill
-    addBox(5, 1.6, 1.8, 3.5, 4.4, -38.2, wallMat, false);
-    addBox(10, 6.0, 1.8, -4, 0, -38.2, wallMat, true, '#c9a675');
-    addBox(5, 2.95, 1.8, -11.5, 0, -38.2, wallMat, true, '#c9a675'); // Window 2 sill
-    addBox(5, 1.6, 1.8, -11.5, 4.4, -38.2, wallMat, false);
-    addBox(10, 6.0, 1.8, -19, 0, -38.2, wallMat, true, '#c9a675');
-    addBox(40, 0.65, 14.6, -4, 5.8, -45, wallMat, false); // Apartments roof
-    // Apartments Balcony overhanging B Van & Bombsite B (x: -30..-24, z: -50..-38, y = 2.0m)
-    addWalkablePlatform(6, 0.35, 12, -27, 2.0, -44, tileMat);
-    addBox(0.8, 0.85, 6.5, -29.6, 2.0, -46.8, trimMat, true, '#b45a3a'); // Balcony rail (South open to Van)
-    addBox(4.5, 0.25, 12, -26, 5.4, -44, cobaltAwningMat, false);
-    const aptsLight = new THREE.PointLight(0xffb454, 2.2, 18, 1.6);
-    aptsLight.position.set(-4, 4.8, -45);
-    group.add(aptsLight);
+    bombsiteA = { id: 'A', center: new THREE.Vector3(-44, 0, 2), radius: 6.5 };
+    addSiteMarker('A', -44, 0, 2, 'rgba(239, 68, 68, 0.94)');
 
-    // Bombsite B: B Van, Center Pillar, Bench & Back Site Cover
-    addBox(6.2, 2.2, 3.4, -34, 0, -35, blueCrateMat, true, '#25547a'); // B Van cargo
-    addBox(2.4, 1.35, 3.0, -38.2, 0, -35, blueCrateMat, true, '#25547a'); // Van hood/cab
-    addBox(1.8, 1.1, 1.8, -33, 0, -38.8, crateMat, true, '#9a6b3e'); // Van climb crate
-    addBox(3.4, 5.6, 3.4, -41, 0, -29, wallMat, true, '#dfcaa7'); // Center B Pillar
-    addBox(2.4, 2.2, 2.4, -41, 0, -25.4, crateMat, true, '#9a6b3e');
-    addBox(4.4, 2.0, 2.6, -52, 0, -43, crateMat, true, '#9a6b3e'); // Bench cover
-    addBox(2.4, 2.0, 2.4, -50, 0, -20, crateMat, true, '#9a6b3e'); // Back Site B / Jail box
+    // --- 7. BOMB SITE B (EAST / RIGHT: x = +44, z = +2) ---
+    // CT-Arcade: Grand arched colonnade corridor from CT-Spawn into Site B
+    addBox(1.8, 6.8, 24.0, 24.0, 0, -34.0, wallMat, true, '#dfcaa7'); // West arcade wall
+    addBox(1.8, 6.8, 24.0, 40.0, 0, -34.0, wallMat, true, '#dfcaa7'); // East arcade wall
+    addArchway('z', 32.0, 0, -38.0, 6.8, 1.8, 4.4, wallMat);
+    addArchway('z', 32.0, 0, -26.0, 6.8, 1.8, 4.4, wallMat);
 
-    bombsiteB = { id: 'B', center: new THREE.Vector3(-42, 0, -32), radius: 5.8 };
-    addSiteMarker('B', -42, 0, -32, 'rgba(239, 68, 68, 0.94)');
+    // CT-Bee Chokepoint (x: +40..+48, z: -15) entering Bomb Site B
+    addBox(6.0, 7.2, 2.0, 34.0, 0, -15.0, wallMat, true, '#dfcaa7');
+    addBox(6.0, 7.2, 2.0, 50.0, 0, -15.0, wallMat, true, '#dfcaa7');
+    addArchway('z', 42.0, 0, -15.0, 6.5, 2.0, 4.4, wallMat);
 
-    // Market / Kitchen enclosed shop directly South of Bombsite B (x: -54..-32, z: -12..+8)
-    addWalkablePlatform(22, 0.1, 20, -43, 0.04, -2, marketMat);
-    // Market North Wall (z = -12) with Market Window (x: -48..-43) & Market B-Door (x: -38..-33)
-    addBox(6, 5.2, 1.8, -51, 0, -12, wallMat, true, '#dfcaa7');
-    addBox(5, 0.9, 1.8, -45.5, 0, -12, trimMat, true, '#b45a3a'); // Market Window sill
-    addBox(5, 1.6, 1.8, -45.5, 3.6, -12, wallMat, false);
-    addBox(4, 5.2, 1.8, -41, 0, -12, wallMat, true, '#dfcaa7');
-    addArchway('z', -35.5, 0, -12, 5.2, 1.8, 3.6, wallMat); // Market Door to Site B
-    addBox(1.6, 0.55, 1.6, -45.5, 0, -13.8, crateMat, true, '#9a6b3e'); // Window jump box
-    // Market East Wall (x = -32) separating Market from Window Stairs
-    addBox(1.8, 5.2, 20, -32, 0, -2, wallMat, true, '#dfcaa7');
-    // Market South Wall (z = +8) with Market CT-Doorway (x: -47..-41)
-    addBox(7, 5.2, 1.8, -50.5, 0, 8, wallMat, true, '#dfcaa7');
-    addBox(9, 5.2, 1.8, -36.5, 0, 8, wallMat, true, '#dfcaa7');
-    addArchway('z', -44, 0, 8, 6.2, 1.8, 3.6, wallMat);
-    addBox(4.2, 1.8, 2.2, -43, 0, -2, crateMat, true, '#9a6b3e'); // Market interior counter
-    addBox(22.6, 0.55, 20.6, -43, 5.2, -2, wallMat, false); // Market roof
-    addBox(4.2, 0.25, 10, -44, 4.8, 9.5, cobaltAwningMat, false);
+    // B-Long / T-Alley Entrance from South (x: +40..+48, z: +18)
+    addBox(6.0, 7.2, 2.0, 34.0, 0, 18.0, wallMat, true, '#dfcaa7');
+    addBox(6.0, 7.2, 2.0, 50.0, 0, 18.0, wallMat, true, '#dfcaa7');
+    addArchway('z', 42.0, 0, 18.0, 6.8, 2.0, 4.4, wallMat);
 
-    // =========================================================================
-    // 9. COUNTER-TERRORIST SPAWN (SOUTH-WEST: x: -54..-26, z: +24..+50)
-    // =========================================================================
-    addBox(2.4, 2.0, 2.4, -49, 0, 36, crateMat, true, '#9a6b3e');
-    addBox(2.4, 2.0, 2.4, -36, 0, 48, blueCrateMat, true, '#25547a');
-    addBox(4.2, 0.25, 10, -51, 5.2, 34, cobaltAwningMat, false);
+    // Center Stone Pillar & Cover at Site B
+    addBox(2.8, 5.6, 2.8, 44.0, 0, 2.0, wallMat, true, '#dfcaa7');
+    addBox(3.2, 0.5, 3.2, 44.0, 5.6, 2.0, trimMat, false);
+    addBox(2.4, 2.2, 2.4, 44.0, 0, -1.2, crateMat, true, '#9a6b3e');
+    addBox(2.0, 1.9, 2.0, 41.5, 0, 2.0, blueCrateMat, true, '#25547a');
+    addBox(1.8, 1.8, 1.8, 44.0, 2.2, -1.2, crateMat, true, '#9a6b3e');
 
-    // --- 10. OPTIMIZED INSTANCED PALMS & CLAY POTS ---
+    // Back Site B Cover
+    addBox(1.0, 1.4, 6.0, 53.0, 0, -4.0, trimMat, true, '#b45a3a');
+    addBox(2.2, 2.0, 2.2, 51.0, 0, 8.0, crateMat, true, '#9a6b3e');
+
+    bombsiteB = { id: 'B', center: new THREE.Vector3(44, 0, 2), radius: 6.5 };
+    addSiteMarker('B', 44, 0, 2, 'rgba(239, 68, 68, 0.94)');
+
+    // --- 8. T-SPAWN (BOTTOM / SOUTH: x: -14..+14, z: +42..+58) ---
+    // Awnings and decorative cedar doors on South perimeter
+    addBox(6.0, 0.25, 14, -2, 5.4, 60.5, redAwningMat, false);
+    addBox(6.0, 0.25, 14, 10, 5.4, 60.5, cobaltAwningMat, false);
+    addBox(3.4, 3.8, 0.35, -2, 0, 60.6, woodDoorMat, false);
+    addBox(3.4, 3.8, 0.35, 10, 0, 60.6, woodDoorMat, false);
+    addBox(2.6, 2.2, 2.6, -4, 0, 49, crateMat, true, '#9a6b3e');
+    addBox(2.0, 2.0, 2.0, -4, 2.2, 49, blueCrateMat, true, '#25547a');
+    addBox(2.4, 2.2, 2.4, 12, 0, 49, crateMat, true, '#9a6b3e');
+
+    // T-Spawn to Site A Street (West branch)
+    addBox(2.0, 7.2, 16, -10, 0, 50, wallMat, true, '#dfcaa7');
+    addArchway('x', -10, 0, 36, 8, 2.0, 4.4, wallMat);
+    addBox(2.0, 7.2, 12, -10, 0, 26, wallMat, true, '#dfcaa7');
+    addArchway('z', -42, 0, 24, 7.2, 2.0, 4.4, wallMat); // Entrance into Apartments/A courtyard
+
+    // Lower Mid Avenue (Center branch, x: -5..+5, z: +14..+42)
+    addBox(1.8, 6.8, 22, -5.5, 0, 28, wallMat, true, '#dfcaa7');
+    addBox(1.8, 6.8, 22, 5.5, 0, 28, wallMat, true, '#dfcaa7');
+    addArchway('z', 0, 0, 14, 7.4, 2.0, 4.4, wallMat); // Entrance into Middle
+
+    // T-Alley to Site B (East branch, x: +14..+44, z: +24..+50)
+    addBox(2.0, 7.2, 16, 16, 0, 50, wallMat, true, '#dfcaa7');
+    addArchway('x', 16, 0, 36, 8, 2.0, 4.4, wallMat);
+    addBox(2.0, 7.2, 12, 16, 0, 26, wallMat, true, '#dfcaa7');
+
+    // --- 9. INSTANCED PALMS & CLAY POTS ---
     const palmSpots: [number, number][] = [
-      [-64, -44],
-      [64, -42],
-      [64, 44],
-      [-64, 42],
-      [48, -22],
-      [48, 22],
-      [14, -4],
-      [-34, 20],
-      [28, 30],
-      [-51, 47],
+      [-56, -46],
+      [56, -46],
+      [56, 46],
+      [-56, 46],
+      [-44, 24],
+      [44, 24],
+      [18, -10],
+      [-18, 10],
+      [28, -2],
+      [-28, 2],
     ];
     const trunkGeo = new THREE.BoxGeometry(0.9, 8.8, 0.9);
     const frondLowerGeo = new THREE.BoxGeometry(5.0, 1.3, 5.0);
@@ -1069,14 +1067,14 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     group.add(trunkInst, frondLowerInst, frondUpperInst);
 
     const potSpots: [number, number, number][] = [
-      [50, 0, -14],
-      [50, 0, 14],
-      [27, 0, -7],
-      [27, 0, 7],
-      [18, 2.4, 49],
-      [-18, 2.0, -49],
-      [-51, 0, 26],
-      [-26, 0, 49],
+      [2, 0, -44],
+      [-2, 0, 44],
+      [-38, 0, -4],
+      [-50, 0, 2],
+      [42, 0, -6],
+      [50, 0, 2],
+      [-36, 1.8, 3],
+      [-12, 1.6, -1],
     ];
     const potGeo = new THREE.CylinderGeometry(0.45, 0.34, 0.95, 7);
     geometries.push(potGeo);
@@ -1092,42 +1090,49 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     potInst.computeBoundingSphere();
     group.add(potInst);
 
+    // --- 10. SPAWNS & AI NAVIGATION NODES ---
     ctSpawns = [
-      new THREE.Vector3(-40, 0, 34),
-      new THREE.Vector3(-45, 0, 38),
-      new THREE.Vector3(-36, 0, 38),
-      new THREE.Vector3(-44, 0, 29),
-      new THREE.Vector3(-35, 0, 29),
+      new THREE.Vector3(2, 0, -48),
+      new THREE.Vector3(-3, 0, -50),
+      new THREE.Vector3(7, 0, -50),
+      new THREE.Vector3(0, 0, -44),
+      new THREE.Vector3(6, 0, -44),
     ];
     tSpawns = [
-      new THREE.Vector3(46, 0, -2),
-      new THREE.Vector3(46, 0, 5),
-      new THREE.Vector3(46, 0, -9),
-      new THREE.Vector3(50, 0, 2),
-      new THREE.Vector3(50, 0, -6),
+      new THREE.Vector3(0, 0, 48),
+      new THREE.Vector3(-5, 0, 50),
+      new THREE.Vector3(5, 0, 50),
+      new THREE.Vector3(-3, 0, 44),
+      new THREE.Vector3(3, 0, 44),
     ];
 
     navNodes = [
-      { id: 0, name: 'T Spawn', pos: new THREE.Vector3(46, 0, -2), neighbors: [1, 2, 12], zone: 'T' },
-      { id: 1, name: 'Top Mid', pos: new THREE.Vector3(24, 0, -4), neighbors: [0, 3, 4], zone: 'MID' },
-      { id: 2, name: 'T Ramp A', pos: new THREE.Vector3(36, 0, 26), neighbors: [0, 5, 6], zone: 'T' },
-      { id: 3, name: 'Mid Tengah', pos: new THREE.Vector3(5, 0, -4), neighbors: [1, 4, 7, 14], zone: 'MID', isHoldSpot: true },
-      { id: 4, name: 'Mid Cart', pos: new THREE.Vector3(-4, 0, -5), neighbors: [1, 3, 14, 15], zone: 'MID' },
-      { id: 5, name: 'A Ramp', pos: new THREE.Vector3(20, 0, 32), neighbors: [2, 9], zone: 'A', isHoldSpot: true },
-      { id: 6, name: 'Palace', pos: new THREE.Vector3(28, 2.4, 46), neighbors: [2, 9], zone: 'A', isHoldSpot: true },
-      { id: 7, name: 'Connector', pos: new THREE.Vector3(8, 0.7, 6), neighbors: [3, 8, 9], zone: 'A', isHoldSpot: true },
-      { id: 8, name: 'Jungle', pos: new THREE.Vector3(-13, 1.4, 18), neighbors: [7, 9, 10, 11], zone: 'A', isHoldSpot: true },
-      { id: 9, name: 'Bombsite A', pos: new THREE.Vector3(1, 0, 38), neighbors: [5, 6, 7, 8, 11], zone: 'A', isHoldSpot: true },
-      { id: 10, name: 'Window / Nest', pos: new THREE.Vector3(-22, 1.6, -4), neighbors: [4, 8, 11, 16], zone: 'CT', isHoldSpot: true },
-      { id: 11, name: 'CT Spawn', pos: new THREE.Vector3(-40, 0, 34), neighbors: [8, 9, 10, 18], zone: 'CT' },
-      { id: 12, name: 'T Apartments', pos: new THREE.Vector3(30, 0, -38), neighbors: [0, 13, 14], zone: 'T' },
-      { id: 13, name: 'Apartments', pos: new THREE.Vector3(-4, 2.0, -45), neighbors: [12, 17], zone: 'B', isHoldSpot: true },
-      { id: 14, name: 'Underpass', pos: new THREE.Vector3(-6, -1.5, -18), neighbors: [3, 4, 12], zone: 'MID', isHoldSpot: true },
-      { id: 15, name: 'Catwalk', pos: new THREE.Vector3(-8, 1.2, -18), neighbors: [3, 4, 16], zone: 'MID', isHoldSpot: true },
-      { id: 16, name: 'B Short', pos: new THREE.Vector3(-22, 1.2, -18), neighbors: [10, 15, 17], zone: 'B', isHoldSpot: true },
-      { id: 17, name: 'Bombsite B', pos: new THREE.Vector3(-42, 0, -32), neighbors: [13, 16, 18, 19], zone: 'B', isHoldSpot: true },
-      { id: 18, name: 'Market', pos: new THREE.Vector3(-42, 0, -2), neighbors: [11, 17, 19], zone: 'B', isHoldSpot: true },
-      { id: 19, name: 'Back Site B', pos: new THREE.Vector3(-48, 0, -24), neighbors: [17, 18], zone: 'B', isHoldSpot: true },
+      { id: 0, name: 'T Spawn Center', pos: new THREE.Vector3(0, 0, 48), neighbors: [1, 2, 3], zone: 'T' },
+      { id: 1, name: 'T Left / A Street', pos: new THREE.Vector3(-24, 0, 46), neighbors: [0, 19], zone: 'T' },
+      { id: 2, name: 'T Right / B Alley', pos: new THREE.Vector3(24, 0, 46), neighbors: [0, 18], zone: 'T' },
+      { id: 3, name: 'Lower Mid', pos: new THREE.Vector3(0, 0, 26), neighbors: [0, 4, 6], zone: 'MID' },
+      { id: 4, name: 'Middle Center', pos: new THREE.Vector3(0, 0, 0), neighbors: [3, 5, 6, 7, 9, 17], zone: 'MID', isHoldSpot: true },
+      { id: 5, name: 'Mid Box', pos: new THREE.Vector3(4, 0, -2), neighbors: [4, 9, 17], zone: 'MID', isHoldSpot: true },
+      { id: 6, name: 'Underpass', pos: new THREE.Vector3(-6, -1.6, -1), neighbors: [3, 4, 9], zone: 'MID', isHoldSpot: true },
+      { id: 7, name: 'Catwalk Stairs', pos: new THREE.Vector3(-12.5, 0, 7), neighbors: [4, 8], zone: 'MID' },
+      { id: 8, name: 'Catwalk Mid', pos: new THREE.Vector3(-12.5, 1.6, -5), neighbors: [7, 24], zone: 'MID', isHoldSpot: true },
+      { id: 9, name: 'Mid Doors', pos: new THREE.Vector3(0, 0, -14), neighbors: [4, 5, 6, 10], zone: 'MID', isHoldSpot: true },
+      { id: 10, name: 'CT Mid', pos: new THREE.Vector3(0, 0, -28), neighbors: [9, 11, 12, 25], zone: 'CT', isHoldSpot: true },
+      { id: 11, name: 'CT Spawn', pos: new THREE.Vector3(2, 0, -48), neighbors: [10, 12, 25], zone: 'CT' },
+      { id: 12, name: 'CT Arcade North', pos: new THREE.Vector3(24, 0, -42), neighbors: [10, 11, 13], zone: 'CT' },
+      { id: 13, name: 'CT Arcade Mid', pos: new THREE.Vector3(32, 0, -28), neighbors: [12, 14, 17], zone: 'B' },
+      { id: 14, name: 'CT Bee', pos: new THREE.Vector3(42, 0, -15), neighbors: [13, 15], zone: 'B', isHoldSpot: true },
+      { id: 15, name: 'Bombsite B', pos: new THREE.Vector3(44, 0, 2), neighbors: [14, 16, 17, 18], zone: 'B', isHoldSpot: true },
+      { id: 16, name: 'Back Site B', pos: new THREE.Vector3(52, 0, -4), neighbors: [15], zone: 'B', isHoldSpot: true },
+      { id: 17, name: 'Lanes 2', pos: new THREE.Vector3(22, 0, 0), neighbors: [4, 13, 15], zone: 'B' },
+      { id: 18, name: 'T Alley B', pos: new THREE.Vector3(42, 0, 28), neighbors: [2, 15], zone: 'B' },
+      { id: 19, name: 'T Ramp A', pos: new THREE.Vector3(-42, 0, 28), neighbors: [1, 20, 22], zone: 'A' },
+      { id: 20, name: 'Apartments', pos: new THREE.Vector3(-35, 1.8, 14), neighbors: [19, 21, 22], zone: 'A', isHoldSpot: true },
+      { id: 21, name: 'Apartments Exit', pos: new THREE.Vector3(-36, 1.8, 0), neighbors: [20, 22], zone: 'A', isHoldSpot: true },
+      { id: 22, name: 'Bombsite A Fountain', pos: new THREE.Vector3(-44, 0, 2), neighbors: [19, 20, 21, 23, 24, 25], zone: 'A', isHoldSpot: true },
+      { id: 23, name: 'CT Default A', pos: new THREE.Vector3(-48, 0, -8), neighbors: [22, 25], zone: 'A', isHoldSpot: true },
+      { id: 24, name: 'Catwalk Bridge', pos: new THREE.Vector3(-24, 1.6, -6), neighbors: [8, 22], zone: 'A' },
+      { id: 25, name: 'CT to A Connector', pos: new THREE.Vector3(-22, 0, -32), neighbors: [10, 11, 22, 23], zone: 'CT' },
     ];
     waypoints = navNodes.map((n) => n.pos);
   } else if (mapId === 'jade_ruins') {
