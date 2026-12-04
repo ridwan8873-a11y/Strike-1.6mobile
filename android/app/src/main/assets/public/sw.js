@@ -87,7 +87,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": "06b5240a8fe337ee9e1c268afe217133"
   }, {
     "url": "index.html",
-    "revision": "e4da7031dc4df18e60bf1e8eee566abe"
+    "revision": "7f7fb62c393f46c5ead216dff8e329b6"
   }, {
     "url": "icon.svg",
     "revision": "378c433cca4e3362914a68f3789baa4c"
@@ -128,10 +128,10 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/index-CB6Syjsy.css",
+    "url": "assets/index-CzIfNM8E.css",
     "revision": null
   }, {
-    "url": "assets/index-C6DYFH_Y.js",
+    "url": "assets/index-CzDZJINj.js",
     "revision": null
   }, {
     "url": "assets/aistudio/maxresdefault_2dc8f39b.jpg",
@@ -141,6 +141,12 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/a48d412d-42d7-459e-8636-0fd684d77f52_w960_r1_948605b6.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261204-191644_798f5d65.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261204-190412_6923114c.jpg",
     "revision": null
   }, {
     "url": "assets/aistudio/Screenshot_20261204-184608_d627c548.jpg",
