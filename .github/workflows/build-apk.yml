@@ -20,15 +20,17 @@ jobs:
         node-version: 22
         cache: 'npm'
 
-    - name: Install Dependencies
+    - name: Install Dependencies & Capacitor CLI globally
       run: |
+        npm install -g @capacitor/cli @capacitor/core
         npm install --legacy-peer-deps --force
 
     - name: Build Web App
       run: npm run build
 
     - name: Initialize Capacitor Android
-      run: npx cap add android || true
+      run: |
+        npx cap add android || true
 
     - name: Copy Web Assets to Android
       run: npx cap copy android
@@ -44,7 +46,7 @@ jobs:
 
     - name: Build Android Debug APK
       working-directory: ./android
-      run: ./gradlew assembleDebug --stacktrace --info
+      run: ./gradlew assembleDebug --stacktrace
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
