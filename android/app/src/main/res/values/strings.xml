@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Strike 1.6 Mobile</string>
+    <string name="title_activity_main">Strike 1.6 Mobile</string>
+    <string name="package_name">com.prafka.strike16mobile</string>
+    <string name="custom_url_scheme">com.prafka.strike16mobile</string>
+</resources>
