@@ -99,7 +99,7 @@ export default function App() {
 
   const [activeMpRoom, setActiveMpRoom] = useState<RoomStateSnapshot | null>(null);
   const [playingMpRoom, setPlayingMpRoom] = useState<RoomStateSnapshot | null>(null);
-  const [showBleachersModal, setShowBleachersModal] = useState(true);
+  const [showBleachersModal, setShowBleachersModal] = useState(false);
 
   useEffect(() => {
     mpClient.connect();
@@ -361,79 +361,6 @@ export default function App() {
           setWinterOpsState((prev) => ({ ...prev, equippedBannerId }))
         }
       />
-
-      {showBleachersModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
-          <div className="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-amber-400/50 bg-gradient-to-b from-[#181124] via-[#0b0f19] to-[#040812] p-6 text-center shadow-[0_0_60px_rgba(245,158,11,0.25)]">
-            <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 font-mono-hud text-[11px] font-bold text-amber-300">
-              STRIKE 1.6 MOBILE × BLEACHERS COLLAB
-            </div>
-            <h2 className="font-display text-2xl font-black text-white sm:text-3xl">
-              MERRY CHRISTMAS PLEASE DON&apos;T CALL
-            </h2>
-            <p className="mt-1 text-xs text-sky-300">
-              Official Soundtrack Collaboration · Winter Ops 2026 Edition
-            </p>
-
-            <div className="relative my-4 aspect-[3/4] max-h-72 w-full overflow-hidden rounded-2xl border-2 border-amber-400/50 bg-slate-950 shadow-2xl mx-auto flex items-center justify-center">
-              <img
-                src="/src/assets/images/bleachers_collab_poster_1796468456681.jpg"
-                alt="Strike 1.6 Mobile x Bleachers Collaboration Poster"
-                className="h-full w-full object-cover"
-                referrerPolicy="no-referrer"
-              />
-              <div className="absolute bottom-2 left-2 right-2 rounded-xl bg-black/80 px-3 py-1.5 backdrop-blur-md flex items-center justify-between text-[11px] text-amber-300 font-bold border border-amber-400/40">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  MP3 Collab Resmi Diputar di Lobi
-                </span>
-                <span className="text-[10px] text-white/80">Bleachers</span>
-              </div>
-            </div>
-
-            <audio
-              id="bleachers-collab-audio"
-              autoPlay
-              loop
-              src="/assets/audio/bleachers_collab.mp3"
-              className="hidden"
-            />
-
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-left text-xs leading-relaxed text-stone-300">
-              <div className="flex items-center justify-between font-bold text-amber-400">
-                <span>Pemberitahuan Update v1.2:</span>
-                <span className="text-[11px] text-rose-300 font-semibold">Batas Event: 20 Des 2026</span>
-              </div>
-              <ul className="mt-1.5 list-disc pl-4 space-y-1 text-stone-300">
-                <li>Lagu asli Bleachers diputar otomatis di lobi dan menu game.</li>
-                <li>Poster eksklusif kolaborasi terpasang di dinding seluruh map.</li>
-                <li>Pembaruan otomatis tanpa uninstall berkat debug keystore tetap.</li>
-              </ul>
-            </div>
-
-            <div className="mt-5 flex flex-col gap-2.5">
-              <a
-                href="https://youtu.be/aBpYk9vuneE?si=1UldkLO0kguJokKZ"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 rounded-2xl border border-red-500/40 bg-red-600 py-3 font-display text-xs font-bold text-white shadow-lg transition hover:bg-red-500"
-              >
-                <span>Tonton Official Music Video di YouTube</span>
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  setShowBleachersModal(false);
-                }}
-                className="w-full rounded-2xl bg-[#facc15] py-3.5 font-display text-sm font-black text-slate-950 shadow-xl transition hover:bg-[#eab308] active:scale-98"
-              >
-                MULAI PERMAINAN SEKARANG
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
