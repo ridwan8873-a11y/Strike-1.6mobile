@@ -317,7 +317,57 @@ export const WinterOpsEventPage: React.FC<WinterOpsEventPageProps> = ({
         </nav>
 
         {/* Scrollable Tab Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {/* Bleachers Collab Featured Banner */}
+          <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400/40 bg-gradient-to-r from-[#170e28] via-[#0f172a] to-[#12281a] p-4 sm:p-5 shadow-xl flex flex-col sm:flex-row items-center gap-4">
+            <div className="h-28 w-20 shrink-0 overflow-hidden rounded-xl border border-amber-400/50 shadow-md">
+              <img
+                src="/src/assets/images/bleachers_collab_poster_1796468456681.jpg"
+                alt="Bleachers Collab Poster"
+                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="flex-1 text-center sm:text-left">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300 uppercase">
+                🎵 Official In-Game MP3 Soundtrack Collab
+              </div>
+              <h3 className="mt-1 font-display text-base sm:text-lg font-black text-white">
+                Bleachers — Merry Christmas Please Don&apos;t Call
+              </h3>
+              <p className="mt-1 text-xs text-slate-300">
+                Lagu resmi kolaborasi diputar dalam game format MP3 di lobi. Poster kolaborasi terpasang di dinding seluruh map! Batas event: <span className="font-bold text-rose-300">20 Desember 2026</span>.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onChangeSettings({
+                      ...settings,
+                      christmasMusicEnabled: !settings.christmasMusicEnabled,
+                    });
+                  }}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition shadow ${
+                    settings.christmasMusicEnabled
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      : 'bg-white/10 hover:bg-white/20 text-slate-300'
+                  }`}
+                >
+                  <Music className="h-3.5 w-3.5" />
+                  <span>{settings.christmasMusicEnabled ? 'Jeda Lagu MP3' : 'Putar Lagu MP3'}</span>
+                </button>
+                <a
+                  href="https://youtu.be/aBpYk9vuneE?si=1UldkLO0kguJokKZ"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white transition shadow"
+                >
+                  <span>Video Klip YouTube</span>
+                </a>
+              </div>
+            </div>
+          </div>
           {tab === 'login' && (
             <div>
               <div className="mb-4 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">

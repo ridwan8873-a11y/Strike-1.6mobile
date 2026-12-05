@@ -28,7 +28,7 @@ export function applyChristmasDecorations({
   materials,
   textures,
 }: ChristmasDecorParams): ChristmasAtmosphereOverride {
-  if (mapId === 'terminal' || mapId === 'hangar_nexus') {
+  if (mapId === 'hangar_nexus') {
     return {};
   }
 
@@ -358,64 +358,118 @@ export function applyChristmasDecorations({
     pCtx.fillStyle = '#0a0d14';
     pCtx.fillRect(0, 0, 512, 768);
     pCtx.strokeStyle = '#f59e0b';
-    pCtx.lineWidth = 12;
-    pCtx.strokeRect(16, 16, 480, 736);
-
-    pCtx.fillStyle = '#f8fafc';
-    pCtx.font = 'bold 42px sans-serif';
-    pCtx.textAlign = 'center';
-    pCtx.fillText('BLEACHERS', 256, 110);
+    pCtx.lineWidth = 14;
+    pCtx.strokeRect(14, 14, 484, 740);
 
     pCtx.fillStyle = '#38bdf8';
-    pCtx.font = 'bold 22px sans-serif';
-    pCtx.fillText('STRIKE 1.6 MOBILE COLLAB', 256, 155);
+    pCtx.font = '900 32px sans-serif';
+    pCtx.textAlign = 'center';
+    pCtx.fillText('STRIKE 1.6 MOBILE × BLEACHERS', 256, 95);
 
-    pCtx.fillStyle = '#1e293b';
-    pCtx.fillRect(64, 185, 384, 320);
+    pCtx.fillStyle = '#ffffff';
+    pCtx.font = 'bold 22px sans-serif';
+    pCtx.fillText('OFFICIAL SOUNDTRACK COLLAB', 256, 140);
+
+    pCtx.fillStyle = '#1e1b4b';
+    pCtx.fillRect(40, 170, 432, 380);
     pCtx.strokeStyle = '#facc15';
     pCtx.lineWidth = 4;
-    pCtx.strokeRect(64, 185, 384, 320);
+    pCtx.strokeRect(40, 170, 432, 380);
 
     pCtx.fillStyle = '#ef4444';
-    pCtx.font = 'bold 36px sans-serif';
-    pCtx.fillText('MERRY CHRISTMAS', 256, 275);
+    pCtx.font = '900 38px sans-serif';
+    pCtx.fillText('MERRY CHRISTMAS', 256, 280);
     pCtx.fillStyle = '#facc15';
-    pCtx.font = 'bold 28px sans-serif';
-    pCtx.fillText('PLEASE DON\'T CALL', 256, 330);
+    pCtx.font = '900 32px sans-serif';
+    pCtx.fillText('PLEASE DON\'T CALL', 256, 335);
 
     pCtx.fillStyle = '#94a3b8';
-    pCtx.font = '18px sans-serif';
-    pCtx.fillText('OUT NOW ON ALL PLATFORMS', 256, 420);
+    pCtx.font = 'bold 20px sans-serif';
+    pCtx.fillText('JACK ANTONOFF / BLEACHERS', 256, 420);
+    pCtx.fillText('OUT NOW ON ALL STREAMING', 256, 460);
 
     pCtx.fillStyle = '#22c55e';
-    pCtx.font = 'bold 22px sans-serif';
-    pCtx.fillText('CLAIM EVENT REWARDS IN LOBBY', 256, 610);
-
-    pCtx.fillStyle = '#cbd5e1';
-    pCtx.font = '18px sans-serif';
-    pCtx.fillText('WINTER OPS 2026 EDITION', 256, 670);
+    pCtx.font = '900 24px sans-serif';
+    pCtx.fillText('CLAIM EXCLUSIVE SKINS IN LOBBY', 256, 610);
+    pCtx.fillStyle = '#f59e0b';
+    pCtx.font = 'bold 20px sans-serif';
+    pCtx.fillText('EVENT DEADLINE: 20 DESEMBER 2026', 256, 660);
   }
+
   const posterTex = new THREE.CanvasTexture(posterCanvas);
   posterTex.colorSpace = THREE.SRGBColorSpace;
   textures.push(posterTex);
 
-  const posterMat = new THREE.MeshBasicMaterial({ map: posterTex });
+  const posterMat = new THREE.MeshBasicMaterial({
+    map: posterTex,
+    side: THREE.DoubleSide,
+  });
   materials.push(posterMat);
-  const posterGeo = new THREE.PlaneGeometry(1.6, 2.4);
-  geometries.push(posterGeo);
 
-  const posterSpots: [number, number, number, number][] = [
-    [0, 3.2, -49.6, 0],
+  // Load the official high-resolution generated key visual poster
+  const loader = new THREE.TextureLoader();
+  const posterPath = '/src/assets/images/bleachers_collab_poster_1796468456681.jpg';
+  loader.load(
+    posterPath,
+    (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = true;
+      posterMat.map = tex;
+      posterMat.needsUpdate = true;
+      textures.push(tex);
+    },
+    undefined,
+    () => {
+      loader.load('/assets/images/bleachers_collab_poster.jpg', (fallbackTex) => {
+        fallbackTex.colorSpace = THREE.SRGBColorSpace;
+        posterMat.map = fallbackTex;
+        posterMat.needsUpdate = true;
+        textures.push(fallbackTex);
+      });
+    }
+  );
+
+  const posterGeo = new THREE.PlaneGeometry(1.8, 2.4);
+  const frameGeo = new THREE.PlaneGeometry(1.92, 2.52);
+  geometries.push(posterGeo, frameGeo);
+
+  const frameMat = new THREE.MeshBasicMaterial({
+    color: 0x090d16,
+    side: THREE.DoubleSide,
+  });
+  materials.push(frameMat);
+
+  // Posters distributed across perimeter, corridor corners, bombsites, and walls
+  const baseSpots: [number, number, number, number][] = [
+    [0, 3.2, -49.2, 0],
     [-24, 3.2, 0, Math.PI / 2],
     [24, 3.2, 0, -Math.PI / 2],
-    [0, 3.2, 49.6, Math.PI],
+    [0, 3.2, 49.2, Math.PI],
     [-42, 3.2, 12, Math.PI / 2],
     [42, 3.2, -12, -Math.PI / 2],
+    [-18, 3.2, -32, 0],
+    [18, 3.2, 32, Math.PI],
+    [-32, 3.2, -18, Math.PI / 2],
+    [32, 3.2, 18, -Math.PI / 2],
+    [-10, 3.2, 25, 0],
+    [10, 3.2, -25, Math.PI],
+    [-28, 3.2, 28, Math.PI / 4],
+    [28, 3.2, -28, -3 * Math.PI / 4],
   ];
 
-  posterSpots.forEach(([px, py, pz, protY]) => {
+  baseSpots.forEach(([px, py, pz, protY]) => {
+    // Backing dark frame
+    const frameMesh = new THREE.Mesh(frameGeo, frameMat);
+    frameMesh.position.set(px, py, pz);
+    frameMesh.rotation.y = protY;
+    group.add(frameMesh);
+
+    // Front poster image (offset slightly forward along rotation angle to prevent z-fighting)
+    const forwardX = Math.sin(protY) * 0.04;
+    const forwardZ = Math.cos(protY) * 0.04;
     const posterMesh = new THREE.Mesh(posterGeo, posterMat);
-    posterMesh.position.set(px, py, pz);
+    posterMesh.position.set(px + forwardX, py, pz + forwardZ);
     posterMesh.rotation.y = protY;
     group.add(posterMesh);
   });

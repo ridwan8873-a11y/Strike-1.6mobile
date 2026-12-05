@@ -32,6 +32,8 @@ export const PATCH_NOTES_1_2: { title: string; detail: string }[] = [
 
 export const HERO_IMAGE_URL = '/src/assets/images/hero_cs_mobile_1796290628946.jpg';
 export const APP_ICON_URL = '/src/assets/images/app_icon_cs_1796290630050.jpg';
+export const BLEACHERS_POSTER_URL = '/src/assets/images/bleachers_collab_poster_1796468456681.jpg';
+export const BLEACHERS_AUDIO_URL = '/assets/audio/bleachers_collab.mp3';
 
 export const MAPS: MapInfo[] = [
   {

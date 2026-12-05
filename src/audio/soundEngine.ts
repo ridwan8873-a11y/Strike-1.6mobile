@@ -8,6 +8,7 @@ class SoundEngine {
   private masterVolume = 0.85;
   private cachedVoice: SpeechSynthesisVoice | null = null;
   private lastGrenadeVoiceAt = 0;
+  private bgmAudio: HTMLAudioElement | null = null;
   private musicTimerId: number | null = null;
   private musicEnabled = true;
   private musicPlaying = false;
@@ -67,6 +68,9 @@ class SoundEngine {
     this.masterVolume = Math.max(0, Math.min(1, vol));
     if (this.ctx && this.masterBus) {
       this.masterBus.gain.setTargetAtTime(this.computeBusGain(), this.ctx.currentTime, 0.02);
+    }
+    if (this.bgmAudio) {
+      this.bgmAudio.volume = Math.min(Math.max(this.masterVolume * 0.75, 0), 1);
     }
   }
 
@@ -958,12 +962,37 @@ class SoundEngine {
     this.musicEnabled = enabled;
     if (!enabled) {
       this.stopChristmasMusic();
+    } else {
+      this.startChristmasMusic();
     }
   }
 
   public startChristmasMusic() {
     if (!this.musicEnabled || this.musicPlaying || typeof window === 'undefined') return;
     this.musicPlaying = true;
+
+    // 1. Play real MP3 collab song
+    try {
+      if (!this.bgmAudio) {
+        this.bgmAudio = new Audio('/assets/audio/bleachers_collab.mp3');
+        this.bgmAudio.loop = true;
+        this.bgmAudio.preload = 'auto';
+      }
+      this.bgmAudio.volume = Math.min(Math.max(this.masterVolume * 0.75, 0.05), 1.0);
+      const playPromise = this.bgmAudio.play();
+      if (playPromise !== undefined) {
+        playPromise.catch((_err) => {
+          // If browser policy blocks HTMLAudio until first user tap, fall back to Web Audio synthesis
+          this.startSynthChristmasMusic();
+        });
+      }
+    } catch (_e) {
+      this.startSynthChristmasMusic();
+    }
+  }
+
+  private startSynthChristmasMusic() {
+    if (this.musicTimerId !== null) return;
     const playStep = () => {
       if (!this.musicPlaying || !this.musicEnabled) return;
       const ctx = this.ensureContext();
@@ -1056,6 +1085,14 @@ class SoundEngine {
 
   public stopChristmasMusic() {
     this.musicPlaying = false;
+    if (this.bgmAudio) {
+      try {
+        this.bgmAudio.pause();
+        this.bgmAudio.currentTime = 0;
+      } catch (_e) {
+        // ignore
+      }
+    }
     if (this.musicTimerId !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.musicTimerId);
       this.musicTimerId = null;

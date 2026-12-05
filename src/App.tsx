@@ -375,20 +375,27 @@ export default function App() {
               Official Soundtrack Collaboration · Winter Ops 2026 Edition
             </p>
 
-            <div className="relative my-5 aspect-[16/9] w-full overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-xl">
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-tr from-red-950 via-purple-950 to-slate-950 p-4 text-center">
-                <span className="font-display text-xl font-black text-amber-300">BLEACHERS</span>
-                <span className="mt-1 font-display text-sm font-bold text-white">Merry Christmas Please Don&apos;t Call</span>
-                <span className="mt-3 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[10px] text-stone-300">
-                  Audio Streaming Asli Diputar Otomatis
+            <div className="relative my-4 aspect-[3/4] max-h-72 w-full overflow-hidden rounded-2xl border-2 border-amber-400/50 bg-slate-950 shadow-2xl mx-auto flex items-center justify-center">
+              <img
+                src="/src/assets/images/bleachers_collab_poster_1796468456681.jpg"
+                alt="Strike 1.6 Mobile x Bleachers Collaboration Poster"
+                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute bottom-2 left-2 right-2 rounded-xl bg-black/80 px-3 py-1.5 backdrop-blur-md flex items-center justify-between text-[11px] text-amber-300 font-bold border border-amber-400/40">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  MP3 Collab Resmi Diputar di Lobi
                 </span>
+                <span className="text-[10px] text-white/80">Bleachers</span>
               </div>
             </div>
 
             <audio
+              id="bleachers-collab-audio"
               autoPlay
               loop
-              src="https://actions.google.com/sounds/v1/ambiences/holiday_music_box.ogg"
+              src="/assets/audio/bleachers_collab.mp3"
               className="hidden"
             />
 

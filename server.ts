@@ -1173,6 +1173,9 @@ async function bootstrap() {
     next();
   });
 
+  app.use('/assets', express.static(path.resolve(__dirname, 'public/assets')));
+  app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets')));
+
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, rooms: rooms.size, clients: clients.size });

@@ -223,7 +223,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             })}
           </nav>
 
-          {/* Right: Version Badge, Winter Event & Fullscreen */}
+          {/* Right: Version Badge, MP3 Music Toggle, Winter Event & Fullscreen */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -232,9 +232,31 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 setShowPatchModal(true);
               }}
               className="flex h-9 items-center rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 font-mono-hud text-xs font-bold text-sky-300 transition hover:bg-sky-500/20 whitespace-nowrap"
-              title="Catatan Update v1.1"
+              title="Catatan Update v1.2"
             >
               v{APP_VERSION}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                onChangeSettings({
+                  ...settings,
+                  christmasMusicEnabled: !settings.christmasMusicEnabled,
+                });
+              }}
+              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition whitespace-nowrap ${
+                settings.christmasMusicEnabled
+                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-white/12 bg-white/5 text-slate-400'
+              }`}
+              title="Putar / Jeda Lagu MP3 Bleachers"
+            >
+              <Music className={`h-3.5 w-3.5 ${settings.christmasMusicEnabled ? 'animate-pulse text-emerald-400' : ''}`} />
+              <span className="hidden lg:inline text-[11px]">
+                {settings.christmasMusicEnabled ? 'Bleachers MP3: ON' : 'Musik: OFF'}
+              </span>
             </button>
 
             <button
