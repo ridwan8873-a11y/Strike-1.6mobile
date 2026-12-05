@@ -14,7 +14,6 @@ import {
   Shield,
   Snowflake,
   Sparkles,
-  Trophy,
   Users,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
@@ -132,8 +131,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <LandscapeGuard>
-      <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#131b28] text-slate-100">
-        {/* Full-screen 3D Character + Christmas Hangar Backdrop Stage */}
+      <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b111b] text-slate-100">
+        {/* Full-screen 3D Operative + Tactical Hangar Stage */}
         <div className="absolute inset-0 z-0">
           <LobbyCharacter3D
             team={matchConfig.team}
@@ -143,24 +142,24 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           />
         </div>
 
-        {/* Light edge scrims only — keeps center 3D scene & backdrop bright and unobstructed */}
-        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-black/45 via-transparent to-black/45" />
-        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+        {/* Subtle peripheral vignette — center 3D stage remains completely clear */}
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-[#070b12]/60 via-transparent to-[#070b12]/60" />
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#070b12]/55 via-transparent to-[#070b12]/65" />
 
-        {/* Compact Corner-Anchored Top Header (Center remains 100% open above character's head) */}
-        <header className="pointer-events-none relative z-20 flex shrink-0 items-center justify-between gap-3 px-3 py-2 sm:px-5 sm:py-2.5">
-          {/* Top-Left: Back + Christmas Profile Banner & Avatar */}
-          <div className="pointer-events-auto flex items-center gap-2">
+        {/* Clean Single-Row Navigation Header */}
+        <header className="relative z-20 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#090e17]/80 px-3 backdrop-blur-md sm:px-5">
+          {/* Left: Back + Operative Profile */}
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
                 soundEngine.playUiClick();
                 onBackToPortal();
               }}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0c121c]/88 px-2.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-[#141d2b] whitespace-nowrap shrink-0"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-2.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10 whitespace-nowrap"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Menu</span>
+              <span className="hidden sm:inline">Menu</span>
             </button>
 
             <button
@@ -169,37 +168,69 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 soundEngine.playUiClick();
                 onOpenWinterOps();
               }}
-              className={`flex items-center gap-2.5 rounded-xl border bg-gradient-to-r px-2.5 py-1 text-left shadow-lg transition hover:brightness-110 ${equippedBanner.gradientClass}`}
-              style={{ borderColor: equippedBanner.borderHex }}
-              title="Ubah Avatar & Banner Winter Ops 2026"
+              className="flex h-9 items-center gap-2 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 text-left transition hover:border-amber-400/40 whitespace-nowrap"
+              title="Profil & Event Winter Ops"
             >
               <ChristmasAvatarBadge avatarId={winterOpsState.equippedAvatarId} size="sm" />
               <div className="leading-tight">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-white whitespace-nowrap">
-                  <span className="font-display">{matchConfig.playerName}</span>
-                  <span className={`text-[10px] font-semibold ${equippedBanner.accentTextClass}`}>
-                    · Winter Ops
-                  </span>
+                <div className="font-display text-xs font-bold text-white">
+                  {matchConfig.playerName}
                 </div>
-                <div className="text-[10px] text-slate-200 tabular-nums whitespace-nowrap">
-                  {winterOpsState.eventPoints} Poin Natal
+                <div className={`text-[10px] font-medium tabular-nums ${equippedBanner.accentTextClass}`}>
+                  {winterOpsState.eventPoints} PTS
                 </div>
               </div>
             </button>
           </div>
 
-          {/* Top-Right: Winter Ops Event, Snow/Music Quick Toggles, Armory, Settings & Fullscreen */}
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+          {/* Center: Clean Segmented Primary Navigation */}
+          <nav
+            className="flex items-center rounded-lg border border-white/12 bg-[#060910]/90 p-0.5"
+            aria-label="Navigasi Lobi"
+          >
+            {(
+              [
+                ['match', 'Lobi'],
+                ['armory', 'Armory'],
+                ['settings', 'Pengaturan'],
+              ] as [LobbyTab, string][]
+            ).map(([tId, label]) => {
+              const active = tab === tId;
+              return (
+                <button
+                  key={tId}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    if (tId === 'armory') setSelectedWeapon(showcaseWeapon);
+                    setTab(tId);
+                  }}
+                  className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-bold transition whitespace-nowrap ${
+                    active
+                      ? 'bg-[#facc15] text-slate-950 shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {tId === 'armory' && <Sparkles className="h-3.5 w-3.5" />}
+                  {tId === 'settings' && <Settings className="h-3.5 w-3.5" />}
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Winter Event & Fullscreen */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 soundEngine.playUiClick();
                 onOpenWinterOps();
               }}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-300/60 bg-gradient-to-r from-red-800/90 to-emerald-800/90 px-2.5 py-1.5 text-xs font-bold text-white shadow-lg transition hover:brightness-110 whitespace-nowrap shrink-0"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20 whitespace-nowrap"
             >
               <Gift className="h-3.5 w-3.5 text-amber-300" />
-              <span>WINTER OPS</span>
+              <span className="hidden md:inline">Event</span>
               {claimableEventCount > 0 && (
                 <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950 tabular-nums">
                   {claimableEventCount}
@@ -209,156 +240,101 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                onChangeSettings({ ...settings, snowEnabled: !settings.snowEnabled });
-              }}
-              className={`flex min-h-[36px] items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-lg transition whitespace-nowrap shrink-0 ${
-                settings.snowEnabled
-                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
-                  : 'border-white/15 bg-[#0c121c]/88 text-slate-400'
-              }`}
-              title="Aktifkan/Matikan Efek Salju"
-              aria-label="Toggle Efek Salju"
-            >
-              <Snowflake className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                onChangeSettings({
-                  ...settings,
-                  christmasMusicEnabled: !settings.christmasMusicEnabled,
-                });
-              }}
-              className={`flex min-h-[36px] items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold shadow-lg transition whitespace-nowrap shrink-0 ${
-                settings.christmasMusicEnabled
-                  ? 'border-emerald-400/50 bg-emerald-600/25 text-emerald-100'
-                  : 'border-white/15 bg-[#0c121c]/88 text-slate-400'
-              }`}
-              title="Aktifkan/Matikan Musik Natal"
-              aria-label="Toggle Musik Natal"
-            >
-              <Music className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                setSelectedWeapon(showcaseWeapon);
-                setTab('armory');
-              }}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-2.5 py-1.5 text-xs font-bold text-amber-300 shadow-lg transition hover:bg-amber-500/30 whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-              <span className="hidden sm:inline">Armory Skin</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                setTab('settings');
-              }}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0c121c]/88 px-2.5 py-1.5 text-xs font-bold text-slate-200 shadow-lg transition hover:bg-[#141d2b] whitespace-nowrap shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5 text-sky-400" />
-              <span className="hidden md:inline">Pengaturan</span>
-            </button>
-
-            <button
-              type="button"
               onClick={requestLandscapeFullscreen}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#0c121c]/88 px-2.5 py-1.5 text-xs font-bold text-slate-200 shadow-lg transition hover:bg-[#141d2b] whitespace-nowrap shrink-0"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white"
               aria-label="Layar Penuh"
+              title="Layar Penuh"
             >
-              <Maximize2 className="h-3.5 w-3.5 text-sky-400" />
-              <span className="hidden lg:inline">Fullscreen</span>
+              <Maximize2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </header>
 
-        {/* Main Content Area: Left & Right Flanks keep Center 3D Character 100% Clear */}
-        <main className="pointer-events-none relative z-20 flex-1 overflow-hidden px-3 pb-2.5 pt-1 sm:px-5 sm:pb-3">
+        {/* Main Content Area: Clean Left Panel, Open Center, Anchored Right Action Stack */}
+        <main className="pointer-events-none relative z-20 flex-1 overflow-hidden px-3 py-3 sm:px-5 sm:py-4">
           {tab === 'match' && (
-            <div className="flex h-full items-stretch justify-between gap-2">
-              {/* Left Flank: Event/Armory Shortcuts + Weapon Showcase Selector */}
-              <div className="pointer-events-auto flex w-48 flex-col justify-between gap-2 sm:w-56">
-                {/* Event, Multiplayer & Skin Stack */}
-                <div className="flex flex-col gap-1.5 rounded-xl border border-white/15 bg-[#0c121c]/85 p-2 shadow-xl">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      setShowMpModal(true);
-                    }}
-                    className="flex items-center gap-2 rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1.5 text-left transition hover:bg-sky-500/30"
-                  >
-                    <Users className="h-4 w-4 shrink-0 text-sky-400" />
-                    <div className="min-w-0">
-                      <div className="text-[9px] font-bold tracking-wider text-sky-300 uppercase">
-                        {activeMpRoom ? `Server [${activeMpRoom.code}]` : 'Find Servers (CS 1.6)'}
-                      </div>
-                      <div className="truncate font-display text-xs font-bold text-white">
-                        {activeMpRoom
-                          ? `${activeMpRoom.members.length} Pemain di Room`
-                          : 'Master Server List'}
-                      </div>
-                    </div>
-                  </button>
+            <div className="flex h-full items-stretch justify-between gap-3">
+              {/* Left Tactical Panel (Single Cohesive Card — Zero Stacked Box Soup) */}
+              <aside className="pointer-events-auto flex w-52 flex-col justify-between rounded-xl border border-white/12 bg-[#0a1019]/82 p-3 shadow-2xl backdrop-blur-md sm:w-60">
+                {/* Match & Team Controls */}
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                      Persiapan Tim
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setShowMpModal(true);
+                      }}
+                      className="flex items-center gap-1 text-[11px] font-bold text-sky-400 transition hover:text-sky-300 whitespace-nowrap"
+                    >
+                      <Users className="h-3 w-3" />
+                      <span>{activeMpRoom ? `Room ${activeMpRoom.code}` : 'Server'}</span>
+                    </button>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onOpenWinterOps();
-                    }}
-                    className="flex items-center gap-2 rounded-lg border border-amber-400/55 bg-gradient-to-r from-red-900/75 via-emerald-900/65 to-[#121a28] px-2.5 py-1.5 text-left transition hover:brightness-110"
-                  >
-                    <Trophy className="h-4 w-4 shrink-0 text-amber-300" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[9px] font-bold tracking-wider text-amber-300 uppercase">
-                        Event Natal
-                      </div>
-                      <div className="truncate font-display text-xs font-bold text-white">
-                        WINTER OPS 2026
-                      </div>
-                    </div>
-                    {claimableEventCount > 0 && (
-                      <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950 tabular-nums">
-                        {claimableEventCount}
-                      </span>
-                    )}
-                  </button>
+                  {/* Team Segmented Switch */}
+                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/35 p-0.5">
+                    {(['CT', 'T'] as const).map((tm) => {
+                      const isActive = matchConfig.team === tm;
+                      return (
+                        <button
+                          key={tm}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            onChangeMatchConfig({ ...matchConfig, team: tm });
+                            if (showcaseWeapon === 'ak47' || showcaseWeapon === 'm4a1') {
+                              setShowcaseWeapon(tm === 'CT' ? 'm4a1' : 'ak47');
+                            }
+                          }}
+                          className={`flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-bold transition whitespace-nowrap ${
+                            isActive
+                              ? tm === 'CT'
+                                ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
+                                : 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/50'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <Shield className="h-3 w-3" />
+                          <span>{tm === 'CT' ? 'CT Force' : 'Terrorist'}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
+                  {/* Mode Switch */}
                   <button
                     type="button"
                     onClick={() => {
                       soundEngine.playUiClick();
-                      setSelectedWeapon(showcaseWeapon);
-                      setTab('armory');
+                      onChangeMatchConfig({
+                        ...matchConfig,
+                        gameMode: matchConfig.gameMode === 'bomb' ? 'deathmatch' : 'bomb',
+                      });
                     }}
-                    className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#121a28]/90 px-2.5 py-1.5 text-left transition hover:border-amber-400/40"
+                    className="flex h-8 items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-xs font-semibold text-slate-200 transition hover:border-white/25 whitespace-nowrap"
                   >
-                    <Sparkles className="h-4 w-4 shrink-0 text-sky-400" />
-                    <div className="min-w-0">
-                      <div className="text-[9px] font-bold tracking-wider text-rose-400 uppercase">
-                        Koleksi Skin
-                      </div>
-                      <div className="truncate font-display text-xs font-bold text-white">
-                        Ganti Skin Senjata
-                      </div>
-                    </div>
+                    <span className="flex items-center gap-1.5 text-slate-400">
+                      <Crosshair className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Mode</span>
+                    </span>
+                    <span className="font-bold text-white">
+                      {matchConfig.gameMode === 'bomb' ? 'Bom C4' : 'Deathmatch'}
+                    </span>
                   </button>
                 </div>
 
-                {/* Left-Side Weapon Showcase Picker (never blocks character center) */}
-                <div className="flex flex-col gap-1.5 rounded-xl border border-white/15 bg-[#0c121c]/85 p-2 shadow-xl">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[10px] font-bold text-slate-400">Senjata Lobi</span>
+                <div className="my-2 border-t border-white/10" />
+
+                {/* Loadout Showcase Picker */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
+                      Senjata Lobi
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -366,12 +342,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         setSelectedWeapon(showcaseWeapon);
                         setTab('armory');
                       }}
-                      className="text-[10px] font-bold text-amber-400 hover:text-amber-300"
+                      className="text-[11px] font-bold text-amber-400 transition hover:text-amber-300 whitespace-nowrap"
                     >
-                      Armory →
+                      Atur Skin →
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-1">
+
+                  <div className="grid grid-cols-2 gap-1.5">
                     {SKIN_WEAPONS.map((wId) => {
                       const active = showcaseWeapon === wId;
                       const sk = getSkinById(wId, equippedSkins[wId]);
@@ -383,21 +360,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                             soundEngine.playUiClick();
                             setShowcaseWeapon(wId);
                           }}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-left transition ${
+                          className={`flex h-8 items-center gap-1.5 rounded-lg border px-2 text-left transition ${
                             wId === 'knife' ? 'col-span-2 justify-center' : ''
                           } ${
                             active
-                              ? 'border-amber-400 bg-amber-500/20 text-white'
-                              : 'border-white/10 bg-[#121a28]/80 text-slate-300 hover:border-white/25'
+                              ? 'border-amber-400/70 bg-amber-500/18 text-white'
+                              : 'border-white/8 bg-white/[0.03] text-slate-300 hover:border-white/20'
                           }`}
                         >
                           <WeaponIcon
                             weaponId={wId}
-                            className="h-3.5 w-7 shrink-0"
+                            className="h-3.5 w-6 shrink-0"
                             primaryColor="#e2e8f0"
                             accentColor={sk.accentColor}
                           />
-                          <span className="truncate font-display text-[11px] font-bold text-white">
+                          <span className="truncate font-display text-[11px] font-bold">
                             {WEAPONS[wId].shortName}
                           </span>
                         </button>
@@ -405,110 +382,68 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     })}
                   </div>
                 </div>
-              </div>
+              </aside>
 
-              {/* Center Stage Column: 100% Unobstructed Character Face & Body */}
-              <div className="pointer-events-none flex flex-1 flex-col items-center justify-end pb-0.5">
-                <div className="flex items-center gap-1.5 rounded-lg bg-black/45 px-2.5 py-0.5 text-[10px] font-medium text-slate-300">
-                  <RotateCw className="h-3 w-3 text-amber-400" />
+              {/* Center Stage: 100% Unobstructed Operative */}
+              <div className="pointer-events-none flex flex-1 flex-col items-center justify-end pb-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-300/80">
+                  <RotateCw className="h-3 w-3 text-amber-400/90" />
                   <span>Geser untuk putar 360°</span>
                 </div>
               </div>
 
-              {/* Right Flank: Mode/Team Switcher, Map Card & Big Play Button */}
-              <div className="pointer-events-auto flex w-56 flex-col items-end justify-end gap-2 sm:w-72">
-                <div className="flex w-full items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onChangeMatchConfig({
-                        ...matchConfig,
-                        gameMode: matchConfig.gameMode === 'bomb' ? 'deathmatch' : 'bomb',
-                      });
-                    }}
-                    className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0c121c]/88 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 shadow-lg transition hover:border-white/30 whitespace-nowrap"
-                  >
-                    <Crosshair className="h-3.5 w-3.5 text-amber-400" />
-                    <span>{matchConfig.gameMode === 'bomb' ? 'Bom C4' : 'Deathmatch'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      const nextTeam = matchConfig.team === 'CT' ? 'T' : 'CT';
-                      onChangeMatchConfig({ ...matchConfig, team: nextTeam });
-                      if (showcaseWeapon === 'ak47' || showcaseWeapon === 'm4a1') {
-                        setShowcaseWeapon(nextTeam === 'CT' ? 'm4a1' : 'ak47');
-                      }
-                    }}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-[#0c121c]/88 px-3 py-1.5 shadow-lg transition hover:bg-[#141d2b] whitespace-nowrap"
-                  >
-                    <Shield
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        matchConfig.team === 'CT' ? 'text-sky-400' : 'text-amber-400'
-                      }`}
-                    />
-                    <span className="truncate font-display text-[11px] font-bold text-white">
-                      {matchConfig.team === 'CT' ? 'Counter-Terrorist' : 'Terrorist'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Map & Mode Selector Button */}
+              {/* Right Action Dock: Map Card + Primary Play CTA + Secondary Spectator */}
+              <div className="pointer-events-auto flex w-56 flex-col justify-end gap-2.5 sm:w-64">
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playUiClick();
                     setShowMapModal(true);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl border border-white/20 bg-[#0c121c]/88 px-3 py-2 shadow-xl transition hover:border-amber-400/50"
+                  className="group flex w-full items-center justify-between rounded-xl border border-white/12 bg-[#0a1019]/84 p-2.5 shadow-2xl backdrop-blur-md transition hover:border-amber-400/50"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <img
                       src={activeMap.image}
                       alt={activeMap.title}
                       referrerPolicy="no-referrer"
-                      className="h-8 w-12 shrink-0 rounded-md object-cover"
+                      className="h-10 w-14 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
                     />
                     <div className="min-w-0 text-left">
-                      <div className="truncate text-[10px] font-bold text-slate-400">
-                        Map · {matchConfig.botsPerTeam}v{matchConfig.botsPerTeam}
+                      <div className="text-[10px] font-semibold text-slate-400 tabular-nums">
+                        {matchConfig.botsPerTeam}v{matchConfig.botsPerTeam} · Pilih Arena
                       </div>
-                      <div className="truncate font-display text-xs font-extrabold text-white">
+                      <div className="truncate font-display text-sm font-extrabold text-white">
                         {activeMap.title}
                       </div>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
                 </button>
 
-                {/* CS2 Yellow Play Button */}
                 <button
                   type="button"
                   onClick={() => handleStart(false)}
-                  className="flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-[#facc15] font-display text-lg font-black tracking-wider text-slate-950 shadow-2xl transition hover:bg-[#eab308] active:scale-[0.98]"
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#facc15] font-display text-base font-black tracking-wide text-slate-950 shadow-2xl transition hover:bg-[#eab308] active:scale-[0.98] whitespace-nowrap"
                 >
-                  <Play className="h-5 w-5 fill-current" />
-                  <span>{activeMap.name}</span>
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>MAIN · {activeMap.name}</span>
                 </button>
 
-                {/* Free-Fly Noclip Spectator Launch Button */}
                 <button
                   type="button"
                   onClick={() => handleStart(true)}
-                  className="flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/15 font-display text-[11px] font-extrabold tracking-wide text-cyan-200 shadow-lg transition hover:bg-cyan-500/25 active:scale-[0.98]"
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#0a1019]/75 text-xs font-semibold text-slate-300 backdrop-blur-md transition hover:border-white/25 hover:text-white active:scale-[0.98] whitespace-nowrap"
                 >
-                  <Eye className="h-3.5 w-3.5 text-cyan-300" />
-                  <span>SPECTATOR · TERBANG TEMBUS TEMBOK</span>
+                  <Eye className="h-3.5 w-3.5 text-slate-400" />
+                  <span>Mode Spectator (Free-Fly)</span>
                 </button>
               </div>
             </div>
           )}
 
           {tab === 'armory' && (
-            <div className="pointer-events-auto mx-auto grid h-full max-w-5xl grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-white/20 bg-[#0c121c]/95 p-4 shadow-2xl lg:grid-cols-12">
+            <div className="pointer-events-auto mx-auto grid h-full max-w-5xl grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/95 p-4 shadow-2xl backdrop-blur-md lg:grid-cols-12">
               {/* Left 3D Stage */}
               <div className="flex flex-col gap-3 lg:col-span-7">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -523,7 +458,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           soundEngine.playUiClick();
                           setSelectedWeapon(wId);
                         }}
-                        className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
+                        className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 transition ${
                           active
                             ? 'border-amber-400 bg-amber-500/20 text-white'
                             : 'border-white/10 bg-[#0b1017] text-slate-300 hover:text-white'
@@ -531,10 +466,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       >
                         <WeaponIcon
                           weaponId={wId}
-                          className="h-5 w-11"
+                          className="h-5 w-10"
                           primaryColor="#e2e8f0"
                           accentColor={sk.accentColor}
                         />
+                        <span className="text-xs font-bold">{WEAPONS[wId].shortName}</span>
                       </button>
                     );
                   })}
@@ -549,14 +485,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="flex flex-col justify-between gap-3 lg:col-span-5">
                 <div>
                   <h2 className="font-display text-base font-bold text-white">
-                    Skin {WEAPONS[selectedWeapon]?.name || selectedWeapon}
+                    {WEAPONS[selectedWeapon]?.name || selectedWeapon}
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Pilih finis senjata untuk lobi dan permainan Anda.
+                    Pilih finis material untuk lobi dan pertandingan.
                   </p>
                 </div>
 
-                <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto">
+                <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-1">
                   {skinsForWeapon.map((skin) => {
                     const equipped =
                       isSkinWeapon(selectedWeapon) && equippedSkins[selectedWeapon] === skin.id;
@@ -572,8 +508,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         }}
                         className={`flex items-center justify-between rounded-lg border p-2.5 text-left transition ${
                           equipped
-                            ? 'border-amber-400 bg-amber-500/20'
-                            : 'border-white/10 bg-[#0b1017] hover:border-white/25'
+                            ? 'border-amber-400 bg-amber-500/18'
+                            : 'border-white/10 bg-[#0d131d] hover:border-white/25'
                         }`}
                       >
                         <div className="flex items-center gap-3">
@@ -604,7 +540,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     soundEngine.playUiClick();
                     setTab('match');
                   }}
-                  className="rounded-xl bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+                  className="h-10 rounded-xl bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20"
                 >
                   ← Kembali ke Lobi
                 </button>
@@ -613,10 +549,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           )}
 
           {tab === 'settings' && (
-            <div className="pointer-events-auto mx-auto max-h-full max-w-2xl overflow-y-auto rounded-2xl border border-white/25 bg-[#0c121c]/95 p-5 shadow-2xl">
-              <div className="mb-4 rounded-xl border border-amber-400/30 bg-gradient-to-r from-red-950/50 via-emerald-950/40 to-[#0f172a] p-3.5">
-                <div className="font-display text-sm font-bold text-amber-300">
-                  Pengaturan Winter Ops 2026
+            <div className="pointer-events-auto mx-auto max-h-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/95 p-5 shadow-2xl backdrop-blur-md">
+              <div className="mb-4 border-b border-white/10 pb-4">
+                <div className="font-display text-sm font-bold text-white">
+                  Suasana & Audio Lobi
                 </div>
                 <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button
@@ -625,7 +561,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       soundEngine.playUiClick();
                       onChangeSettings({ ...settings, snowEnabled: !settings.snowEnabled });
                     }}
-                    className={`flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    className={`flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-bold transition ${
                       settings.snowEnabled
                         ? 'border-sky-400/60 bg-sky-500/20 text-white'
                         : 'border-white/15 bg-black/30 text-slate-300'
@@ -643,14 +579,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         christmasMusicEnabled: !settings.christmasMusicEnabled,
                       });
                     }}
-                    className={`flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    className={`flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-bold transition ${
                       settings.christmasMusicEnabled
                         ? 'border-emerald-400/60 bg-emerald-600/25 text-white'
                         : 'border-white/15 bg-black/30 text-slate-300'
                     }`}
                   >
                     <Music className="h-4 w-4" />
-                    <span>Musik Natal: {settings.christmasMusicEnabled ? 'AKTIF' : 'NONAKTIF'}</span>
+                    <span>Musik Lobi: {settings.christmasMusicEnabled ? 'AKTIF' : 'NONAKTIF'}</span>
                   </button>
                 </div>
               </div>
@@ -664,7 +600,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   soundEngine.playUiClick();
                   setTab('match');
                 }}
-                className="mt-4 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+                className="mt-4 h-10 rounded-xl bg-white/10 px-4 text-xs font-bold text-white transition hover:bg-white/20"
               >
                 ← Kembali ke Lobi
               </button>
@@ -675,14 +611,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         {/* Map & Mode Selection Modal */}
         {showMapModal && (
           <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-            <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/20 bg-[#121824] p-5 shadow-2xl">
+            <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0e1521] p-5 shadow-2xl">
               <div className="flex items-center justify-between border-b border-white/10 pb-3">
                 <div>
                   <h2 className="font-display text-lg font-extrabold text-white">
-                    Pilih Map & Mode Pertandingan
+                    Pilih Arena & Mode
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Pilih arena pertempuran dan mode 5v5 Counter-Strike.
+                    Tentukan peta dan format pertempuran 5v5.
                   </p>
                 </div>
                 <button
@@ -694,7 +630,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </button>
               </div>
 
-              {/* Mode Selector */}
               <div className="my-4 grid grid-cols-2 gap-3">
                 {(
                   [
@@ -712,7 +647,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     className={`rounded-xl border p-3 text-left transition ${
                       matchConfig.gameMode === mode
                         ? 'border-amber-400 bg-amber-500/20 font-bold text-white'
-                        : 'border-white/10 bg-[#0b1017] text-slate-300 hover:border-white/30'
+                        : 'border-white/10 bg-[#0a0f18] text-slate-300 hover:border-white/30'
                     }`}
                   >
                     <div className="text-sm">{label}</div>
@@ -723,8 +658,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 ))}
               </div>
 
-              {/* Map Grid */}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {MAPS.map((m) => {
                   const selected = matchConfig.mapId === m.id;
                   return (
@@ -738,7 +672,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       className={`group relative overflow-hidden rounded-xl border text-left transition ${
                         selected
                           ? 'border-amber-400 bg-amber-500/20 shadow-lg'
-                          : 'border-white/10 bg-[#0b1017] hover:border-white/25'
+                          : 'border-white/10 bg-[#0a0f18] hover:border-white/25'
                       }`}
                     >
                       <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-900">
@@ -767,7 +701,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowMapModal(false)}
-                  className="rounded-xl bg-amber-500 px-6 py-2.5 font-display text-sm font-bold text-slate-950 hover:bg-amber-400"
+                  className="rounded-xl bg-[#facc15] px-6 py-2.5 font-display text-sm font-black text-slate-950 hover:bg-[#eab308]"
                 >
                   Konfirmasi Pilihan
                 </button>
@@ -775,6 +709,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
           </div>
         )}
+
         <MultiplayerRoomModal
           open={showMpModal}
           initialRoomCode={inviteRoomCode}

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { MapId } from '../types/game';
-import { createMapTexture } from './proceduralTextures';
 
 interface ChristmasDecorParams {
   mapId: MapId;
@@ -18,67 +17,58 @@ export interface ChristmasAtmosphereOverride {
 }
 
 /**
- * Adds purely visual, zero-collision Winter Ops 2026 Christmas decorations
- * tailored to each map's architecture and identity, optimized via InstancedMesh
- * for smooth Android performance.
+ * Adds purely visual, zero-collision tactical winter & supply props
+ * tailored to each map's environment, optimized via InstancedMesh
+ * for smooth mobile performance.
  */
 export function applyChristmasDecorations({
   mapId,
   group,
   geometries,
   materials,
-  textures,
-  maxAnisotropy,
 }: ChristmasDecorParams): ChristmasAtmosphereOverride {
+  if (mapId === 'terminal' || mapId === 'hangar_nexus') {
+    return {};
+  }
+
   const dummy = new THREE.Object3D();
 
-  // Shared lightweight materials
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.85, metalness: 0.04 });
-  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72, metalness: 0.02 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
-  const goldStarMat = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.65,
-    metalness: 0.85,
-    roughness: 0.22,
-  });
-  const redBowMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const cordMat = new THREE.MeshBasicMaterial({ color: 0x1c1917 });
+  // Shared realistic materials (muted natural & military tones — no bright toy colors)
+  const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e3a29, roughness: 0.88, metalness: 0.02 });
+  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.78, metalness: 0.02 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3221, roughness: 0.94 });
 
-  const redGiftTex = createMapTexture('christmas_gift_red', 1, 1, maxAnisotropy);
-  const greenGiftTex = createMapTexture('christmas_gift_green', 1, 1, maxAnisotropy);
-  textures.push(redGiftTex, greenGiftTex);
-  const redGiftMat = new THREE.MeshStandardMaterial({ map: redGiftTex, roughness: 0.58, metalness: 0.08 });
-  const greenGiftMat = new THREE.MeshStandardMaterial({ map: greenGiftTex, roughness: 0.58, metalness: 0.08 });
+  // Military Pelican case & ordnance crate materials
+  const oliveCaseMat = new THREE.MeshStandardMaterial({ color: 0x3b4432, roughness: 0.68, metalness: 0.14 });
+  const tanCaseMat = new THREE.MeshStandardMaterial({ color: 0x6e624b, roughness: 0.7, metalness: 0.12 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.44, metalness: 0.76 });
+  const warmLanternMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+  const cordMat = new THREE.MeshBasicMaterial({ color: 0x1c1917 });
 
   materials.push(
     pineMat,
     pineSnowMat,
     trunkMat,
-    goldStarMat,
-    redBowMat,
-    bulbMat,
-    cordMat,
-    redGiftMat,
-    greenGiftMat
+    oliveCaseMat,
+    tanCaseMat,
+    darkMetalMat,
+    warmLanternMat,
+    cordMat
   );
 
   const treeSpots: [number, number, number, number][] = [];
-  const giftSpots: [number, number, number, number, number][] = []; // x, y, z, rotY, scale
-  const wreathSpots: [number, number, number, number][] = []; // x, y, z, rotY (0=facing +-Z, Math.PI/2=facing +-X)
+  const supplySpots: [number, number, number, number, number][] = []; // x, y, z, rotY, scale
   const bulbPositions: [number, number, number][] = [];
   const cordSegments: { x: number; y: number; z: number; len: number; axis: 'x' | 'z' }[] = [];
 
-  const addLightString = (
+  const addCampLightString = (
     x1: number,
     y1: number,
     z1: number,
     x2: number,
     y2: number,
     z2: number,
-    count = 9
+    count = 8
   ) => {
     const dx = Math.abs(x2 - x1);
     const dz = Math.abs(z2 - z1);
@@ -93,7 +83,7 @@ export function applyChristmasDecorations({
     });
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
-      const sag = Math.sin(t * Math.PI) * 0.24;
+      const sag = Math.sin(t * Math.PI) * 0.22;
       bulbPositions.push([
         THREE.MathUtils.lerp(x1, x2, t),
         THREE.MathUtils.lerp(y1, y2, t) - sag,
@@ -105,16 +95,13 @@ export function applyChristmasDecorations({
   let atmosphere: ChristmasAtmosphereOverride = {};
 
   if (mapId === 'sandstorm') {
-    // =========================================================================
-    // 1. DUST2 — DESERT CHRISTMAS
-    // =========================================================================
     atmosphere = {
       skyColor: 0x6eaee2,
       fogColor: 0xdfd3be,
       fogDensity: 0.0038,
     };
 
-    // Christmas trees tucked cleanly at T Spawn & CT Spawn edges (away from spawn spots & lanes)
+    // Subtle perimeter pines away from spawns & combat sightlines
     treeSpots.push(
       [-29, 1.8, 49, 1.05],
       [29, 1.8, 49, 1.05],
@@ -122,28 +109,14 @@ export function applyChristmasDecorations({
       [12, 0, -50, 0.95]
     );
 
-    // Wreaths & garlands on Mid Doors, A Long Doors, B Doors & CT Archway
-    wreathSpots.push(
-      [-2.7, 4.9, -6.7, 0],
-      [-2.7, 4.9, -9.3, 0],
-      [29, 4.8, 25.1, 0],
-      [29, 4.8, 12.9, 0],
-      [-20.8, 5.4, -19.5, Math.PI / 2],
-      [-37.5, 5.4, -2.8, 0]
-    );
+    // Warm tungsten camp string lights across sandstone colonnades
+    addCampLightString(-18, 5.4, 50.2, 18, 5.4, 50.2, 10);
+    addCampLightString(-16, 4.8, -35.0, 9, 4.8, -35.0, 9);
 
-    // Festive Christmas lights strung across Sandstone walls & arches
-    addLightString(-18, 5.4, 50.2, 18, 5.4, 50.2, 14); // T Spawn colonnade
-    addLightString(-16, 4.8, -35.0, 9, 4.8, -35.0, 11); // CT Overpass Arch
-    addLightString(6.3, 2.7, -25, 6.3, 2.7, -3, 10); // Short A Catwalk wall
-    addLightString(14.8, 4.6, -22, 14.8, 4.6, 20, 14); // Long A spine wall
-    addLightString(-20.8, 5.2, -36, -20.8, 5.2, -10, 10); // Site B wall facing CT Mid
-    addLightString(-51, 3.6, -34, -26, 3.6, -34, 9); // Bombsite B wall
-
-    // Gift box clusters tucked cleanly next to crates & corners
-    giftSpots.push(
+    // Tactical military equipment & ordnance cases near spawns and bombsites
+    supplySpots.push(
       [-27.5, 1.8, 48.2, 0.3, 1.0],
-      [-29.8, 1.8, 47.4, -0.4, 0.85],
+      [-29.4, 1.8, 47.4, -0.4, 0.85],
       [27.8, 1.8, 48.2, -0.25, 1.0],
       [-20.0, 0, -47.8, 0.2, 1.0],
       [11.2, 0, -48.6, -0.45, 0.9],
@@ -153,196 +126,109 @@ export function applyChristmasDecorations({
       [-36.5, 0.8, -25.6, -0.15, 0.82]
     );
 
-    const ctWarm = new THREE.PointLight(0xffb85c, 2.2, 22, 1.6);
+    const ctWarm = new THREE.PointLight(0xffb85c, 2.0, 22, 1.6);
     ctWarm.position.set(-4, 4.0, -44);
-    const tWarm = new THREE.PointLight(0xffb85c, 2.0, 22, 1.6);
+    const tWarm = new THREE.PointLight(0xffb85c, 1.8, 22, 1.6);
     tWarm.position.set(0, 5.2, 46);
     group.add(ctWarm, tWarm);
   } else if (mapId === 'kasbah') {
-    // =========================================================================
-    // 2. MIRAGE — ARABIAN WINTER (Canonical East-West Layout)
-    // =========================================================================
     atmosphere = {
-      skyColor: 0x1b2d4e, // Warm Arabian winter twilight sky
+      skyColor: 0x1b2d4e,
       fogColor: 0x2c344d,
       fogDensity: 0.0041,
     };
 
-    // Christmas trees at CT Spawn (North), T Spawn (South), Mid, Site A & Site B
     treeSpots.push(
-      [0, 0, -48, 1.05], // CT Spawn Plaza
-      [0, 0, 48, 1.05], // T Spawn Plaza
-      [-36, 0, 10, 1.0], // Site A Fountain Courtyard
-      [44, 0, -8, 1.0], // Site B Courtyard
-      [10, 0, -2, 0.95], // Middle near Mid Box
-      [-20, 0, 46, 0.95], // T-Ramp Approach
-      [20, 0, -42, 0.95] // CT-Arcade Entrance
+      [-20, 0, 46, 0.95],
+      [20, 0, -42, 0.95]
     );
 
-    // Wreaths on Mid Doors arch, CT-Bee arch, Lanes 2, Apartments & Courtyard arches
-    wreathSpots.push(
-      [0, 4.4, -14.1, 0], // Mid Doors Arch
-      [42, 4.4, -15.1, 0], // CT-Bee Arch
-      [14.1, 4.4, 0, Math.PI / 2], // Lanes 2 Entrance Arch
-      [-39.1, 3.8, 0, Math.PI / 2], // Apartments Exit Balcony Arch
-      [0, 4.4, 14.1, 0], // Lower Mid Entrance Arch
-      [-42, 4.4, 24.1, 0], // Site A South Entrance Arch
-      [42, 4.4, 18.1, 0] // Site B South Entrance Arch
-    );
+    addCampLightString(-10, 5.2, -14, 10, 5.2, -14, 9);
+    addCampLightString(-6, 5.4, -60, 14, 5.4, -60, 9);
+    addCampLightString(-6, 5.4, 60, 14, 5.4, 60, 9);
 
-    // Festive Christmas lights across Mid Doors, Catwalk, Apartments, Fountain & Spawns
-    addLightString(-10, 5.2, -14, 10, 5.2, -14, 12); // Mid Doors wall
-    addLightString(-9.8, 2.6, -14, -9.8, 2.6, 2, 9); // Catwalk parapet facing Mid
-    addLightString(-39.2, 2.8, -4, -39.2, 2.8, 4, 7); // Apartments Balcony overlooking Site A
-    addLightString(-48, 4.2, 8, -40, 4.2, 14, 8); // Site A Market stalls
-    addLightString(36, 5.2, 2, 52, 5.2, 2, 10); // Site B Fortress battlements
-    addLightString(-6, 5.4, -60, 14, 5.4, -60, 12); // CT Spawn North wall
-    addLightString(-6, 5.4, 60, 14, 5.4, 60, 12); // T Spawn South wall
-    addLightString(24, 5.2, -34, 40, 5.2, -34, 10); // CT Arcade colonnade
-
-    // Gift boxes across Site A Fountain, Site B Pillar, Mid Box & Spawns
-    giftSpots.push(
-      [-4, 0, -48, 0.2, 1.0], // CT Spawn
+    supplySpots.push(
+      [-4, 0, -48, 0.2, 1.0],
       [8, 0, -48, -0.25, 0.9],
-      [-4, 0, 48, 0.3, 1.0], // T Spawn
+      [-4, 0, 48, 0.3, 1.0],
       [8, 0, 48, -0.2, 0.9],
-      [-44, 0.85, 5.4, 0.15, 0.9], // Site A Fountain Rim
-      [-44, 0.85, -1.4, -0.2, 0.9],
-      [2.0, 0, -2.0, 0.3, 1.0], // Mid Box
-      [44, 0, -2.5, -0.3, 1.0], // Site B Center Pillar
+      [-44, 0.85, 5.4, 0.15, 0.85],
+      [-44, 0.85, -1.4, -0.2, 0.85],
+      [2.0, 0, -2.0, 0.3, 0.95],
+      [44, 0, -2.5, -0.3, 1.0],
       [41.5, 0, 4.2, 0.25, 0.85],
-      [-36, 1.8, 2.0, 0.3, 0.9] // Inside Apartments
+      [-36, 1.8, 2.0, 0.3, 0.9]
     );
 
-    // Warm festive Arabian Winter night lighting (low count for Android FPS)
-    const midWarm = new THREE.PointLight(0xffb454, 2.6, 34, 1.4);
+    const midWarm = new THREE.PointLight(0xffb454, 2.4, 34, 1.4);
     midWarm.position.set(0, 6.8, 0);
-    const siteAWarm = new THREE.PointLight(0xffa94d, 2.4, 30, 1.4);
+    const siteAWarm = new THREE.PointLight(0xffa94d, 2.2, 30, 1.4);
     siteAWarm.position.set(-44, 6.8, 2);
-    const siteBWarm = new THREE.PointLight(0xffa94d, 2.4, 30, 1.4);
+    const siteBWarm = new THREE.PointLight(0xffa94d, 2.2, 30, 1.4);
     siteBWarm.position.set(44, 6.8, 2);
     group.add(midWarm, siteAWarm, siteBWarm);
   } else if (mapId === 'jade_ruins') {
-    // =========================================================================
-    // 3. AZTEC — TROPICAL CHRISTMAS
-    // =========================================================================
     atmosphere = {
-      skyColor: 0x3b5b66, // Atmospheric misty tropical twilight
+      skyColor: 0x3b5b66,
       fogColor: 0x456b6e,
       fogDensity: 0.0072,
     };
 
-    // Decorated Christmas trees around Ruins, T Spawn & CT Spawn
-    treeSpots.push(
-      [-28, 0, 40, 1.0], // Near Ruins
-      [-45, 0, 44, 1.05],
-      [21, 0, 45, 1.0], // T Spawn East
-      [-20, 0, -45, 1.0], // CT Spawn West
-      [11, 0, -46, 0.95] // CT Spawn East
-    );
+    addCampLightString(4, 4.6, 12.9, 22, 4.6, 12.9, 8);
 
-    // Wreaths on Double Doors, Temple arches & Bombsite B pillars
-    wreathSpots.push(
-      [14.7, 5.2, -27, Math.PI / 2],
-      [17.3, 5.2, -27, Math.PI / 2],
-      [13, 4.6, 33.1, 0],
-      [0.9, 4.6, 23, Math.PI / 2],
-      [25.1, 4.6, 23, Math.PI / 2],
-      [0, 5.8, -46.6, 0],
-      [0, 5.8, 46.6, 0]
-    );
-
-    // Christmas lights along Wooden Suspension Bridge, Long Bridge, Temple & CT Ruins
-    addLightString(-15.8, 2.15, -9.4, -15.8, 2.15, 9.4, 11); // Bridge west cable
-    addLightString(-10.2, 2.15, -9.4, -10.2, 2.15, 9.4, 11); // Bridge east cable
-    addLightString(38.4, 1.25, -9.5, 38.4, 1.25, 9.5, 10); // Long Bridge west parapet
-    addLightString(45.6, 1.25, -9.5, 45.6, 1.25, 9.5, 10); // Long Bridge east parapet
-    addLightString(4, 4.6, 12.9, 22, 4.6, 12.9, 10); // Temple north facade overlooking river
-    addLightString(-42, 3.6, -29, -30, 3.6, -29, 7); // Bombsite B Altar
-
-    // Gift boxes at Temple, Ruins, Site A & Site B
-    giftSpots.push(
+    supplySpots.push(
       [-27.5, 0, 38.2, 0.3, 0.95],
-      [14.8, 0, 21.0, -0.2, 0.9], // Inside Temple
-      [33.8, 0, -24.2, 0.35, 1.0], // Site A
+      [14.8, 0, 21.0, -0.2, 0.9],
+      [33.8, 0, -24.2, 0.35, 1.0],
       [36.5, 0, -37.2, -0.3, 0.85],
-      [-32.8, 0.8, -37.8, 0.25, 0.95], // Site B Altar
+      [-32.8, 0.8, -37.8, 0.25, 0.95],
       [-18.8, 0, -44.2, -0.4, 0.95]
     );
 
-    const bridgeWarm = new THREE.PointLight(0xffb454, 2.2, 22, 1.6);
+    const bridgeWarm = new THREE.PointLight(0xffb454, 2.0, 22, 1.6);
     bridgeWarm.position.set(-13, 3.2, 0);
     group.add(bridgeWarm);
   } else {
-    // =========================================================================
-    // 4. FY_ICEWORLD — ARCTIC WONDERLAND CHRISTMAS
-    // =========================================================================
+    // frostbite — Arctic Outpost snow-covered pines & military ordnance cases (no neon/gift boxes)
     atmosphere = {
-      skyColor: 0x1d3b5c,
-      fogColor: 0x8fbce0,
-      fogDensity: 0.0056,
+      skyColor: 0x26486b,
+      fogColor: 0x9abbe0,
+      fogDensity: 0.0052,
     };
 
-    // Hero Christmas tree perched safely atop center pedestal (y = 1.7m) + corner spawn trees
     treeSpots.push(
-      [0, 1.7, 0, 0.95],
-      [-20, 0, -20.5, 0.95],
-      [20, 0, -20.5, 0.95],
-      [-20, 0, 20.5, 0.95],
-      [20, 0, 20.5, 0.95]
+      [-20, 0, -20.5, 0.92],
+      [20, 0, -20.5, 0.92],
+      [-20, 0, 20.5, 0.92],
+      [20, 0, 20.5, 0.92]
     );
 
-    // Wreaths on CT/T spawn hazard barriers
-    wreathSpots.push(
-      [0, 1.0, -14.3, 0],
-      [0, 1.0, 14.3, 0]
-    );
-
-    // Festive lights along the 4 iconic H-pillars & arena perimeter
-    [
-      [-10, -10],
-      [10, -10],
-      [-10, 10],
-      [10, 10],
-    ].forEach(([hx, hz]) => {
-      addLightString(hx - 3.6, 5.05, hz - 2.1, hx + 3.6, 5.05, hz - 2.1, 6);
-      addLightString(hx - 3.6, 5.05, hz + 2.1, hx + 3.6, 5.05, hz + 2.1, 6);
-    });
-    addLightString(-20, 6.4, -22.8, 20, 6.4, -22.8, 15);
-    addLightString(-20, 6.4, 22.8, 20, 6.4, 22.8, 15);
-
-    giftSpots.push(
+    supplySpots.push(
       [-18.8, 0, -19.5, 0.3, 0.9],
       [18.8, 0, -19.5, -0.3, 0.9],
       [-18.8, 0, 19.5, -0.25, 0.9],
       [18.8, 0, 19.5, 0.25, 0.9]
     );
 
-    const centerFestive = new THREE.PointLight(0xffd27d, 2.2, 24, 1.5);
-    centerFestive.position.set(0, 5.2, 0);
-    group.add(centerFestive);
+    const centerAmbient = new THREE.PointLight(0xdceeff, 1.8, 24, 1.5);
+    centerAmbient.position.set(0, 5.2, 0);
+    group.add(centerAmbient);
   }
 
-  // =========================================================================
-  // BUILD INSTANCED CHRISTMAS MESHES (Minimal Draw Calls for Android)
-  // =========================================================================
-
-  // 1. Trees (trunk + 3 pine tiers + snow caps + golden topper star + tree bulbs)
+  // 1. Snow-dusted tactical pines (natural muted dark green + frost caps, zero neon ornaments)
   if (treeSpots.length > 0) {
     const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 0.9, 6);
     const tier1Geo = new THREE.ConeGeometry(1.45, 1.45, 7);
     const tier2Geo = new THREE.ConeGeometry(1.12, 1.35, 7);
     const tier3Geo = new THREE.ConeGeometry(0.75, 1.2, 7);
     const snowCapGeo = new THREE.ConeGeometry(0.42, 0.55, 7);
-    const starGeo = new THREE.OctahedronGeometry(0.28, 0);
-    geometries.push(trunkGeo, tier1Geo, tier2Geo, tier3Geo, snowCapGeo, starGeo);
+    geometries.push(trunkGeo, tier1Geo, tier2Geo, tier3Geo, snowCapGeo);
 
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeSpots.length);
     const tier1Inst = new THREE.InstancedMesh(tier1Geo, pineMat, treeSpots.length);
     const tier2Inst = new THREE.InstancedMesh(tier2Geo, pineMat, treeSpots.length);
     const tier3Inst = new THREE.InstancedMesh(tier3Geo, pineMat, treeSpots.length);
     const snowCapInst = new THREE.InstancedMesh(snowCapGeo, pineSnowMat, treeSpots.length);
-    const starInst = new THREE.InstancedMesh(starGeo, goldStarMat, treeSpots.length);
 
     treeSpots.forEach(([tx, ty, tz, s], idx) => {
       dummy.position.set(tx, ty + 0.45 * s, tz);
@@ -368,96 +254,70 @@ export function applyChristmasDecorations({
       dummy.position.set(tx, ty + 3.56 * s, tz);
       dummy.updateMatrix();
       snowCapInst.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(tx, ty + 4.0 * s, tz);
-      dummy.rotation.set(0, idx * 0.5, 0);
-      dummy.updateMatrix();
-      starInst.setMatrixAt(idx, dummy.matrix);
-
-      // Ring of ornament bulbs on each tree
-      for (let b = 0; b < 6; b++) {
-        const ang = (b / 6) * Math.PI * 2 + idx * 0.5;
-        const rad = (b % 2 === 0 ? 1.1 : 0.72) * s;
-        const by = ty + (b % 2 === 0 ? 1.35 : 2.3) * s;
-        bulbPositions.push([tx + Math.cos(ang) * rad, by, tz + Math.sin(ang) * rad]);
-      }
     });
 
-    [trunkInst, tier1Inst, tier2Inst, tier3Inst, snowCapInst, starInst].forEach((inst) => {
+    [trunkInst, tier1Inst, tier2Inst, tier3Inst, snowCapInst].forEach((inst) => {
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
       group.add(inst);
     });
   }
 
-  // 2. Wreaths (evergreen torus + crimson bow)
-  if (wreathSpots.length > 0) {
-    const wreathGeo = new THREE.TorusGeometry(0.58, 0.14, 5, 10);
-    const bowGeo = new THREE.BoxGeometry(0.38, 0.22, 0.18);
-    geometries.push(wreathGeo, bowGeo);
+  // 2. Realistic Multi-Part Military Pelican Cases & Ordnance Crates (olive + desert tan + steel latches)
+  if (supplySpots.length > 0) {
+    const bodyGeo = new THREE.BoxGeometry(0.92, 0.42, 0.56);
+    const lidGeo = new THREE.BoxGeometry(0.95, 0.1, 0.59);
+    const latchGeo = new THREE.BoxGeometry(0.1, 0.12, 0.62);
+    geometries.push(bodyGeo, lidGeo, latchGeo);
 
-    const wreathInst = new THREE.InstancedMesh(wreathGeo, pineMat, wreathSpots.length);
-    const bowInst = new THREE.InstancedMesh(bowGeo, redBowMat, wreathSpots.length);
+    const oliveCases = supplySpots.filter((_, i) => i % 2 === 0);
+    const tanCases = supplySpots.filter((_, i) => i % 2 === 1);
 
-    wreathSpots.forEach(([wx, wy, wz, ry], idx) => {
-      dummy.position.set(wx, wy, wz);
-      dummy.rotation.set(0, ry, 0);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      wreathInst.setMatrixAt(idx, dummy.matrix);
+    const buildCaseBatch = (spots: [number, number, number, number, number][], mat: THREE.Material) => {
+      if (spots.length === 0) return;
+      const bodyInst = new THREE.InstancedMesh(bodyGeo, mat, spots.length);
+      const lidInst = new THREE.InstancedMesh(lidGeo, mat, spots.length);
+      const latchInstL = new THREE.InstancedMesh(latchGeo, darkMetalMat, spots.length);
+      const latchInstR = new THREE.InstancedMesh(latchGeo, darkMetalMat, spots.length);
 
-      dummy.position.set(wx, wy - 0.55, wz);
-      dummy.updateMatrix();
-      bowInst.setMatrixAt(idx, dummy.matrix);
-    });
-
-    wreathInst.instanceMatrix.needsUpdate = true;
-    bowInst.instanceMatrix.needsUpdate = true;
-    wreathInst.computeBoundingSphere();
-    bowInst.computeBoundingSphere();
-    group.add(wreathInst, bowInst);
-  }
-
-  // 3. Gift Boxes (half red-wrapped, half emerald-wrapped with gold satin ribbon)
-  if (giftSpots.length > 0) {
-    const giftGeo = new THREE.BoxGeometry(0.76, 0.56, 0.76);
-    geometries.push(giftGeo);
-
-    const redGifts = giftSpots.filter((_, i) => i % 2 === 0);
-    const greenGifts = giftSpots.filter((_, i) => i % 2 === 1);
-
-    if (redGifts.length > 0) {
-      const redGiftInst = new THREE.InstancedMesh(giftGeo, redGiftMat, redGifts.length);
-      redGifts.forEach(([gx, gy, gz, ry, s], idx) => {
-        dummy.position.set(gx, gy + 0.28 * s, gz);
+      spots.forEach(([sx, sy, sz, ry, s], idx) => {
+        dummy.position.set(sx, sy + 0.21 * s, sz);
         dummy.rotation.set(0, ry, 0);
         dummy.scale.setScalar(s);
         dummy.updateMatrix();
-        redGiftInst.setMatrixAt(idx, dummy.matrix);
-      });
-      redGiftInst.instanceMatrix.needsUpdate = true;
-      redGiftInst.computeBoundingSphere();
-      group.add(redGiftInst);
-    }
+        bodyInst.setMatrixAt(idx, dummy.matrix);
 
-    if (greenGifts.length > 0) {
-      const greenGiftInst = new THREE.InstancedMesh(giftGeo, greenGiftMat, greenGifts.length);
-      greenGifts.forEach(([gx, gy, gz, ry, s], idx) => {
-        dummy.position.set(gx, gy + 0.28 * s, gz);
-        dummy.rotation.set(0, ry, 0);
-        dummy.scale.setScalar(s);
+        dummy.position.set(sx, sy + 0.46 * s, sz);
         dummy.updateMatrix();
-        greenGiftInst.setMatrixAt(idx, dummy.matrix);
+        lidInst.setMatrixAt(idx, dummy.matrix);
+
+        const offX = Math.cos(ry) * 0.26 * s;
+        const offZ = -Math.sin(ry) * 0.26 * s;
+        dummy.position.set(sx - offX, sy + 0.39 * s, sz - offZ);
+        dummy.updateMatrix();
+        latchInstL.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(sx + offX, sy + 0.39 * s, sz + offZ);
+        dummy.updateMatrix();
+        latchInstR.setMatrixAt(idx, dummy.matrix);
       });
-      greenGiftInst.instanceMatrix.needsUpdate = true;
-      greenGiftInst.computeBoundingSphere();
-      group.add(greenGiftInst);
-    }
+
+      [bodyInst, lidInst, latchInstL, latchInstR].forEach((inst) => {
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingSphere();
+        group.add(inst);
+      });
+    };
+
+    buildCaseBatch(oliveCases, oliveCaseMat);
+    buildCaseBatch(tanCases, tanCaseMat);
   }
 
-  // 4. String-Light Cords & Glowing Multi-Color Christmas Bulbs (2 draw calls total)
+  // 3. Subtle Warm Tungsten Camp Light Strings (single natural warm filament color, zero rainbow bulbs)
   if (cordSegments.length > 0) {
-    const cordGeo = new THREE.BoxGeometry(1, 0.04, 0.04);
+    const cordGeo = new THREE.BoxGeometry(1, 0.035, 0.035);
     geometries.push(cordGeo);
     const cordInst = new THREE.InstancedMesh(cordGeo, cordMat, cordSegments.length);
     cordSegments.forEach((seg, idx) => {
@@ -473,25 +333,17 @@ export function applyChristmasDecorations({
   }
 
   if (bulbPositions.length > 0) {
-    const bulbGeo = new THREE.SphereGeometry(0.11, 5, 4);
+    const bulbGeo = new THREE.SphereGeometry(0.085, 6, 4);
     geometries.push(bulbGeo);
-    const bulbInst = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbPositions.length);
-    const palette = [
-      new THREE.Color(0xff3b3b), // Christmas Red
-      new THREE.Color(0x22c55e), // Pine Green
-      new THREE.Color(0xfbbf24), // Warm Gold
-      new THREE.Color(0xf8fafc), // Snow White
-    ];
+    const bulbInst = new THREE.InstancedMesh(bulbGeo, warmLanternMat, bulbPositions.length);
     bulbPositions.forEach(([bx, by, bz], idx) => {
       dummy.position.set(bx, by, bz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       bulbInst.setMatrixAt(idx, dummy.matrix);
-      bulbInst.setColorAt(idx, palette[idx % palette.length]);
     });
     bulbInst.instanceMatrix.needsUpdate = true;
-    if (bulbInst.instanceColor) bulbInst.instanceColor.needsUpdate = true;
     bulbInst.computeBoundingSphere();
     group.add(bulbInst);
   }

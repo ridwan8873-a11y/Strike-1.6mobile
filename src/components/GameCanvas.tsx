@@ -23,6 +23,12 @@ import { soundEngine } from '../audio/soundEngine';
 import { CONTROL_LAYOUT_PRESETS, getSkinById, MAPS, resolveMapId, WEAPONS } from '../data/gameData';
 import { buildBotModel, type BuiltBotModel } from '../engine/botModels';
 import { buildMap, type AABB, type BuiltMap, type NavNode } from '../engine/mapBuilder';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createSoftParticleTexture } from '../engine/proceduralTextures';
 import {
   buildPlantedC4Mesh,
   buildThrownGrenadeMesh,
@@ -173,12 +179,15 @@ interface MolotovZone {
   ownerTeam: TeamId;
   ownerIsPlayer: boolean;
   group: THREE.Group;
-  flames: THREE.Mesh[];
+  flames: THREE.Object3D[];
+  fireLight?: THREE.PointLight;
   dispose: () => void;
 }
 
 interface FlashBurst {
   mesh: THREE.Mesh;
+  sprite?: THREE.Sprite;
+  light?: THREE.PointLight;
   life: number;
   maxLife: number;
   maxScale: number;
@@ -466,7 +475,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 360);
+    const camera = new THREE.PerspectiveCamera(
+      72,
+      width / height,
+      0.08,
+      normalizedMapId === 'terminal' ? 1400 : normalizedMapId === 'hangar_nexus' ? 480 : 360
+    );
     scene.add(camera);
 
     const renderer = new THREE.WebGLRenderer({
@@ -475,8 +489,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMappingExposure =
+      normalizedMapId === 'hangar_nexus'
+        ? 1.32
+        : normalizedMapId === 'terminal'
+          ? 1.22
+          : normalizedMapId === 'kasbah'
+            ? 1.14
+            : normalizedMapId === 'sandstorm' || normalizedMapId === 'frostbite'
+              ? 1.12
+              : 1.10;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -486,43 +509,179 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
     pmremGenerator.dispose();
 
     const builtMap: BuiltMap = buildMap(normalizedMapId, maxAniso);
+    scene.environment = builtMap.envMap || envTex;
     scene.add(builtMap.group);
     scene.background = new THREE.Color(builtMap.skyColor);
     scene.fog = new THREE.FogExp2(builtMap.fogColor, builtMap.fogDensity);
 
-    // 3-point tactical lighting
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3b352a, 0.72);
+    // Unreal-style per-map 3-point tactical lighting
+    const isTerminal = normalizedMapId === 'terminal';
+    const isHangarNexus = normalizedMapId === 'hangar_nexus';
+    const hemiLight = isHangarNexus
+      ? new THREE.HemisphereLight(0xd9e4f2, 0x242c3a, 0.78)
+      : isTerminal
+        ? new THREE.HemisphereLight(0x7898b0, 0x121512, 0.34)
+        : normalizedMapId === 'sandstorm'
+          ? new THREE.HemisphereLight(0xffe9c2, 0x6b4e31, 0.76)
+          : normalizedMapId === 'kasbah'
+            ? new THREE.HemisphereLight(0xd4c8e8, 0x523a28, 0.68)
+            : normalizedMapId === 'jade_ruins'
+              ? new THREE.HemisphereLight(0xd9f99d, 0x1e3a2f, 0.78)
+              : new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.82);
+    if (isHangarNexus) {
+      hemiLight.position.set(0, 75, 0);
+    }
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff4d6, 1.55);
-    sunLight.position.set(24, 45, 18);
+    const sunLight = isHangarNexus
+      ? new THREE.DirectionalLight(0xe6f0fa, 1.88)
+      : isTerminal
+        ? new THREE.DirectionalLight(0xffe0a8, 2.35)
+        : normalizedMapId === 'sandstorm'
+          ? new THREE.DirectionalLight(0xffe2a8, 2.15)
+          : normalizedMapId === 'kasbah'
+            ? new THREE.DirectionalLight(0xffba75, 2.25)
+            : normalizedMapId === 'jade_ruins'
+              ? new THREE.DirectionalLight(0xfef3c7, 2.05)
+              : new THREE.DirectionalLight(0xfff7ed, 1.95);
+    if (isHangarNexus) {
+      sunLight.position.set(78, 124, -145);
+    } else if (isTerminal) {
+      sunLight.position.set(-44, 72, 38);
+    } else if (normalizedMapId === 'sandstorm') {
+      sunLight.position.set(38, 54, 24);
+    } else if (normalizedMapId === 'kasbah') {
+      sunLight.position.set(42, 46, -28);
+    } else if (normalizedMapId === 'jade_ruins') {
+      sunLight.position.set(32, 58, 28);
+    } else {
+      sunLight.position.set(28, 48, 22);
+    }
     sunLight.castShadow = !isSoftwareGl;
     if (sunLight.castShadow) {
-      sunLight.shadow.mapSize.set(1024, 1024);
-      sunLight.shadow.camera.near = 5;
-      sunLight.shadow.camera.far = 165;
-      const d =
-        normalizedMapId === 'kasbah'
-          ? 66
-          : normalizedMapId === 'sandstorm' || normalizedMapId === 'jade_ruins'
-            ? 64
-            : 44;
+      const shadowSize = 2048;
+      sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+      sunLight.shadow.camera.near = isHangarNexus ? 25 : isTerminal ? 8 : 5;
+      sunLight.shadow.camera.far = isHangarNexus ? 310 : isTerminal ? 220 : 175;
+      const d = isHangarNexus
+        ? 90
+        : isTerminal
+          ? 84
+          : normalizedMapId === 'kasbah'
+            ? 66
+            : normalizedMapId === 'sandstorm' || normalizedMapId === 'jade_ruins'
+              ? 64
+              : 44;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
       sunLight.shadow.camera.top = d;
       sunLight.shadow.camera.bottom = -d;
-      sunLight.shadow.bias = -0.0005;
-      sunLight.shadow.normalBias = 0.02;
+      sunLight.shadow.bias = isHangarNexus ? -0.0004 : -0.00035;
+      sunLight.shadow.normalBias = isHangarNexus ? 0.025 : isTerminal ? 0.035 : 0.024;
     }
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
-    fillLight.position.set(-22, 18, -24);
+    const fillLight = isHangarNexus
+      ? new THREE.DirectionalLight(0x93c5fd, 0.48)
+      : isTerminal
+        ? new THREE.DirectionalLight(0x38bdf8, 0.24)
+        : normalizedMapId === 'sandstorm'
+          ? new THREE.DirectionalLight(0x93c5fd, 0.48)
+          : normalizedMapId === 'kasbah'
+            ? new THREE.DirectionalLight(0x7dd3fc, 0.52)
+            : normalizedMapId === 'jade_ruins'
+              ? new THREE.DirectionalLight(0x6ee7b7, 0.46)
+              : new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    if (isHangarNexus) {
+      fillLight.position.set(-72, 34, 68);
+    } else if (isTerminal) {
+      fillLight.position.set(58, 42, -38);
+    } else if (normalizedMapId === 'kasbah') {
+      fillLight.position.set(-36, 24, 34);
+    } else {
+      fillLight.position.set(-30, 22, -26);
+    }
     scene.add(fillLight);
+
+    if (!isHangarNexus && !isTerminal) {
+      const rimColor =
+        normalizedMapId === 'sandstorm'
+          ? 0xffb454
+          : normalizedMapId === 'kasbah'
+            ? 0xf59e0b
+            : normalizedMapId === 'jade_ruins'
+              ? 0x93c5fd
+              : 0xbae6fd;
+      const rimLight = new THREE.DirectionalLight(rimColor, 0.32);
+      rimLight.position.set(-20, 16, 42);
+      scene.add(rimLight);
+    }
+
+    // Shared procedural soft-particle textures for smoke, fire, and muzzle/blast flares
+    const vfxSmokeTex = createSoftParticleTexture('smoke');
+    const vfxFireTex = createSoftParticleTexture('fire');
+    const vfxFlareTex = createSoftParticleTexture('flare');
+
+    // Unreal-style HDR Bloom + Filmic Contrast & Subtle Vignette Post-Processing (GPU only)
+    let composer: EffectComposer | null = null;
+    let composerTarget: THREE.WebGLRenderTarget | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    let gradePass: ShaderPass | null = null;
+    if (!isSoftwareGl) {
+      const pr = renderer.getPixelRatio();
+      composerTarget = new THREE.WebGLRenderTarget(
+        Math.max(1, Math.floor(width * pr)),
+        Math.max(1, Math.floor(height * pr)),
+        { type: THREE.HalfFloatType }
+      );
+      composer = new EffectComposer(renderer, composerTarget);
+      composer.setPixelRatio(pr);
+      composer.setSize(width, height);
+      composer.addPass(new RenderPass(scene, camera));
+
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+        isHangarNexus || isTerminal ? 0.28 : 0.22,
+        0.44,
+        0.88
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+
+      const CinematicGradeShader = {
+        uniforms: {
+          tDiffuse: { value: null },
+          uVignette: { value: 0.24 },
+          uContrast: { value: 1.04 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float uVignette;
+          uniform float uContrast;
+          varying vec2 vUv;
+          void main() {
+            vec4 col = texture2D(tDiffuse, vUv);
+            vec2 centered = vUv - 0.5;
+            float dist = dot(centered, centered);
+            float vig = 1.0 - smoothstep(0.18, 0.72, dist) * uVignette;
+            vec3 graded = (col.rgb - 0.5) * uContrast + 0.5;
+            gl_FragColor = vec4(clamp(graded * vig, 0.0, 1.0), col.a);
+          }
+        `,
+      };
+      gradePass = new ShaderPass(CinematicGradeShader);
+      composer.addPass(gradePass);
+    }
 
     // Winter Ops 2026 — Optimized Toggleable 3D Snowfall (zero per-frame allocations)
     const snowCanvas = document.createElement('canvas');
@@ -574,9 +733,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     droppedC4.group.visible = false;
     scene.add(droppedC4.group);
 
-    // Weapon viewmodel container attached to camera
+    // Weapon viewmodel container attached to camera + pooled dynamic muzzle light
     const weaponAnchor = new THREE.Group();
     camera.add(weaponAnchor);
+    const muzzleLight = new THREE.PointLight(0xffb454, 0, 11, 2);
+    muzzleLight.position.set(0.14, -0.06, -0.88);
+    weaponAnchor.add(muzzleLight);
     let currentWeaponModel: BuiltWeaponModel | null = null;
 
     const defaultPrimary: WeaponId = matchConfig.team === 'T' ? 'ak47' : 'm4a1';
@@ -665,10 +827,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       );
       const built = buildWeaponModel(weaponId, skin, maxAniso);
       if (weaponId === 'knife') {
-        built.group.position.set(0.24, -0.24, -0.36);
+        built.group.position.set(0.22, -0.22, -0.34);
         built.group.rotation.set(0.1, -0.25, 0.15);
+        built.group.scale.setScalar(1.1);
       } else if (weaponId === 'deagle') {
-        built.group.position.set(0.24, -0.22, -0.4);
+        built.group.position.set(0.22, -0.2, -0.36);
+        built.group.scale.setScalar(1.12);
       } else if (weaponId === 'c4') {
         built.group.position.set(0.16, -0.25, -0.38);
       } else if (
@@ -679,8 +843,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       ) {
         built.group.position.set(0.22, -0.23, -0.36);
         built.group.rotation.set(0.1, -0.15, 0.08);
+        built.group.scale.setScalar(1.08);
       } else {
-        built.group.position.set(0.26, -0.23, -0.46);
+        built.group.position.set(0.24, -0.21, -0.43);
+        built.group.scale.setScalar(1.06);
       }
       weaponAnchor.add(built.group);
       currentWeaponModel = built;
@@ -968,6 +1134,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         scene.remove(f.mesh);
         f.mesh.geometry.dispose();
         (f.mesh.material as THREE.Material).dispose();
+        if (f.sprite) {
+          scene.remove(f.sprite);
+          (f.sprite.material as THREE.Material).dispose();
+        }
+        if (f.light) {
+          scene.remove(f.light);
+        }
       });
       flashBursts.length = 0;
     };
@@ -1177,10 +1350,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     const addTracer = (start: THREE.Vector3, end: THREE.Vector3, colorHex: number) => {
       const geo = new THREE.BufferGeometry().setFromPoints([start.clone(), end.clone()]);
-      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.78 });
+      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
       const line = new THREE.Line(geo, mat);
       scene.add(line);
-      tracers.push({ line, life: 0.065 });
+      tracers.push({ line, life: 0.068 });
     };
 
     const pushKillFeed = (
@@ -1421,16 +1594,46 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       if (g.id === 'hegrenade') {
         soundEngine.playHeExplosion(distScale);
-        const burstGeo = new THREE.SphereGeometry(0.6, 12, 10);
+        const burstGeo = new THREE.SphereGeometry(0.55, 16, 12);
         const burstMat = new THREE.MeshBasicMaterial({
-          color: 0xf97316,
+          color: 0xff8a2b,
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         });
         const burst = new THREE.Mesh(burstGeo, burstMat);
         burst.position.copy(g.pos);
         scene.add(burst);
-        flashBursts.push({ mesh: burst, life: 0.32, maxLife: 0.32, maxScale: 9.5 });
+
+        const flareMat = new THREE.SpriteMaterial({
+          map: vfxFireTex,
+          color: 0xffb347,
+          transparent: true,
+          opacity: 0.98,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const flareSprite = new THREE.Sprite(flareMat);
+        flareSprite.position.copy(g.pos).add(new THREE.Vector3(0, 0.35, 0));
+        flareSprite.scale.set(2.4, 2.4, 1);
+        scene.add(flareSprite);
+
+        let blastLight: THREE.PointLight | undefined;
+        if (!isSoftwareGl) {
+          blastLight = new THREE.PointLight(0xff8c24, 9.5, 18, 2);
+          blastLight.position.copy(g.pos).add(new THREE.Vector3(0, 0.6, 0));
+          scene.add(blastLight);
+        }
+
+        flashBursts.push({
+          mesh: burst,
+          sprite: flareSprite,
+          light: blastLight,
+          life: 0.36,
+          maxLife: 0.36,
+          maxScale: 9.2,
+        });
 
         const maxRadius = 8.5;
         if (playerState.alive && !spectatorActive && distToPlayer <= maxRadius) {
@@ -1446,16 +1649,46 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         });
       } else if (g.id === 'flashbang') {
-        const flashGeo = new THREE.SphereGeometry(0.5, 10, 8);
+        const flashGeo = new THREE.SphereGeometry(0.45, 12, 10);
         const flashMat = new THREE.MeshBasicMaterial({
           color: 0xffffff,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         });
         const burst = new THREE.Mesh(flashGeo, flashMat);
         burst.position.copy(g.pos);
         scene.add(burst);
-        flashBursts.push({ mesh: burst, life: 0.22, maxLife: 0.22, maxScale: 6.5 });
+
+        const flareMat = new THREE.SpriteMaterial({
+          map: vfxFlareTex,
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 1,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const flareSprite = new THREE.Sprite(flareMat);
+        flareSprite.position.copy(g.pos);
+        flareSprite.scale.set(2.2, 2.2, 1);
+        scene.add(flareSprite);
+
+        let flashLight: THREE.PointLight | undefined;
+        if (!isSoftwareGl) {
+          flashLight = new THREE.PointLight(0xf0f9ff, 12, 20, 2);
+          flashLight.position.copy(g.pos);
+          scene.add(flashLight);
+        }
+
+        flashBursts.push({
+          mesh: burst,
+          sprite: flareSprite,
+          light: flashLight,
+          life: 0.24,
+          maxLife: 0.24,
+          maxScale: 6.5,
+        });
 
         let playerBlind = 0;
         if (playerState.alive && !spectatorActive && distToPlayer < 26) {
@@ -1485,31 +1718,36 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         soundEngine.playSmoke(distScale);
         const group = new THREE.Group();
         const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z);
-        group.position.set(g.pos.x, fh + 1.1, g.pos.z);
-        const geos: THREE.BufferGeometry[] = [];
+        group.position.set(g.pos.x, fh + 1.15, g.pos.z);
         const mats: THREE.Material[] = [];
-        const puffMat = new THREE.MeshStandardMaterial({
-          color: 0xcbd5e1,
-          roughness: 0.96,
-          metalness: 0.0,
-          transparent: true,
-          opacity: 0.86,
-        });
-        mats.push(puffMat);
-        const offsets = [
-          [0, 0.2, 0, 2.3],
-          [1.4, -0.1, 0.8, 1.9],
-          [-1.3, 0.1, -0.9, 1.95],
-          [0.9, 0.3, -1.2, 1.85],
-          [-0.9, -0.1, 1.3, 1.9],
-          [0, 1.2, 0, 1.7],
+        const smokeConfigs: Array<[number, number, number, number, number]> = [
+          [0, 0.25, 0, 5.2, 0xdbe2ea],
+          [1.35, -0.1, 0.75, 4.4, 0xcbd5e1],
+          [-1.3, 0.15, -0.85, 4.5, 0xe2e8f0],
+          [0.85, 0.35, -1.25, 4.3, 0xc3cdd9],
+          [-0.95, -0.05, 1.3, 4.4, 0xd4dde7],
+          [0, 1.25, 0, 4.1, 0xe8eef5],
+          [1.75, 0.3, -0.25, 3.8, 0xbec9d6],
+          [-1.7, 0.25, 0.35, 3.8, 0xc8d3df],
+          [0.25, 0.45, 1.75, 3.9, 0xdce4ed],
+          [-0.3, 0.55, -1.75, 3.9, 0xd2dbe6],
+          [0.8, 1.35, 0.85, 3.6, 0xe2e8f0],
+          [-0.85, 1.2, -0.8, 3.7, 0xd0dae5],
         ];
-        offsets.forEach(([ox, oy, oz, rad]) => {
-          const pGeo = new THREE.SphereGeometry(rad, 12, 10);
-          geos.push(pGeo);
-          const m = new THREE.Mesh(pGeo, puffMat);
-          m.position.set(ox, oy, oz);
-          group.add(m);
+        smokeConfigs.forEach(([ox, oy, oz, size, hex], idx) => {
+          const sMat = new THREE.SpriteMaterial({
+            map: vfxSmokeTex,
+            color: hex,
+            transparent: true,
+            opacity: 0.84,
+            depthWrite: false,
+            rotation: idx * 0.7,
+          });
+          mats.push(sMat);
+          const sp = new THREE.Sprite(sMat);
+          sp.position.set(ox, oy, oz);
+          sp.scale.set(size, size * 0.88, 1);
+          group.add(sp);
         });
         group.scale.setScalar(0.15);
         scene.add(group);
@@ -1520,7 +1758,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           maxLife: 12.5,
           group,
           dispose: () => {
-            geos.forEach((geo) => geo.dispose());
             mats.forEach((mat) => mat.dispose());
           },
         });
@@ -1531,37 +1768,69 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         group.position.set(g.pos.x, fh + 0.04, g.pos.z);
         const geos: THREE.BufferGeometry[] = [];
         const mats: THREE.Material[] = [];
-        const flames: THREE.Mesh[] = [];
+        const flames: THREE.Object3D[] = [];
 
-        const poolGeo = new THREE.CircleGeometry(4.1, 20);
-        const poolMat = new THREE.MeshBasicMaterial({
-          color: 0xea580c,
+        const scorchGeo = new THREE.CircleGeometry(4.1, 24);
+        const scorchMat = new THREE.MeshBasicMaterial({
+          map: vfxSmokeTex,
+          color: 0x1a0c05,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.65,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        geos.push(scorchGeo);
+        mats.push(scorchMat);
+        const scorch = new THREE.Mesh(scorchGeo, scorchMat);
+        scorch.rotation.x = -Math.PI / 2;
+        group.add(scorch);
+
+        const poolGeo = new THREE.CircleGeometry(3.85, 24);
+        const poolMat = new THREE.MeshBasicMaterial({
+          map: vfxFireTex,
+          color: 0xff6b1a,
+          transparent: true,
+          opacity: 0.82,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
           side: THREE.DoubleSide,
         });
         geos.push(poolGeo);
         mats.push(poolMat);
         const pool = new THREE.Mesh(poolGeo, poolMat);
         pool.rotation.x = -Math.PI / 2;
+        pool.position.y = 0.02;
         group.add(pool);
 
-        const flameMat = new THREE.MeshBasicMaterial({
-          color: 0xfbbf24,
-          transparent: true,
-          opacity: 0.85,
-        });
-        mats.push(flameMat);
-        for (let k = 0; k < 10; k++) {
-          const ang = (k / 10) * Math.PI * 2;
-          const r = k === 0 ? 0 : 1.2 + (k % 3) * 0.95;
-          const fGeo = new THREE.ConeGeometry(0.45, 1.35, 6);
-          geos.push(fGeo);
-          const flame = new THREE.Mesh(fGeo, flameMat);
-          flame.position.set(Math.cos(ang) * r, 0.65, Math.sin(ang) * r);
+        for (let k = 0; k < 14; k++) {
+          const ang = (k / 14) * Math.PI * 2 + (k % 2) * 0.25;
+          const r = k < 2 ? 0.35 * k : 1.05 + (k % 3) * 0.92;
+          const fMat = new THREE.SpriteMaterial({
+            map: vfxFireTex,
+            color: k % 2 === 0 ? 0xffb347 : 0xff6b1a,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+          mats.push(fMat);
+          const flame = new THREE.Sprite(fMat);
+          const baseScale = k < 2 ? 2.1 : 1.55 + (k % 3) * 0.28;
+          flame.position.set(Math.cos(ang) * r, baseScale * 0.42, Math.sin(ang) * r);
+          flame.scale.set(baseScale * 0.85, baseScale * 1.25, 1);
+          flame.userData.baseW = baseScale * 0.85;
+          flame.userData.baseH = baseScale * 1.25;
           group.add(flame);
           flames.push(flame);
         }
+
+        let fireLight: THREE.PointLight | undefined;
+        if (!isSoftwareGl) {
+          fireLight = new THREE.PointLight(0xff7722, 3.2, 13, 2);
+          fireLight.position.set(0, 1.1, 0);
+          group.add(fireLight);
+        }
+
         scene.add(group);
         molotovZones.push({
           pos: new THREE.Vector3(g.pos.x, fh, g.pos.z),
@@ -1573,6 +1842,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ownerIsPlayer: g.throwerIsPlayer,
           group,
           flames,
+          fireLight,
           dispose: () => {
             geos.forEach((geo) => geo.dispose());
             mats.forEach((mat) => mat.dispose());
@@ -2215,11 +2485,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const size = canvas.width;
       const half = size / 2;
       const scale =
-        normalizedMapId === 'kasbah'
-          ? 1.25
-          : normalizedMapId === 'sandstorm' || normalizedMapId === 'jade_ruins'
-            ? 1.32
-            : 1.85;
+        normalizedMapId === 'hangar_nexus'
+          ? 0.9
+          : normalizedMapId === 'terminal'
+            ? 0.95
+            : normalizedMapId === 'kasbah'
+              ? 1.25
+              : normalizedMapId === 'sandstorm' || normalizedMapId === 'jade_ruins'
+                ? 1.32
+                : 1.85;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = 'rgba(16, 22, 18, 0.88)';
@@ -2351,9 +2625,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const tick = () => {
       if (disposed) return;
       const dt = Math.min(0.05, clock.getDelta());
+      builtMap.update?.(clock.elapsedTime, dt);
 
       // Winter Ops 2026 — Toggleable 3D Snowfall wrapped cleanly around active camera/player position
-      const showSnow = settingsRef.current.snowEnabled;
+      const showSnow =
+        normalizedMapId !== 'terminal' &&
+        normalizedMapId !== 'hangar_nexus' &&
+        settingsRef.current.snowEnabled;
       snowPoints.visible = showSnow;
       if (showSnow && !pauseRef.current) {
         const sArr = snowPosAttr.array as Float32Array;
@@ -3018,8 +3296,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               playerState.weaponFlashTimer -= dt;
               currentWeaponModel.muzzleFlash.visible = true;
               currentWeaponModel.muzzleFlash.rotation.z += 0.8;
+              muzzleLight.intensity = playerState.activeWeaponId === 'm4a1' ? 1.6 : 4.2;
             } else {
               currentWeaponModel.muzzleFlash.visible = false;
+              muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 65);
             }
           }
         } else {
@@ -4002,10 +4282,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const s = smokeClouds[i];
           s.life -= dt;
           const elapsed = s.maxLife - s.life;
-          const grow = Math.min(1, 0.2 + elapsed * 1.4);
+          const grow = Math.min(1, 0.24 + elapsed * 1.45);
           const fade = s.life < 1.8 ? Math.max(0.05, s.life / 1.8) : 1;
-          s.group.scale.setScalar(grow * fade);
-          s.group.rotation.y += dt * 0.15;
+          s.group.scale.setScalar(grow * (0.9 + fade * 0.1));
+          s.group.rotation.y += dt * 0.12;
+          s.group.children.forEach((child, idx) => {
+            const sp = child as THREE.Sprite;
+            if (sp.material) {
+              (sp.material as THREE.SpriteMaterial).opacity = 0.84 * fade;
+              (sp.material as THREE.SpriteMaterial).rotation += dt * (idx % 2 === 0 ? 0.08 : -0.07);
+            }
+          });
           if (s.life <= 0) {
             scene.remove(s.group);
             s.dispose();
@@ -4018,9 +4305,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const m = molotovZones[i];
           m.life -= dt;
           const tNow = performance.now() * 0.012;
+          const fade = m.life < 1.1 ? Math.max(0, m.life / 1.1) : 1;
           m.flames.forEach((f, idx) => {
-            f.scale.y = 0.75 + Math.sin(tNow + idx * 1.3) * 0.35;
+            const bw = (f.userData.baseW as number) || 1.4;
+            const bh = (f.userData.baseH as number) || 1.9;
+            const pulse = 0.78 + Math.sin(tNow + idx * 1.35) * 0.28;
+            f.scale.set(bw * (0.9 + Math.cos(tNow * 0.8 + idx) * 0.14) * fade, bh * pulse * fade, 1);
           });
+          if (m.fireLight) {
+            m.fireLight.intensity = (2.6 + Math.sin(tNow * 1.7) * 0.75) * fade;
+          }
 
           const burnDmg = 20 * dt;
           if (
@@ -4054,17 +4348,32 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
-        // Update Flash / HE Burst Spheres
+        // Update Flash / HE Burst Effects
         for (let i = flashBursts.length - 1; i >= 0; i--) {
           const f = flashBursts[i];
           f.life -= dt;
           const p = 1 - Math.max(0, f.life / f.maxLife);
           f.mesh.scale.setScalar(1 + p * f.maxScale);
-          (f.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - p));
+          (f.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.55 * (1 - p));
+          if (f.sprite) {
+            const sSize = 2.4 + p * f.maxScale * 1.1;
+            f.sprite.scale.set(sSize, sSize, 1);
+            (f.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, (1 - p) * (1 - p * 0.4));
+          }
+          if (f.light) {
+            f.light.intensity = Math.max(0, 10 * (1 - p) * (1 - p));
+          }
           if (f.life <= 0) {
             scene.remove(f.mesh);
             f.mesh.geometry.dispose();
             (f.mesh.material as THREE.Material).dispose();
+            if (f.sprite) {
+              scene.remove(f.sprite);
+              (f.sprite.material as THREE.Material).dispose();
+            }
+            if (f.light) {
+              scene.remove(f.light);
+            }
             flashBursts.splice(i, 1);
           }
         }
@@ -4188,7 +4497,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         });
       }
 
-      renderer.render(scene, camera);
+      if (composer) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -4203,6 +4516,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (composer) {
+        composer.setSize(w, h);
+      }
+      if (bloomPass) {
+        bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+      }
     };
 
     window.addEventListener('resize', handleResize);
@@ -4238,6 +4557,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       snowGeo.dispose();
       snowMat.dispose();
       snowTex.dispose();
+      vfxSmokeTex.dispose();
+      vfxFireTex.dispose();
+      vfxFlareTex.dispose();
+      bloomPass?.dispose();
+      gradePass?.dispose();
+      composerTarget?.dispose();
+      composer?.dispose();
       builtMap.dispose();
       envTex.dispose();
       renderer.dispose();

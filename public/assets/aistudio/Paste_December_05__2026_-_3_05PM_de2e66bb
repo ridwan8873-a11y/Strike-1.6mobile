@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>de_terminal — Underground Abandoned Terminal FPS Map (Trailer Clean Walk)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body, html {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #090c0e;
+      font-family: 'Segoe UI', sans-serif;
+    }
+    #canvas-container {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none;
+    }
+    #canvas-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .ui-layer { transition: opacity 0.22s ease; }
+    body.clean-mode .ui-layer { opacity: 0; pointer-events: none; }
+
+    #hud {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: max(10px, env(safe-area-inset-left));
+      z-index: 10;
+      background: rgba(9, 13, 16, 0.88); color: #f8fafc;
+      padding: 10px 14px; border-radius: 12px; font-size: 12px;
+      border: 1px solid rgba(255,255,255,0.16); max-width: 420px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+    }
+    #hud b { font-size: 13px; color: #f59e0b; display: block; margin-bottom: 3px; letter-spacing: 0.4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+    button.btn {
+      padding: 5px 9px; border: none; border-radius: 7px; font-weight: 700;
+      background: #22c55e; color: #052e16; font-size: 11px; cursor: pointer;
+    }
+    button.btn.off { background: #ef4444; color: #fff; }
+    button.btn.cam { background: #38bdf8; color: #082f49; }
+    button.btn.play { background: #a855f7; color: #fff; }
+    button.btn.clean { background: #fbbf24; color: #1c1917; }
+    button.btn.fs { background: #e2e8f0; color: #0f172a; }
+
+    #minimap-box {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); z-index: 10;
+      width: 176px; height: 112px; border-radius: 10px;
+      background: rgba(9, 13, 16, 0.86);
+      border: 1px solid rgba(255,255,255,0.22);
+      overflow: hidden; pointer-events: none;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+    }
+    #minimap-canvas { width: 100%; height: 100%; display: block; }
+
+    #crosshair {
+      display: none; position: fixed; top: 50%; left: 50%;
+      width: 18px; height: 18px; transform: translate(-50%, -50%);
+      pointer-events: none; z-index: 9;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: rgba(255, 255, 255, 0.88);
+      box-shadow: 0 0 4px rgba(0,0,0,0.85);
+    }
+    #crosshair::before { width: 2px; height: 18px; left: 8px; top: 0; }
+    #crosshair::after { width: 18px; height: 2px; top: 8px; left: 0; }
+    body.play-mode:not(.clean-mode) #crosshair { display: block; }
+
+    #player-status {
+      display: none; position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+      z-index: 10; background: rgba(9, 13, 16, 0.86); color: #f8fafc;
+      padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      border: 1px solid rgba(255,255,255,0.18); backdrop-filter: blur(6px);
+      white-space: nowrap;
+    }
+    body.play-mode:not(.clean-mode) #player-status { display: block; }
+
+    /* Analog sentuh tetap bisa dipakai saat Mode Bersih untuk jalan/gerak trailer tanpa menutupi HUD */
+    #joystick-zone {
+      position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: max(22px, env(safe-area-inset-left)); width: 112px; height: 112px;
+      border-radius: 50%; background: rgba(255,255,255,0.10);
+      border: 2px solid rgba(255,255,255,0.25); z-index: 10; touch-action: none;
+      backdrop-filter: blur(4px);
+      transition: opacity 0.22s ease;
+    }
+    body.clean-mode #joystick-zone {
+      opacity: 0.08;
+      border-color: transparent;
+      background: transparent;
+      backdrop-filter: none;
+    }
+    #joystick-knob {
+      position: absolute; top: 36px; left: 36px; width: 40px; height: 40px;
+      border-radius: 50%; background: rgba(245, 158, 11, 0.94); pointer-events: none;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.6);
+    }
+    body.clean-mode #joystick-knob {
+      opacity: 0;
+    }
+
+    #altitude-controls {
+      position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); right: max(22px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 10px; z-index: 10;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .alt-btn {
+      width: 66px; height: 56px; border-radius: 14px; border: 2px solid rgba(255,255,255,0.25);
+      background: rgba(9, 13, 16, 0.86); color: #fff; font-weight: 700; font-size: 11px;
+      pointer-events: auto; touch-action: none; backdrop-filter: blur(4px);
+    }
+    .alt-btn:active { background: #f59e0b; color: #000; }
+    body.clean-mode #altitude-controls {
+      opacity: 0.08;
+    }
+    body.clean-mode .alt-btn {
+      background: transparent;
+      border-color: transparent;
+      color: transparent;
+      backdrop-filter: none;
+    }
+    body.clean-mode .alt-btn:active {
+      background: rgba(245, 158, 11, 0.14);
+      color: transparent;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <div id="hud" class="ui-layer">
+    <b id="hud-title">DE_TERMINAL • CINEMATIC RUINS EDITION</b>
+    <div id="coords">Posisi: -46, 17, -26</div>
+    <div class="row">
+      <button id="btn-mode" class="btn play">Mode: SPECTATOR</button>
+      <button id="btn-topview" class="btn cam">Bird's-Eye Top</button>
+      <button id="btn-noclip" class="btn">Tembus Bangunan: ON</button>
+      <button id="btn-clean" class="btn clean">Mode Bersih</button>
+      <button id="btn-fs" class="btn fs">Full Screen</button>
+    </div>
+    <div id="help-text" style="margin-top:6px; opacity:0.84; font-size:11px;">
+      Mode Bersih: tanpa senjata &amp; bisa jalan (ketuk 2x / H keluar) • Geser: tengok • Analog kiri: gerak
+    </div>
+  </div>
+
+  <div id="minimap-box" class="ui-layer">
+    <canvas id="minimap-canvas" width="176" height="112"></canvas>
+  </div>
+
+  <div id="player-status" class="ui-layer">HP 100 • DE_TERMINAL SOLO • WASD / ANALOG</div>
+
+  <div id="joystick-zone"><div id="joystick-knob"></div></div>
+
+  <div id="altitude-controls">
+    <button id="btn-up" class="alt-btn">NAIK ▲</button>
+    <button id="btn-down" class="alt-btn">TURUN ▼</button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#7da4be');
+    scene.fog = new THREE.FogExp2('#6a8b9e', 0.0022);
+
+    function getViewportSize() {
+      const w = Math.round(window.innerWidth || document.documentElement.clientWidth || 1);
+      const h = Math.round(window.innerHeight || document.documentElement.clientHeight || 1);
+      return {
+        w: Math.max(1, w),
+        h: Math.max(1, h)
+      };
+    }
+
+    const initSize = getViewportSize();
+    const camera = new THREE.PerspectiveCamera(62, initSize.w / initSize.h, 0.1, 1400);
+    let yaw = -0.68, pitch = -0.26;
+    let isTopView = false;
+
+    const PLAYER_EYE_HEIGHT = 2.1;
+    const PLAYER_RADIUS = 0.65;
+    let playMode = false;
+    let cleanMode = false;
+    let velY = 0;
+    let isGrounded = false;
+    let walkBobTime = 0;
+
+    const colliders = [];
+    function addCollider(x, y, z, w, h, d, isSolid = true) {
+      if (!isSolid) return;
+      colliders.push({
+        minX: x - w / 2, maxX: x + w / 2,
+        minZ: z - d / 2, maxZ: z + d / 2,
+        minY: y - h / 2, maxY: y + h / 2
+      });
+    }
+
+    function updateCamRot() {
+      camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+    }
+
+    function resetPerspectivePreview() {
+      isTopView = false;
+      if (playMode) {
+        camera.position.set(-54, PLAYER_EYE_HEIGHT, -24);
+        velY = 0;
+        isGrounded = true;
+        yaw = -0.72;
+        pitch = -0.04;
+      } else {
+        camera.position.set(-46, 17, -26);
+        yaw = -0.72;
+        pitch = -0.26;
+      }
+      updateCamRot();
+    }
+
+    function setBirdEyeTopView() {
+      isTopView = true;
+      camera.position.set(0, 88, 4);
+      yaw = 0;
+      pitch = -Math.PI / 2 + 0.01;
+      updateCamRot();
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(initSize.w, initSize.h, false);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.22;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    let lastSyncW = 0, lastSyncH = 0;
+    function syncRendererSize() {
+      const { w, h } = getViewportSize();
+      if (w === lastSyncW && h === lastSyncH && Math.abs(camera.aspect - (w / h)) < 0.0001) {
+        return;
+      }
+      lastSyncW = w;
+      lastSyncH = h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, true);
+    }
+
+    function enterFullscreenSafe() {
+      const root = document.documentElement;
+      const req = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+      if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+        Promise.resolve(req.call(root)).catch(() => {});
+      }
+    }
+
+    function toggleFullscreenSafe() {
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isFs) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+        if (exit) Promise.resolve(exit.call(document)).catch(() => {});
+      } else {
+        enterFullscreenSafe();
+      }
+    }
+
+    function createDaySkyDome() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 512;
+      const ctx = c.getContext('2d');
+
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, 512);
+      skyGrad.addColorStop(0.0, '#366f99');
+      skyGrad.addColorStop(0.42, '#7ba7c4');
+      skyGrad.addColorStop(0.74, '#c7d9e0');
+      skyGrad.addColorStop(1.0, '#6e807f');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      for (let i = 0; i < 46; i++) {
+        const cx = Math.random() * 1024;
+        const cy = 45 + Math.random() * 210;
+        const rx = 45 + Math.random() * 115;
+        const ry = 14 + Math.random() * 34;
+        const cloudGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx);
+        cloudGrad.addColorStop(0, 'rgba(250, 252, 255, 0.58)');
+        cloudGrad.addColorStop(1, 'rgba(250, 252, 255, 0)');
+        ctx.fillStyle = cloudGrad;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / rx);
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const sun = ctx.createRadialGradient(260, 108, 6, 260, 108, 120);
+      sun.addColorStop(0, 'rgba(255, 252, 235, 1.0)');
+      sun.addColorStop(0.28, 'rgba(255, 232, 178, 0.48)');
+      sun.addColorStop(1, 'rgba(255, 232, 178, 0)');
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, 1024, 512);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(580, 32, 24),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
+      );
+      scene.add(dome);
+    }
+    createDaySkyDome();
+
+    const gunGroup = new THREE.Group();
+    const gunBodyMat = new THREE.MeshStandardMaterial({ color: '#272c30', roughness: 0.34, metalness: 0.84 });
+    const gunAccentMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.44, metalness: 0.65 });
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.56), gunBodyMat);
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.34), gunAccentMat);
+    barrel.position.set(0, 0.02, -0.42);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.11), gunAccentMat);
+    mag.position.set(0, -0.14, -0.12);
+    mag.rotation.x = 0.22;
+    gunGroup.add(receiver, barrel, mag);
+    gunGroup.position.set(0.34, -0.28, -0.58);
+    gunGroup.visible = false;
+    camera.add(gunGroup);
+    scene.add(camera);
+
+    function syncWeaponVisibility() {
+      gunGroup.visible = playMode && !cleanMode;
+    }
+
+    function createEnvMap() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, '#4c7ea3');
+      grad.addColorStop(0.45, '#8aa6a8');
+      grad.addColorStop(0.52, '#e0ab60');
+      grad.addColorStop(1.0, '#161a17');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+
+      const sunGlow = ctx.createRadialGradient(135, 86, 4, 135, 86, 72);
+      sunGlow.addColorStop(0, 'rgba(255, 244, 210, 1.0)');
+      sunGlow.addColorStop(1, 'rgba(255, 244, 210, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, 512, 256);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      return tex;
+    }
+    scene.environment = createEnvMap();
+
+    // Pencahayaan dasar dibuat lebih redup agar area berlampu vs tanpa lampu punya kontras jelas
+    const hemiLight = new THREE.HemisphereLight(0x7898b0, 0x121512, 0.34);
+    scene.add(hemiLight);
+
+    // Cahaya matahari utama dengan bayangan tajam & presisi di seluruh area map
+    const sunLight = new THREE.DirectionalLight(0xffe0a8, 2.35);
+    sunLight.position.set(-44, 72, 38);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 8;
+    sunLight.shadow.camera.far = 220;
+    const dCam = 84;
+    sunLight.shadow.camera.left = -dCam;
+    sunLight.shadow.camera.right = dCam;
+    sunLight.shadow.camera.top = dCam;
+    sunLight.shadow.camera.bottom = -dCam;
+    sunLight.shadow.bias = -0.00035;
+    sunLight.shadow.normalBias = 0.035;
+    scene.add(sunLight);
+
+    // Fill light dingin redup agar sisi bayangan tetap bernuansa gelap, bukan rata abu-abu
+    const coolLight = new THREE.DirectionalLight(0x38bdf8, 0.24);
+    coolLight.position.set(58, 42, -38);
+    scene.add(coolLight);
+
+    // Volume bayangan / ambient occlusion palsu di lantai & sudut ruangan agar kedalaman ruang terasa
+    const shadowOverlayMat = new THREE.MeshBasicMaterial({
+      color: 0x05080b,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false
+    });
+    const roomShadowDarkMat = new THREE.MeshBasicMaterial({
+      color: 0x04070a,
+      transparent: true,
+      opacity: 0.46,
+      depthWrite: false
+    });
+
+    function addContactShadow(x, z, w, d, darkRoom = false) {
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        darkRoom ? roomShadowDarkMat : shadowOverlayMat
+      );
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(x, 0.025, z);
+      plane.receiveShadow = false;
+      scene.add(plane);
+    }
+
+    const flickeringNeons = [];
+    function addNeonLight(color, intensity, distance, x, y, z, flicker = true) {
+      const pl = new THREE.PointLight(color, intensity, distance, 1.85);
+      pl.position.set(x, y, z);
+      scene.add(pl);
+
+      const bulbMat = new THREE.MeshBasicMaterial({ color });
+      const bulb = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.28), bulbMat);
+      bulb.position.set(x, y + 0.15, z);
+      scene.add(bulb);
+
+      // Kolam cahaya di lantai bawah lampu neon supaya zona berlampu benar-benar terang & bernuansa
+      const poolCanvas = document.createElement('canvas');
+      poolCanvas.width = 128; poolCanvas.height = 128;
+      const pCtx = poolCanvas.getContext('2d');
+      const colObj = new THREE.Color(color);
+      const r = Math.round(colObj.r * 255);
+      const g = Math.round(colObj.g * 255);
+      const b = Math.round(colObj.b * 255);
+      const grad = pCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.36)`);
+      grad.addColorStop(0.55, `rgba(${r},${g},${b},0.14)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      pCtx.fillStyle = grad;
+      pCtx.fillRect(0, 0, 128, 128);
+      const poolTex = new THREE.CanvasTexture(poolCanvas);
+      poolTex.encoding = THREE.sRGBEncoding;
+
+      const poolMat = new THREE.MeshBasicMaterial({
+        map: poolTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(distance * 0.65, distance * 0.65), poolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(x, 0.035, z);
+      scene.add(pool);
+
+      flickeringNeons.push({
+        light: pl,
+        bulbMat,
+        poolMat,
+        baseIntensity: intensity,
+        phase: Math.random() * 100,
+        flicker
+      });
+    }
+
+    // Lampu neon & penerangan ruangan tertentu (kontras dengan ruangan yang gelap / tanpa lampu)
+    addNeonLight(0xf59e0b, 2.8, 34, 0, 6.4, -27, true);     // Site A berlampu oranye hangat
+    addNeonLight(0x38bdf8, 2.8, 34, 0, 6.4, 28, true);      // Site B berlampu biru neon
+    addNeonLight(0xf97316, 2.4, 30, -58, 6.2, -26, true);   // T-Spawn berlampu
+    addNeonLight(0x0ea5e9, 2.4, 30, 56, 6.2, 26, true);    // CT-Spawn berlampu
+    addNeonLight(0xf59e0b, 2.2, 28, -16, 5.6, -6, true);
+    addNeonLight(0x38bdf8, 2.2, 28, 16, 5.6, 6, true);
+
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4);
+
+    function buildPBRMaterial({
+      type = 'concrete',
+      base = '#6d6b63',
+      accent = '#3f423b',
+      mossAmount = 0.65,
+      repX = 3,
+      repY = 2,
+      roughness = 0.86,
+      metalness = 0.08,
+      bumpScale = 0.34,
+      doubleSide = true
+    }) {
+      const size = 512;
+      const cColor = document.createElement('canvas');
+      const cBump = document.createElement('canvas');
+      const cRough = document.createElement('canvas');
+      cColor.width = cBump.width = cRough.width = size;
+      cColor.height = cBump.height = cRough.height = size;
+
+      const ctx = cColor.getContext('2d');
+      const bCtx = cBump.getContext('2d');
+      const rCtx = cRough.getContext('2d');
+
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      const baseRoughVal = Math.round(roughness * 255);
+      rCtx.fillStyle = `rgb(${baseRoughVal},${baseRoughVal},${baseRoughVal})`;
+      rCtx.fillRect(0, 0, size, size);
+
+      for (let w = 0; w < 42; w++) {
+        const wx = Math.random() * size;
+        const wy = Math.random() * size;
+        const wr = 24 + Math.random() * 88;
+        const grad = ctx.createRadialGradient(wx, wy, 2, wx, wy, wr);
+        if (w % 3 === 0) {
+          grad.addColorStop(0, 'rgba(245, 238, 220, 0.09)');
+          grad.addColorStop(1, 'rgba(245, 238, 220, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(18, 22, 16, 0.16)');
+          grad.addColorStop(1, 'rgba(18, 22, 16, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
+      }
+
+      if (type === 'brick') {
+        const rows = 16, cols = 8;
+        const bh = size / rows, bw = size / cols;
+        for (let r = 0; r < rows; r++) {
+          const offset = (r % 2) * (bw / 2);
+          for (let col = -1; col <= cols; col++) {
+            const bx = col * bw + offset;
+            const by = r * bh;
+            const tone = (Math.random() - 0.5) * 46;
+            ctx.fillStyle = tone > 0
+              ? `rgba(235, 185, 145, ${Math.min(0.24, tone / 110)})`
+              : `rgba(22, 12, 8, ${Math.min(0.36, -tone / 95)})`;
+            ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
+
+            ctx.fillStyle = 'rgba(255, 225, 195, 0.12)';
+            ctx.fillRect(bx + 2, by + 2, bw - 4, 2);
+            ctx.fillStyle = 'rgba(10, 6, 4, 0.25)';
+            ctx.fillRect(bx + 2, by + bh - 4, bw - 4, 2);
+
+            const bVal = 168 + Math.round((Math.random() - 0.5) * 40);
+            bCtx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+            bCtx.fillRect(bx + 3, by + 3, bw - 6, bh - 6);
+          }
+        }
+        ctx.strokeStyle = 'rgba(42, 38, 32, 0.78)';
+        bCtx.strokeStyle = '#181818';
+        ctx.lineWidth = bCtx.lineWidth = 4;
+        for (let r = 0; r <= rows; r++) {
+          ctx.beginPath(); ctx.moveTo(0, r * bh); ctx.lineTo(size, r * bh); ctx.stroke();
+          bCtx.beginPath(); bCtx.moveTo(0, r * bh); bCtx.lineTo(size, r * bh); bCtx.stroke();
+        }
+        for (let r = 0; r < rows; r++) {
+          const offset = (r % 2) * (bw / 2);
+          for (let col = 0; col <= cols; col++) {
+            const vx = col * bw + offset;
+            ctx.beginPath(); ctx.moveTo(vx, r * bh); ctx.lineTo(vx, (r + 1) * bh); ctx.stroke();
+            bCtx.beginPath(); bCtx.moveTo(vx, r * bh); bCtx.lineTo(vx, (r + 1) * bh); bCtx.stroke();
+          }
+        }
+        for (let p = 0; p < 7; p++) {
+          const px = Math.random() * size, py = Math.random() * size, pr = 22 + Math.random() * 44;
+          ctx.fillStyle = 'rgba(138, 132, 118, 0.42)';
+          bCtx.fillStyle = '#c8c8c8';
+          ctx.beginPath(); bCtx.beginPath();
+          for (let a = 0; a < Math.PI * 2; a += 0.5) {
+            const rr = pr * (0.65 + Math.random() * 0.45);
+            const x1 = px + Math.cos(a) * rr, y1 = py + Math.sin(a) * rr;
+            if (a === 0) { ctx.moveTo(x1, y1); bCtx.moveTo(x1, y1); }
+            else { ctx.lineTo(x1, y1); bCtx.lineTo(x1, y1); }
+          }
+          ctx.closePath(); bCtx.closePath();
+          ctx.fill(); bCtx.fill();
+        }
+      } else if (type === 'corrugated') {
+        for (let x = 0; x < size; x += 16) {
+          const grad = ctx.createLinearGradient(x, 0, x + 16, 0);
+          grad.addColorStop(0, 'rgba(255,255,255,0.22)');
+          grad.addColorStop(0.45, 'rgba(255,255,255,0.03)');
+          grad.addColorStop(0.82, 'rgba(0,0,0,0.40)');
+          grad.addColorStop(1, 'rgba(0,0,0,0.16)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, 0, 16, size);
+
+          const bGrad = bCtx.createLinearGradient(x, 0, x + 16, 0);
+          bGrad.addColorStop(0, '#f2f2f2');
+          bGrad.addColorStop(0.5, '#808080');
+          bGrad.addColorStop(1, '#181818');
+          bCtx.fillStyle = bGrad;
+          bCtx.fillRect(x, 0, 16, size);
+        }
+        for (let i = 0; i < 110; i++) {
+          const rx = Math.random() * size, ry = Math.random() * size, rr = 6 + Math.random() * 32;
+          const rGrad = ctx.createRadialGradient(rx, ry, 1, rx, ry, rr);
+          rGrad.addColorStop(0, `rgba(128, 44, 16, ${0.28 + Math.random() * 0.28})`);
+          rGrad.addColorStop(0.6, `rgba(164, 72, 24, ${0.14 + Math.random() * 0.16})`);
+          rGrad.addColorStop(1, 'rgba(128, 44, 16, 0)');
+          ctx.fillStyle = rGrad;
+          ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI * 2); ctx.fill();
+
+          rCtx.fillStyle = 'rgba(252,252,252,0.82)';
+          rCtx.beginPath(); rCtx.arc(rx, ry, rr * 0.85, 0, Math.PI * 2); rCtx.fill();
+        }
+      } else if (type === 'tile') {
+        const step = 64;
+        ctx.strokeStyle = accent;
+        bCtx.strokeStyle = '#1e1e1e';
+        ctx.lineWidth = bCtx.lineWidth = 3;
+        for (let g = 0; g <= size; g += step) {
+          ctx.beginPath(); ctx.moveTo(g, 0); ctx.lineTo(g, size); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, g); ctx.lineTo(size, g); ctx.stroke();
+          bCtx.beginPath(); bCtx.moveTo(g, 0); bCtx.lineTo(g, size); bCtx.stroke();
+          bCtx.beginPath(); bCtx.moveTo(0, g); bCtx.lineTo(size, g); bCtx.stroke();
+        }
+        for (let tx = 0; tx < size; tx += step) {
+          for (let ty = 0; ty < size; ty += step) {
+            const shade = (Math.random() - 0.5) * 26;
+            ctx.fillStyle = shade > 0 ? `rgba(255,250,235,${shade / 220})` : `rgba(12,16,14,${-shade / 160})`;
+            ctx.fillRect(tx + 2, ty + 2, step - 4, step - 4);
+          }
+        }
+        for (let c = 0; c < 38; c++) {
+          let cx = Math.random() * size;
+          let cy = Math.random() * size;
+          ctx.strokeStyle = 'rgba(12, 15, 14, 0.85)';
+          bCtx.strokeStyle = '#101010';
+          ctx.lineWidth = bCtx.lineWidth = 2.4;
+          ctx.beginPath(); bCtx.beginPath();
+          ctx.moveTo(cx, cy); bCtx.moveTo(cx, cy);
+          for (let seg = 0; seg < 6; seg++) {
+            cx += (Math.random() - 0.5) * 36;
+            cy += (Math.random() - 0.5) * 36;
+            ctx.lineTo(cx, cy); bCtx.lineTo(cx, cy);
+          }
+          ctx.stroke(); bCtx.stroke();
+        }
+        for (let w = 0; w < 16; w++) {
+          const wx = Math.random() * size, wy = Math.random() * size, wr = 26 + Math.random() * 64;
+          rCtx.fillStyle = 'rgba(34, 34, 34, 0.58)';
+          rCtx.beginPath(); rCtx.arc(wx, wy, wr, 0, Math.PI * 2); rCtx.fill();
+          ctx.fillStyle = 'rgba(12, 22, 18, 0.14)';
+          ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (type === 'wood') {
+        for (let y = 0; y < size; y += 32) {
+          ctx.fillStyle = y % 64 === 0 ? 'rgba(255,235,200,0.08)' : 'rgba(18,10,4,0.22)';
+          ctx.fillRect(0, y, size, 32);
+          for (let s = 0; s < 14; s++) {
+            const sy = y + 3 + Math.random() * 26;
+            ctx.strokeStyle = 'rgba(42, 24, 10, 0.24)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(0, sy);
+            ctx.bezierCurveTo(size * 0.33, sy + (Math.random() - 0.5) * 6, size * 0.66, sy + (Math.random() - 0.5) * 6, size, sy);
+            ctx.stroke();
+          }
+          ctx.strokeStyle = 'rgba(22,12,5,0.68)';
+          bCtx.strokeStyle = '#181818';
+          ctx.lineWidth = bCtx.lineWidth = 3;
+          ctx.strokeRect(1, y + 1, size - 2, 30);
+          bCtx.strokeRect(1, y + 1, size - 2, 30);
+        }
+      } else {
+        for (let y = 0; y < size; y += 128) {
+          ctx.strokeStyle = 'rgba(20, 22, 20, 0.35)';
+          bCtx.strokeStyle = '#424242';
+          ctx.lineWidth = bCtx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
+          bCtx.beginPath(); ctx.moveTo(0, y); bCtx.lineTo(size, y); bCtx.stroke();
+        }
+        for (let c = 0; c < 28; c++) {
+          let cx = Math.random() * size, cy = Math.random() * size;
+          ctx.strokeStyle = 'rgba(18, 22, 18, 0.72)';
+          bCtx.strokeStyle = '#181818';
+          ctx.lineWidth = bCtx.lineWidth = 1.8;
+          ctx.beginPath(); bCtx.beginPath();
+          ctx.moveTo(cx, cy); bCtx.moveTo(cx, cy);
+          for (let s = 0; s < 5; s++) {
+            cx += (Math.random() - 0.5) * 42;
+            cy += (Math.random() - 0.5) * 42;
+            ctx.lineTo(cx, cy); bCtx.lineTo(cx, cy);
+          }
+          ctx.stroke(); bCtx.stroke();
+        }
+      }
+
+      for (let i = 0; i < 8200; i++) {
+        const gx = Math.random() * size, gy = Math.random() * size, gs = 1 + Math.random() * 2.4;
+        const isLight = i % 2 === 0;
+        ctx.fillStyle = isLight ? 'rgba(232,224,200,0.065)' : 'rgba(0,0,0,0.11)';
+        ctx.fillRect(gx, gy, gs, gs);
+        bCtx.fillStyle = isLight ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.14)';
+        bCtx.fillRect(gx, gy, gs, gs);
+      }
+
+      const patches = Math.floor(145 * mossAmount);
+      for (let p = 0; p < patches; p++) {
+        const px = Math.random() * size, py = Math.random() * size, rad = 10 + Math.random() * 34;
+        const palette = [
+          '48, 82, 32',
+          '66, 104, 40',
+          '88, 124, 48',
+          '104, 134, 54'
+        ];
+        const greenShade = palette[p % palette.length];
+        const alpha = (0.22 + Math.random() * 0.34) * Math.min(1.4, mossAmount);
+        const mGrad = ctx.createRadialGradient(px, py, 2, px, py, rad);
+        mGrad.addColorStop(0, `rgba(${greenShade}, ${alpha})`);
+        mGrad.addColorStop(0.7, `rgba(${greenShade}, ${alpha * 0.65})`);
+        mGrad.addColorStop(1, `rgba(${greenShade}, 0)`);
+        ctx.fillStyle = mGrad;
+        ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
+
+        for (let f = 0; f < 6; f++) {
+          const ang = Math.random() * Math.PI * 2;
+          const len = rad * (0.5 + Math.random() * 0.7);
+          ctx.strokeStyle = `rgba(${greenShade}, ${Math.min(0.68, alpha * 1.4)})`;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len);
+          ctx.stroke();
+        }
+
+        rCtx.fillStyle = 'rgba(252,252,252,0.78)';
+        rCtx.beginPath(); rCtx.arc(px, py, rad * 0.85, 0, Math.PI * 2); rCtx.fill();
+        bCtx.fillStyle = 'rgba(225,225,225,0.34)';
+        bCtx.beginPath(); bCtx.arc(px, py, rad * 0.8, 0, Math.PI * 2); bCtx.fill();
+      }
+
+      if (type === 'brick' || type === 'concrete' || type === 'tile') {
+        for (let d = 0; d < 24; d++) {
+          const dx = Math.random() * size;
+          const dLen = 40 + Math.random() * 190;
+          const dGrad = ctx.createLinearGradient(0, 0, 0, dLen);
+          dGrad.addColorStop(0, 'rgba(18, 28, 16, 0.38)');
+          dGrad.addColorStop(0.6, 'rgba(46, 76, 30, 0.24)');
+          dGrad.addColorStop(1, 'rgba(18, 28, 16, 0)');
+          ctx.fillStyle = dGrad;
+          ctx.fillRect(dx, 0, 2 + Math.random() * 5, dLen);
+        }
+
+        const aoGrad = ctx.createLinearGradient(0, 380, 0, size);
+        aoGrad.addColorStop(0, 'rgba(18, 25, 16, 0)');
+        aoGrad.addColorStop(0.5, 'rgba(48, 82, 32, 0.48)');
+        aoGrad.addColorStop(1, 'rgba(12, 16, 12, 0.78)');
+        ctx.fillStyle = aoGrad;
+        ctx.fillRect(0, 380, size, 132);
+
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 472, size, 40);
+      }
+
+      const mapTex = new THREE.CanvasTexture(cColor);
+      const bumpTex = new THREE.CanvasTexture(cBump);
+      const roughTex = new THREE.CanvasTexture(cRough);
+      mapTex.encoding = THREE.sRGBEncoding;
+
+      [mapTex, bumpTex, roughTex].forEach(t => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(repX, repY);
+        t.anisotropy = maxAniso;
+      });
+
+      return new THREE.MeshStandardMaterial({
+        map: mapTex,
+        bumpMap: bumpTex,
+        bumpScale: bumpScale,
+        roughnessMap: roughTex,
+        roughness: roughness,
+        metalness: metalness,
+        envMapIntensity: 0.58,
+        side: doubleSide ? THREE.DoubleSide : THREE.FrontSide
+      });
+    }
+
+    function buildWetMossyConcreteFloor() {
+      const size = 1024;
+      const cColor = document.createElement('canvas');
+      const cBump = document.createElement('canvas');
+      const cRough = document.createElement('canvas');
+      cColor.width = cBump.width = cRough.width = size;
+      cColor.height = cBump.height = cRough.height = size;
+
+      const ctx = cColor.getContext('2d');
+      const bCtx = cBump.getContext('2d');
+      const rCtx = cRough.getContext('2d');
+
+      ctx.fillStyle = '#4e524b';
+      ctx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      rCtx.fillStyle = 'rgb(168, 168, 168)';
+      rCtx.fillRect(0, 0, size, size);
+
+      for (let i = 0; i < 90; i++) {
+        const wx = Math.random() * size, wy = Math.random() * size;
+        const wr = 35 + Math.random() * 140;
+        const g = ctx.createRadialGradient(wx, wy, 4, wx, wy, wr);
+        if (i % 3 === 0) {
+          g.addColorStop(0, 'rgba(210, 208, 195, 0.08)');
+          g.addColorStop(1, 'rgba(210, 208, 195, 0)');
+        } else {
+          g.addColorStop(0, 'rgba(18, 22, 19, 0.22)');
+          g.addColorStop(1, 'rgba(18, 22, 19, 0)');
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const step = 128;
+      ctx.strokeStyle = 'rgba(22, 26, 22, 0.65)';
+      bCtx.strokeStyle = '#181818';
+      ctx.lineWidth = bCtx.lineWidth = 3;
+      for (let g = 0; g <= size; g += step) {
+        ctx.beginPath(); ctx.moveTo(g, 0); ctx.lineTo(g, size); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, g); ctx.lineTo(size, g); ctx.stroke();
+        bCtx.beginPath(); bCtx.moveTo(g, 0); bCtx.lineTo(g, size); bCtx.stroke();
+        bCtx.beginPath(); bCtx.moveTo(0, g); bCtx.lineTo(size, g); bCtx.stroke();
+      }
+
+      for (let c = 0; c < 55; c++) {
+        let cx = Math.random() * size, cy = Math.random() * size;
+        ctx.strokeStyle = 'rgba(14, 18, 14, 0.82)';
+        bCtx.strokeStyle = '#101010';
+        ctx.lineWidth = bCtx.lineWidth = 2.2;
+        ctx.beginPath(); bCtx.beginPath();
+        ctx.moveTo(cx, cy); bCtx.moveTo(cx, cy);
+        for (let s = 0; s < 7; s++) {
+          cx += (Math.random() - 0.5) * 48;
+          cy += (Math.random() - 0.5) * 48;
+          ctx.lineTo(cx, cy); bCtx.lineTo(cx, cy);
+          if (Math.random() > 0.35) {
+            const mRad = 6 + Math.random() * 14;
+            const mg = ctx.createRadialGradient(cx, cy, 1, cx, cy, mRad);
+            mg.addColorStop(0, 'rgba(46, 84, 28, 0.55)');
+            mg.addColorStop(1, 'rgba(46, 84, 28, 0)');
+            ctx.fillStyle = mg;
+            ctx.beginPath(); ctx.arc(cx, cy, mRad, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        ctx.stroke(); bCtx.stroke();
+      }
+
+      for (let m = 0; m < 195; m++) {
+        const mx = Math.random() * size, my = Math.random() * size;
+        const rad = 16 + Math.random() * 54;
+        const outerG = ctx.createRadialGradient(mx, my, 2, mx, my, rad);
+        outerG.addColorStop(0, 'rgba(34, 64, 22, 0.62)');
+        outerG.addColorStop(0.55, 'rgba(58, 96, 34, 0.45)');
+        outerG.addColorStop(0.85, 'rgba(84, 122, 44, 0.24)');
+        outerG.addColorStop(1, 'rgba(84, 122, 44, 0)');
+        ctx.fillStyle = outerG;
+        ctx.beginPath(); ctx.arc(mx, my, rad, 0, Math.PI * 2); ctx.fill();
+
+        for (let sp = 0; sp < 14; sp++) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = Math.random() * rad * 0.85;
+          ctx.fillStyle = sp % 2 === 0 ? 'rgba(98, 138, 48, 0.42)' : 'rgba(24, 48, 16, 0.48)';
+          ctx.fillRect(mx + Math.cos(ang) * dist, my + Math.sin(ang) * dist, 2.2, 2.2);
+        }
+
+        bCtx.fillStyle = 'rgba(220, 220, 220, 0.35)';
+        bCtx.beginPath(); bCtx.arc(mx, my, rad * 0.75, 0, Math.PI * 2); bCtx.fill();
+        rCtx.fillStyle = 'rgba(242, 242, 242, 0.75)';
+        rCtx.beginPath(); rCtx.arc(mx, my, rad * 0.75, 0, Math.PI * 2); rCtx.fill();
+      }
+
+      for (let p = 0; p < 34; p++) {
+        const px = Math.random() * size, py = Math.random() * size;
+        const rx = 38 + Math.random() * 115;
+        const ry = 26 + Math.random() * 82;
+        const rot = Math.random() * Math.PI;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.scale(1, ry / rx);
+        const wGrad = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+        wGrad.addColorStop(0, 'rgba(14, 22, 24, 0.48)');
+        wGrad.addColorStop(0.75, 'rgba(20, 30, 30, 0.34)');
+        wGrad.addColorStop(1, 'rgba(20, 30, 30, 0)');
+        ctx.fillStyle = wGrad;
+        ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        rCtx.save();
+        rCtx.translate(px, py);
+        rCtx.rotate(rot);
+        rCtx.scale(1, ry / rx);
+        const rGrad = rCtx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+        rGrad.addColorStop(0, 'rgba(14, 14, 14, 0.96)');
+        rGrad.addColorStop(0.8, 'rgba(26, 26, 26, 0.85)');
+        rGrad.addColorStop(1, 'rgba(168, 168, 168, 0)');
+        rCtx.fillStyle = rGrad;
+        rCtx.beginPath(); rCtx.arc(0, 0, rx, 0, Math.PI * 2); rCtx.fill();
+        rCtx.restore();
+
+        bCtx.save();
+        bCtx.translate(px, py);
+        bCtx.rotate(rot);
+        bCtx.scale(1, ry / rx);
+        bCtx.fillStyle = 'rgba(128, 128, 128, 0.9)';
+        bCtx.beginPath(); bCtx.arc(0, 0, rx * 0.85, 0, Math.PI * 2); bCtx.fill();
+        bCtx.restore();
+      }
+
+      for (let g = 0; g < 12000; g++) {
+        const gx = Math.random() * size, gy = Math.random() * size;
+        ctx.fillStyle = g % 2 === 0 ? 'rgba(235,230,215,0.06)' : 'rgba(0,0,0,0.12)';
+        ctx.fillRect(gx, gy, 1.5, 1.5);
+      }
+
+      const mapTex = new THREE.CanvasTexture(cColor);
+      const bumpTex = new THREE.CanvasTexture(cBump);
+      const roughTex = new THREE.CanvasTexture(cRough);
+      mapTex.encoding = THREE.sRGBEncoding;
+
+      [mapTex, bumpTex, roughTex].forEach(t => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(14, 8);
+        t.anisotropy = maxAniso;
+      });
+
+      return new THREE.MeshStandardMaterial({
+        map: mapTex,
+        bumpMap: bumpTex,
+        bumpScale: 0.28,
+        roughnessMap: roughTex,
+        roughness: 0.72,
+        metalness: 0.16,
+        envMapIntensity: 1.45,
+        side: THREE.FrontSide
+      });
+    }
+
+    const floorMat = buildWetMossyConcreteFloor();
+
+    const outerGroundMat = buildPBRMaterial({
+      type: 'concrete', base: '#56634f', accent: '#364231', mossAmount: 1.05,
+      repX: 30, repY: 30, roughness: 0.92, metalness: 0.04, bumpScale: 0.25, doubleSide: false
+    });
+
+    const rustBeamMat = buildPBRMaterial({
+      type: 'corrugated', base: '#6e432b', accent: '#3d2417', mossAmount: 0.45,
+      repX: 4, repY: 1, roughness: 0.68, metalness: 0.65, bumpScale: 0.22, doubleSide: false
+    });
+
+    const railMat = new THREE.MeshStandardMaterial({ color: '#5c3c2b', roughness: 0.44, metalness: 0.82, envMapIntensity: 1.15 });
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: '#382f20', roughness: 0.95 });
+    const mossClumpMat = new THREE.MeshStandardMaterial({ color: '#47692f', roughness: 0.95 });
+    const rubbleMat = new THREE.MeshStandardMaterial({ color: '#4d4d47', roughness: 0.94, metalness: 0.05 });
+
+    function createFoliageTexture(kind = 'grass') {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+
+      if (kind === 'grass') {
+        const bladeCount = 26;
+        for (let i = 0; i < bladeCount; i++) {
+          const baseX = 24 + (i / (bladeCount - 1)) * 208 + (Math.random() - 0.5) * 10;
+          const h = 115 + Math.random() * 128;
+          const bend = (Math.random() - 0.5) * 68;
+          const w = 4.5 + Math.random() * 4.5;
+
+          const grad = ctx.createLinearGradient(0, 256, 0, 256 - h);
+          grad.addColorStop(0.0, '#1e3514');
+          grad.addColorStop(0.45, i % 3 === 0 ? '#3f6b24' : '#4f7d2b');
+          grad.addColorStop(0.85, i % 4 === 0 ? '#7b993a' : '#659436');
+          grad.addColorStop(1.0, i % 5 === 0 ? '#9eb054' : '#7aa844');
+
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(baseX - w * 0.5, 256);
+          ctx.quadraticCurveTo(baseX + bend * 0.45 - w * 0.35, 256 - h * 0.55, baseX + bend, 256 - h);
+          ctx.quadraticCurveTo(baseX + bend * 0.45 + w * 0.35, 256 - h * 0.55, baseX + w * 0.5, 256);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        for (let s = 0; s < 5; s++) {
+          const sx = 34 + s * 46 + (Math.random() - 0.5) * 14;
+          ctx.strokeStyle = '#2d4a1c';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(sx, 8);
+          let curX = sx;
+          for (let y = 24; y <= 248; y += 22) {
+            curX += (Math.random() - 0.5) * 18;
+            ctx.lineTo(curX, y);
+            [-1, 1].forEach(dir => {
+              if (Math.random() > 0.22) {
+                const lx = curX + dir * (10 + Math.random() * 14);
+                const ly = y + (Math.random() - 0.5) * 8;
+                ctx.save();
+                ctx.translate(lx, ly);
+                ctx.rotate(dir * (0.45 + Math.random() * 0.45));
+                ctx.fillStyle = Math.random() > 0.35 ? '#3d6924' : '#588532';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 11 + Math.random() * 5, 6 + Math.random() * 3, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+              }
+            });
+          }
+          ctx.stroke();
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    }
+
+    const grassBladeTex = createFoliageTexture('grass');
+    const wallVineTex = createFoliageTexture('vine');
+
+    const grassBladeMat = new THREE.MeshStandardMaterial({
+      map: grassBladeTex,
+      alphaTest: 0.36,
+      side: THREE.DoubleSide,
+      roughness: 0.86,
+      metalness: 0.02
+    });
+
+    const wallVineMat = new THREE.MeshStandardMaterial({
+      map: wallVineTex,
+      alphaTest: 0.34,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      metalness: 0.02
+    });
+
+    const grassTuftData = [];
+    const wallVineData = [];
+
+    function queueGrassTuft(x, y, z, scale = 1, count = 4) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = Math.random() * 0.72 * scale;
+        grassTuftData.push({
+          x: x + Math.cos(ang) * dist,
+          y: y,
+          z: z + Math.sin(ang) * dist,
+          s: scale * (0.75 + Math.random() * 0.55),
+          rotY: Math.random() * Math.PI
+        });
+      }
+    }
+
+    function addWallVegetation(x, z, len, h, thick, isHorizontal) {
+      const step = 3.6;
+      const count = Math.max(1, Math.floor(len / step));
+      for (let i = 0; i < count; i++) {
+        if (Math.random() > 0.74) continue;
+        const offset = -len / 2 + (i + 0.5) * (len / count) + (Math.random() - 0.5) * 1.1;
+        const vH = 2.4 + Math.random() * Math.min(4.6, h - 1.2);
+        const vW = 2.0 + Math.random() * 1.8;
+        const fromTop = Math.random() > 0.48;
+        const vy = fromTop ? (h - vH / 2 - 0.05) : (vH / 2);
+
+        [-1, 1].forEach(sideSign => {
+          if (Math.random() > 0.62) return;
+          if (isHorizontal) {
+            const wz = z + sideSign * (thick / 2 + 0.04);
+            wallVineData.push({
+              x: x + offset, y: vy, z: wz,
+              w: vW, h: vH,
+              rotY: sideSign > 0 ? 0 : Math.PI
+            });
+            queueGrassTuft(x + offset, 0, z + sideSign * (thick / 2 + 0.28), 0.78, 2);
+          } else {
+            const wx = x + sideSign * (thick / 2 + 0.04);
+            wallVineData.push({
+              x: wx, y: vy, z: z + offset,
+              w: vW, h: vH,
+              rotY: sideSign > 0 ? Math.PI / 2 : -Math.PI / 2
+            });
+            queueGrassTuft(x + sideSign * (thick / 2 + 0.28), 0, z + offset, 0.78, 2);
+          }
+        });
+      }
+    }
+
+    const matWallTSpawn = buildPBRMaterial({
+      type: 'brick', base: '#7f3f31', accent: '#38241d', mossAmount: 0.56,
+      repX: 3, repY: 1, roughness: 0.86, bumpScale: 0.24
+    });
+    const matWallSiteA = buildPBRMaterial({
+      type: 'concrete', base: '#787160', accent: '#85581e', mossAmount: 0.56,
+      repX: 3, repY: 1, roughness: 0.82, bumpScale: 0.18
+    });
+    const matWallWare = buildPBRMaterial({
+      type: 'concrete', base: '#827860', accent: '#3d4f3c', mossAmount: 0.70,
+      repX: 3, repY: 1, roughness: 0.85, bumpScale: 0.20
+    });
+    const matWallSiteB = buildPBRMaterial({
+      type: 'tile', base: '#4e595f', accent: '#2b3432', mossAmount: 0.62,
+      repX: 3, repY: 1, roughness: 0.74, metalness: 0.12, bumpScale: 0.18
+    });
+    const matWallCT = buildPBRMaterial({
+      type: 'concrete', base: '#3f5363', accent: '#212e36', mossAmount: 0.52,
+      repX: 3, repY: 1, roughness: 0.78, metalness: 0.12, bumpScale: 0.18
+    });
+    const matDoorFrame = new THREE.MeshStandardMaterial({ color: '#2b221c', roughness: 0.52, metalness: 0.72 });
+
+    const matRoofRust = buildPBRMaterial({ type: 'corrugated', base: '#6e4c37', accent: '#3e2d1d', mossAmount: 0.88, repX: 4, repY: 4, roughness: 0.68, metalness: 0.45, bumpScale: 0.25 });
+    const matRoofZinc = buildPBRMaterial({ type: 'corrugated', base: '#5c666b', accent: '#36403c', mossAmount: 0.78, repX: 4, repY: 4, roughness: 0.62, metalness: 0.5, bumpScale: 0.25 });
+    const matRoofConcrete = buildPBRMaterial({ type: 'concrete', base: '#525855', accent: '#333834', mossAmount: 0.82, repX: 3, repY: 3, roughness: 0.86, bumpScale: 0.18 });
+    const matRoofCT = buildPBRMaterial({ type: 'tile', base: '#3d4e5c', accent: '#233038', mossAmount: 0.68, repX: 3, repY: 3, roughness: 0.78, metalness: 0.16, bumpScale: 0.16 });
+    const matRoofGlass = buildPBRMaterial({ type: 'tile', base: '#5c8c9e', accent: '#2c4c54', mossAmount: 0.45, repX: 2, repY: 2, roughness: 0.22, metalness: 0.35, bumpScale: 0.08 });
+
+    const crateWoodMat = buildPBRMaterial({
+      type: 'wood', base: '#946d40', accent: '#47361c', mossAmount: 0.60,
+      repX: 1, repY: 1, roughness: 0.84, bumpScale: 0.22, doubleSide: false
+    });
+    const crateSteelMat = buildPBRMaterial({
+      type: 'corrugated', base: '#495c4b', accent: '#2b362c', mossAmount: 0.55,
+      repX: 1, repY: 1, roughness: 0.58, metalness: 0.62, bumpScale: 0.18, doubleSide: false
+    });
+
+    const trainBodyMat = buildPBRMaterial({
+      type: 'corrugated', base: '#8c6b58', accent: '#4d3224', mossAmount: 0.72,
+      repX: 4, repY: 1, roughness: 0.56, metalness: 0.65, bumpScale: 0.22, doubleSide: false
+    });
+    const trainTrimMat = new THREE.MeshStandardMaterial({ color: '#1b3c5e', roughness: 0.48, metalness: 0.45 });
+    const trainWindowMat = new THREE.MeshStandardMaterial({ color: '#111c19', roughness: 0.12, metalness: 0.9, envMapIntensity: 1.3 });
+    const siteAMat = new THREE.MeshStandardMaterial({ color: '#a83226', roughness: 0.84 });
+    const siteBMat = new THREE.MeshStandardMaterial({ color: '#246399', roughness: 0.84 });
+    const tSpawnZoneMat = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.85 });
+    const ctSpawnZoneMat = new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.85 });
+    const acMetalMat = new THREE.MeshStandardMaterial({ color: '#7d6859', roughness: 0.52, metalness: 0.62 });
+
+    function box(x, y, z, w, h, d, mat, castShadow = true, receiveShadow = true, solid = false) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      scene.add(m);
+      if (solid) addCollider(x, y, z, w, h, d, true);
+      return m;
+    }
+
+    function addMossCluster(x, y, z, scale = 1) {
+      const pad = new THREE.Mesh(new THREE.CircleGeometry(0.95 * scale, 10), mossClumpMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(x, y + 0.03, z);
+      pad.receiveShadow = true;
+      scene.add(pad);
+
+      queueGrassTuft(x, y, z, scale, Math.max(3, Math.round(5 * scale)));
+    }
+
+    function addRubblePile(x, z, count = 5, spread = 2.4) {
+      for (let i = 0; i < count; i++) {
+        const rx = x + (Math.random() - 0.5) * spread;
+        const rz = z + (Math.random() - 0.5) * spread;
+        const rw = 0.5 + Math.random() * 1.1;
+        const rh = 0.28 + Math.random() * 0.52;
+        const rd = 0.5 + Math.random() * 1.0;
+        const piece = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), rubbleMat);
+        piece.scale.set(rw, rh, rd);
+        piece.position.set(rx, rh * 0.45, rz);
+        piece.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
+        piece.castShadow = true;
+        piece.receiveShadow = true;
+        scene.add(piece);
+      }
+    }
+
+    function buildCollapsedOuterRuins() {
+      const ruinConcreteMat = buildPBRMaterial({
+        type: 'concrete', base: '#5a6355', accent: '#36422f', mossAmount: 1.1,
+        repX: 4, repY: 2, roughness: 0.9, metalness: 0.08, bumpScale: 0.24, doubleSide: false
+      });
+      const ruinBrickMat = buildPBRMaterial({
+        type: 'brick', base: '#694337', accent: '#36452e', mossAmount: 1.0,
+        repX: 4, repY: 2, roughness: 0.88, metalness: 0.08, bumpScale: 0.24, doubleSide: false
+      });
+
+      const ruinSpecs = [
+        { x: -125, z: -115, w: 34, h: 22, d: 28, mat: ruinConcreteMat, tiltZ: 0.09, tiltX: -0.04, brokenRoof: true },
+        { x: -72,  z: -132, w: 40, h: 34, d: 32, mat: ruinBrickMat,    tiltZ: -0.05, tiltX: 0.03, brokenRoof: true },
+        { x: -14,  z: -142, w: 44, h: 26, d: 34, mat: ruinConcreteMat, tiltZ: 0.04, tiltX: -0.06, brokenRoof: true },
+        { x: 46,   z: -128, w: 38, h: 38, d: 30, mat: ruinBrickMat,    tiltZ: -0.08, tiltX: 0.02, brokenRoof: false },
+        { x: 108,  z: -118, w: 42, h: 24, d: 32, mat: ruinConcreteMat, tiltZ: 0.06, tiltX: -0.05, brokenRoof: true },
+
+        { x: -120, z: 116,  w: 36, h: 25, d: 30, mat: ruinBrickMat,    tiltZ: -0.07, tiltX: 0.05, brokenRoof: true },
+        { x: -58,  z: 132,  w: 42, h: 36, d: 34, mat: ruinConcreteMat, tiltZ: 0.05, tiltX: -0.04, brokenRoof: true },
+        { x: 6,    z: 140,  w: 46, h: 28, d: 36, mat: ruinBrickMat,    tiltZ: -0.04, tiltX: 0.06, brokenRoof: true },
+        { x: 70,   z: 128,  w: 40, h: 32, d: 32, mat: ruinConcreteMat, tiltZ: 0.08, tiltX: -0.03, brokenRoof: false },
+        { x: 130,  z: 116,  w: 38, h: 21, d: 30, mat: ruinBrickMat,    tiltZ: -0.09, tiltX: 0.04, brokenRoof: true },
+
+        { x: -152, z: -48,  w: 34, h: 27, d: 36, mat: ruinConcreteMat, tiltZ: 0.07, tiltX: 0.03, brokenRoof: true },
+        { x: -162, z: 14,   w: 38, h: 35, d: 40, mat: ruinBrickMat,    tiltZ: 0.04, tiltX: -0.05, brokenRoof: true },
+        { x: -148, z: 74,   w: 36, h: 22, d: 34, mat: ruinConcreteMat, tiltZ: 0.09, tiltX: 0.02, brokenRoof: true },
+        { x: 152,  z: -46,  w: 36, h: 29, d: 36, mat: ruinBrickMat,    tiltZ: -0.07, tiltX: -0.04, brokenRoof: true },
+        { x: 162,  z: 16,   w: 40, h: 37, d: 40, mat: ruinConcreteMat, tiltZ: -0.05, tiltX: 0.05, brokenRoof: true },
+        { x: 148,  z: 74,   w: 34, h: 23, d: 34, mat: ruinBrickMat,    tiltZ: -0.08, tiltX: -0.03, brokenRoof: true }
+      ];
+
+      ruinSpecs.forEach(r => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, r.d), r.mat);
+        b.position.set(r.x, r.h / 2 - 1.2, r.z);
+        b.rotation.z = r.tiltZ;
+        b.rotation.x = r.tiltX;
+        b.receiveShadow = true;
+        scene.add(b);
+
+        addMossCluster(r.x - r.w * 0.22, r.h - 1.2, r.z, 2.4);
+        addMossCluster(r.x + r.w * 0.25, r.h - 1.4, r.z + r.d * 0.15, 2.1);
+        addRubblePile(r.x + (Math.random() > 0.5 ? r.w * 0.45 : -r.w * 0.45), r.z + r.d * 0.35, 7, 6.5);
+
+        if (r.brokenRoof) {
+          for (let k = -1; k <= 1; k++) {
+            const rebar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.5, 0.45), rustBeamMat);
+            rebar.position.set(r.x + k * (r.w * 0.25), r.h + 0.6, r.z + (k % 2) * 2.5);
+            rebar.rotation.z = (k * 0.12) + r.tiltZ;
+            scene.add(rebar);
+          }
+        }
+      });
+
+      const tower1 = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 6.2, 54, 14), ruinConcreteMat);
+      tower1.position.set(-92, 26, -162);
+      tower1.rotation.z = 0.08;
+      scene.add(tower1);
+      addMossCluster(-92, 52, -162, 2.8);
+
+      const tower2 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 6.6, 44, 14), ruinBrickMat);
+      tower2.position.set(96, 21, -156);
+      tower2.rotation.z = -0.11;
+      scene.add(tower2);
+      addMossCluster(96, 42, -156, 2.6);
+    }
+    buildCollapsedOuterRuins();
+
+    const dustCount = 540;
+    const dustGeo = new THREE.BufferGeometry();
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      dustPos[i * 3] = (Math.random() - 0.5) * 145;
+      dustPos[i * 3 + 1] = 1 + Math.random() * 18;
+      dustPos[i * 3 + 2] = (Math.random() - 0.5) * 80;
+    }
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustMat = new THREE.PointsMaterial({ color: 0xffe3b8, size: 0.25, transparent: true, opacity: 0.5 });
+    const dustParticles = new THREE.Points(dustGeo, dustMat);
+    scene.add(dustParticles);
+
+    function buildWallWithDoors(x, z, len, h, thick, isHorizontal, mat, doorsOnWall) {
+      const doorH = 4.6;
+      const lintelH = h - doorH;
+      addWallVegetation(x, z, len, h, thick, isHorizontal);
+
+      if (!doorsOnWall || doorsOnWall.length === 0) {
+        if (isHorizontal) box(x, h/2, z, len, h, thick, mat, true, true, true);
+        else box(x, h/2, z, thick, h, len, mat, true, true, true);
+        return;
+      }
+
+      const sorted = [...doorsOnWall].sort((a, b) => a.offset - b.offset);
+      let cursor = -len / 2;
+
+      sorted.forEach(door => {
+        const dStart = door.offset - door.width / 2;
+        const dEnd = door.offset + door.width / 2;
+
+        const segLen = dStart - cursor;
+        if (segLen > 0.1) {
+          const segCenter = cursor + segLen / 2;
+          if (isHorizontal) box(x + segCenter, h/2, z, segLen, h, thick, mat, true, true, true);
+          else box(x, h/2, z + segCenter, thick, h, segLen, mat, true, true, true);
+        }
+
+        if (lintelH > 0.1) {
+          if (isHorizontal) {
+            box(x + door.offset, doorH + lintelH/2, z, door.width, lintelH, thick, mat, true, true, false);
+            box(x + dStart + 0.12, doorH/2, z, 0.24, doorH, thick + 0.16, matDoorFrame, true, true, true);
+            box(x + dEnd - 0.12, doorH/2, z, 0.24, doorH, thick + 0.16, matDoorFrame, true, true, true);
+            box(x + door.offset, doorH, z, door.width, 0.22, thick + 0.16, matDoorFrame, true, true, false);
+          } else {
+            box(x, doorH + lintelH/2, z + door.offset, thick, lintelH, door.width, mat, true, true, false);
+            box(x, doorH/2, z + dStart + 0.12, thick + 0.16, doorH, 0.24, matDoorFrame, true, true, true);
+            box(x, doorH/2, z + dEnd - 0.12, thick + 0.16, doorH, 0.24, matDoorFrame, true, true, true);
+            box(x, doorH, z + door.offset, thick + 0.16, 0.22, door.width, matDoorFrame, true, true, false);
+          }
+        }
+        cursor = dEnd;
+      });
+
+      const remLen = (len / 2) - cursor;
+      if (remLen > 0.1) {
+        const remCenter = cursor + remLen / 2;
+        if (isHorizontal) box(x + remCenter, h/2, z, remLen, h, thick, mat, true, true, true);
+        else box(x, h/2, z + remCenter, thick, h, remLen, mat, true, true, true);
+      }
+    }
+
+    function buildStructure({ x, z, w, d, h, wallMat, roofMat, roofStyle = 'flat_ac', doors = [] }) {
+      const t = 0.9;
+      buildWallWithDoors(x, z - d/2 + t/2, w, h, t, true, wallMat, doors.filter(dr => dr.side === 'N'));
+      buildWallWithDoors(x, z + d/2 - t/2, w, h, t, true, wallMat, doors.filter(dr => dr.side === 'S'));
+      buildWallWithDoors(x - w/2 + t/2, z, d - t*2, h, t, false, wallMat, doors.filter(dr => dr.side === 'W'));
+      buildWallWithDoors(x + w/2 - t/2, z, d - t*2, h, t, false, wallMat, doors.filter(dr => dr.side === 'E'));
+
+      if (roofStyle === 'pitched_ns') {
+        const halfD = d / 2 + 0.4, slopeH = 2.2;
+        const angle = Math.atan2(slopeH, halfD);
+        const slopeLen = Math.hypot(halfD, slopeH);
+
+        const r1 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.38, slopeLen), roofMat);
+        r1.position.set(x, h + slopeH / 2, z - halfD / 2);
+        r1.rotation.x = angle; r1.castShadow = true; r1.receiveShadow = true;
+        scene.add(r1);
+
+        const r2 = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.38, slopeLen), roofMat);
+        r2.position.set(x, h + slopeH / 2, z + halfD / 2);
+        r2.rotation.x = -angle; r2.castShadow = true; r2.receiveShadow = true;
+        scene.add(r2);
+
+        box(x, h + slopeH + 0.1, z, w + 0.9, 0.3, 0.5, mossClumpMat);
+      } else if (roofStyle === 'pitched_ew') {
+        const halfW = w / 2 + 0.4, slopeH = 2.1;
+        const angle = Math.atan2(slopeH, halfW);
+        const slopeLen = Math.hypot(halfW, slopeH);
+
+        const r1 = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.38, d + 0.8), roofMat);
+        r1.position.set(x - halfW / 2, h + slopeH / 2, z);
+        r1.rotation.z = -angle; r1.castShadow = true; r1.receiveShadow = true;
+        scene.add(r1);
+
+        const r2 = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.38, d + 0.8), roofMat);
+        r2.position.set(x + halfW / 2, h + slopeH / 2, z);
+        r2.rotation.z = angle; r2.castShadow = true; r2.receiveShadow = true;
+        scene.add(r2);
+
+        box(x, h + slopeH + 0.1, z, 0.5, 0.3, d + 0.9, mossClumpMat);
+      } else if (roofStyle === 'stepped_skylight') {
+        box(x, h + 0.3, z, w + 0.5, 0.6, d + 0.5, roofMat);
+        box(x, h + 1.1, z, w * 0.58, 1.0, d * 0.58, wallMat);
+        box(x, h + 1.65, z, w * 0.54, 0.25, d * 0.54, matRoofGlass, false, false);
+      } else if (roofStyle === 'parapet_tank') {
+        box(x, h + 0.25, z, w + 0.4, 0.5, d + 0.4, roofMat);
+        box(x, h + 0.75, z - d/2 + 0.2, w + 0.4, 0.6, 0.4, wallMat);
+        box(x, h + 0.75, z + d/2 - 0.2, w + 0.4, 0.6, 0.4, wallMat);
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 2.4, 20), acMetalMat);
+        tank.position.set(x + w * 0.25, h + 1.7, z - d * 0.2);
+        tank.castShadow = true;
+        scene.add(tank);
+      } else {
+        box(x, h + 0.3, z, w + 0.4, 0.6, d + 0.4, roofMat);
+        box(x - w * 0.22, h + 0.95, z + d * 0.15, 2.6, 0.8, 2.2, acMetalMat);
+        box(x + w * 0.18, h + 0.8, z - d * 0.18, 4.2, 0.5, 0.7, acMetalMat);
+      }
+
+      // Bayangan lantai di dalam bangunan (lebih pekat untuk ruangan tanpa lampu utama agar kerasa gelap & punya kedalaman)
+      const isLitZone =
+        (Math.abs(x) < 15 && Math.abs(z + 27) < 14) ||
+        (Math.abs(x) < 15 && Math.abs(z - 28) < 14) ||
+        (Math.abs(x + 61) < 15 && Math.abs(z + 28) < 15) ||
+        (Math.abs(x - 58) < 15 && Math.abs(z - 27) < 15);
+      addContactShadow(x, z, w - 1.6, d - 1.6, !isLitZone);
+    }
+
+    box(0, -0.5, 0, 152, 1, 86, floorMat, false, true, false);
+    box(0, -0.75, 0, 960, 1, 960, outerGroundMat, false, false, false);
+
+    box(0, 5.5, -42, 150, 11, 1.5, matWallSiteA, true, true, true);
+    box(0, 5.5, 42, 150, 11, 1.5, matWallSiteB, true, true, true);
+    box(-75, 5.5, 0, 1.5, 11, 84, matWallTSpawn, true, true, true);
+    box(75, 5.5, 0, 1.5, 11, 84, matWallCT, true, true, true);
+
+    for (let bx = -48; bx <= 48; bx += 24) {
+      box(bx, 11.2, 0, 1.2, 0.9, 82, rustBeamMat, true, true, false);
+    }
+
+    box(0, 0.14, -1.2, 128, 0.28, 0.35, railMat);
+    box(0, 0.14, 1.2, 128, 0.28, 0.35, railMat);
+    for (let rx = -62; rx <= 62; rx += 2.2) {
+      box(rx, 0.05, 0, 0.6, 0.1, 3.4, sleeperMat, false, true);
+      if (Math.abs(rx) % 6.6 < 2.2 && Math.random() > 0.3) {
+        addMossCluster(rx, 0.08, (Math.random() - 0.5) * 2.4, 0.7 + Math.random() * 0.45);
+      }
+    }
+
+    const trainChassisMat = new THREE.MeshStandardMaterial({ color: '#1b1f24', roughness: 0.62, metalness: 0.78 });
+    const trainSteelMat = new THREE.MeshStandardMaterial({ color: '#707b84', roughness: 0.36, metalness: 0.88, envMapIntensity: 1.35 });
+    const trainDoorMat = new THREE.MeshStandardMaterial({ color: '#5b6670', roughness: 0.44, metalness: 0.72 });
+    const trainWarningMat = new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.55, metalness: 0.25 });
+    const trainHeadlightMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const trainTaillightMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+    const rubberFrameMat = new THREE.MeshStandardMaterial({ color: '#14171a', roughness: 0.88, metalness: 0.1 });
+
+    function addSubwayTrain(x, z, length, facingDir = 1) {
+      const tg = new THREE.Group();
+      tg.position.set(x, 0, z);
+      scene.add(tg);
+
+      addCollider(x, 2.2, z, length, 3.8, 3.3, true);
+
+      function tBox(lx, ly, lz, w, h, d, mat, cast = true, recv = true) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(lx, ly, lz);
+        m.castShadow = cast;
+        m.receiveShadow = recv;
+        tg.add(m);
+        return m;
+      }
+
+      tBox(0, 0.72, 0, length - 0.4, 0.42, 3.05, trainChassisMat);
+      for (let eq = -length * 0.28; eq <= length * 0.28; eq += 3.8) {
+        tBox(eq, 0.46, 0, 1.9, 0.36, 2.2, trainSteelMat);
+      }
+
+      [-length * 0.34, length * 0.34].forEach(bx => {
+        tBox(bx, 0.54, 0, 3.4, 0.34, 2.55, trainChassisMat);
+        [-1.05, 1.05].forEach(wx => {
+          const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.65, 12), trainSteelMat);
+          axle.rotation.x = Math.PI / 2;
+          axle.position.set(bx + wx, 0.44, 0);
+          tg.add(axle);
+
+          [-1.2, 1.2].forEach(wz => {
+            const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 20), trainSteelMat);
+            wheel.rotation.x = Math.PI / 2;
+            wheel.position.set(bx + wx, 0.44, wz);
+            wheel.castShadow = true;
+            tg.add(wheel);
+          });
+        });
+      });
+
+      const bodyLen = length - 2.2;
+      tBox(0, 2.38, 0, bodyLen, 2.95, 3.24, trainBodyMat);
+      tBox(0, 1.85, 0, bodyLen + 0.06, 0.46, 3.30, trainTrimMat);
+      tBox(0, 1.56, 0, bodyLen + 0.08, 0.12, 3.32, trainWarningMat);
+      tBox(0, 3.72, 0, bodyLen + 0.06, 0.18, 3.28, trainTrimMat);
+
+      [-1, 1].forEach(endSign => {
+        const noseX = endSign * (bodyLen / 2 + 0.55);
+        tBox(noseX, 1.65, 0, 1.15, 1.48, 3.16, trainBodyMat);
+        tBox(noseX, 1.85, 0, 1.19, 0.46, 3.22, trainTrimMat);
+
+        const cabTop = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.52, 3.12), trainBodyMat);
+        cabTop.position.set(noseX - endSign * 0.12, 3.06, 0);
+        cabTop.rotation.z = -endSign * 0.14;
+        cabTop.castShadow = true;
+        tg.add(cabTop);
+
+        const frontGlassFrame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 2.55), rubberFrameMat);
+        frontGlassFrame.position.set(noseX + endSign * 0.42, 3.02, 0);
+        frontGlassFrame.rotation.z = -endSign * 0.14;
+        tg.add(frontGlassFrame);
+
+        const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.92, 2.38), trainWindowMat);
+        frontGlass.position.set(noseX + endSign * 0.44, 3.02, 0);
+        frontGlass.rotation.z = -endSign * 0.14;
+        tg.add(frontGlass);
+
+        tBox(noseX + endSign * 0.34, 3.64, 0, 0.18, 0.24, 1.65, rubberFrameMat, false, false);
+
+        tBox(noseX + endSign * 0.64, 0.92, 0, 0.28, 0.34, 3.26, trainChassisMat);
+        tBox(noseX + endSign * 0.88, 0.82, 0, 0.45, 0.24, 0.36, trainSteelMat);
+
+        const isFront = endSign === facingDir;
+        const lampMat = isFront ? trainHeadlightMat : trainTaillightMat;
+        [-1.08, 1.08].forEach(lz => {
+          tBox(noseX + endSign * 0.60, 1.32, lz, 0.12, 0.22, 0.34, rubberFrameMat, false, false);
+          tBox(noseX + endSign * 0.63, 1.32, lz, 0.10, 0.15, 0.26, lampMat, false, false);
+        });
+      });
+
+      const doorOffsets = [-bodyLen * 0.26, bodyLen * 0.26];
+      doorOffsets.forEach(dx => {
+        tBox(dx, 2.32, 0, 1.75, 2.48, 3.28, rubberFrameMat);
+        tBox(dx - 0.42, 2.32, 0, 0.82, 2.40, 3.30, trainDoorMat);
+        tBox(dx + 0.42, 2.32, 0, 0.82, 2.40, 3.30, trainDoorMat);
+        tBox(dx - 0.42, 2.86, 0, 0.54, 0.98, 3.33, trainWindowMat, false, false);
+        tBox(dx + 0.42, 2.86, 0, 0.54, 0.98, 3.33, trainWindowMat, false, false);
+      });
+
+      const winPositions = [-bodyLen * 0.42, -bodyLen * 0.08, bodyLen * 0.08, bodyLen * 0.42];
+      winPositions.forEach(wx => {
+        tBox(wx, 2.86, 0, 2.05, 1.06, 3.28, rubberFrameMat, false, false);
+        tBox(wx, 2.86, 0, 1.88, 0.90, 3.31, trainWindowMat, false, false);
+        tBox(wx, 3.06, 0, 1.88, 0.07, 3.33, trainSteelMat, false, false);
+      });
+
+      tBox(0, 3.96, 0, bodyLen + 0.8, 0.24, 2.95, matRoofZinc);
+      tBox(0, 4.10, 0, bodyLen + 0.4, 0.16, 2.35, trainSteelMat);
+
+      [-bodyLen * 0.22, bodyLen * 0.22].forEach(ax => {
+        tBox(ax, 4.34, 0, 3.2, 0.36, 1.85, acMetalMat);
+        tBox(ax - 0.75, 4.53, 0, 0.95, 0.05, 1.25, rubberFrameMat, false, false);
+        tBox(ax + 0.75, 4.53, 0, 0.95, 0.05, 1.25, rubberFrameMat, false, false);
+      });
+
+      tBox(0, 4.24, 0, 1.6, 0.12, 1.4, trainChassisMat);
+      const arm1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.08), trainSteelMat);
+      arm1.position.set(-0.25, 4.58, 0.45); arm1.rotation.z = 0.55; tg.add(arm1);
+      const arm2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.08), trainSteelMat);
+      arm2.position.set(-0.25, 4.58, -0.45); arm2.rotation.z = 0.55; tg.add(arm2);
+      const arm3 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08), trainSteelMat);
+      arm3.position.set(0.25, 5.02, 0.45); arm3.rotation.z = -0.52; tg.add(arm3);
+      const arm4 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.08), trainSteelMat);
+      arm4.position.set(0.25, 5.02, -0.45); arm4.rotation.z = -0.52; tg.add(arm4);
+      tBox(0.55, 5.34, 0, 0.22, 0.07, 1.85, trainSteelMat);
+
+      addMossCluster(x - length * 0.28, 4.18, z - 0.45, 1.15);
+      addMossCluster(x + length * 0.26, 4.18, z + 0.4, 1.05);
+      addContactShadow(x, z, length + 1.4, 4.4, true);
+    }
+    addSubwayTrain(-34, 0, 22, 1);
+    addSubwayTrain(32, 0, 22, -1);
+
+    box(0, 2.4, -7.5, 22, 0.45, 3.4, rustBeamMat, true, true, false);
+    box(0, 3.05, -9.1, 22, 0.12, 0.12, rustBeamMat, true, true, false);
+    box(-10.5, 1.2, -7.5, 0.5, 2.4, 3.4, rustBeamMat, true, true, true);
+    box(10.5, 1.2, -7.5, 0.5, 2.4, 3.4, rustBeamMat, true, true, true);
+    box(0, 1.2, -7.5, 0.5, 2.4, 3.4, rustBeamMat, true, true, true);
+
+    buildStructure({
+      x: -61, z: -28, w: 24, d: 24, h: 8.5,
+      wallMat: matWallTSpawn, roofMat: matRoofRust, roofStyle: 'pitched_ns',
+      doors: [{ side: 'E', offset: -2, width: 4.6 }, { side: 'S', offset: 2, width: 4.8 }]
+    });
+    box(-61, 0.06, -28, 12, 0.12, 12, tSpawnZoneMat, false, true);
+
+    buildStructure({
+      x: -40, z: -30, w: 18, d: 18, h: 8.0,
+      wallMat: matWallTSpawn, roofMat: matRoofZinc, roofStyle: 'flat_ac',
+      doors: [{ side: 'W', offset: 0, width: 4.6 }, { side: 'E', offset: 3, width: 4.4 }, { side: 'S', offset: 0, width: 4.6 }]
+    });
+
+    buildStructure({
+      x: -22, z: -25, w: 16, d: 14, h: 7.8,
+      wallMat: matWallSiteA, roofMat: matRoofZinc, roofStyle: 'pitched_ew',
+      doors: [{ side: 'W', offset: -2, width: 4.4 }, { side: 'E', offset: 0, width: 4.8 }, { side: 'S', offset: 0, width: 4.2 }]
+    });
+
+    buildStructure({
+      x: 0, z: -27, w: 26, d: 22, h: 8.8,
+      wallMat: matWallSiteA, roofMat: matRoofConcrete, roofStyle: 'stepped_skylight',
+      doors: [{ side: 'W', offset: 2, width: 4.8 }, { side: 'E', offset: 2, width: 4.8 }, { side: 'S', offset: 0, width: 5.2 }]
+    });
+    box(0, 0.06, -27, 16, 0.12, 13, siteAMat, false, true);
+
+    buildStructure({
+      x: 34, z: -29, w: 22, d: 18, h: 8.5,
+      wallMat: matWallCT, roofMat: matRoofCT, roofStyle: 'parapet_tank',
+      doors: [{ side: 'W', offset: 4, width: 4.8 }, { side: 'E', offset: 0, width: 4.8 }, { side: 'S', offset: -2, width: 4.8 }]
+    });
+
+    buildStructure({
+      x: 60, z: -28, w: 26, d: 24, h: 9.0,
+      wallMat: matWallCT, roofMat: matRoofZinc, roofStyle: 'pitched_ns',
+      doors: [{ side: 'W', offset: -1, width: 4.8 }, { side: 'S', offset: 0, width: 5.0 }]
+    });
+
+    buildStructure({
+      x: -10, z: 7, w: 14, d: 11, h: 7.5,
+      wallMat: matWallWare, roofMat: matRoofRust, roofStyle: 'flat_ac',
+      doors: [{ side: 'N', offset: 0, width: 4.2 }, { side: 'S', offset: 0, width: 4.2 }, { side: 'E', offset: 0, width: 4.0 }]
+    });
+
+    buildStructure({
+      x: 15, z: 7, w: 14, d: 11, h: 7.5,
+      wallMat: matWallSiteA, roofMat: matRoofConcrete, roofStyle: 'flat_ac',
+      doors: [{ side: 'N', offset: 0, width: 4.2 }, { side: 'W', offset: 0, width: 4.0 }, { side: 'E', offset: 0, width: 4.4 }]
+    });
+
+    buildStructure({
+      x: -60, z: 0, w: 22, d: 16, h: 8.0,
+      wallMat: matWallWare, roofMat: matRoofZinc, roofStyle: 'pitched_ew',
+      doors: [{ side: 'N', offset: 2, width: 4.8 }, { side: 'S', offset: 2, width: 4.8 }, { side: 'E', offset: 0, width: 5.4 }]
+    });
+
+    buildStructure({
+      x: 60, z: 0, w: 22, d: 16, h: 8.0,
+      wallMat: matWallCT, roofMat: matRoofZinc, roofStyle: 'pitched_ew',
+      doors: [{ side: 'N', offset: 0, width: 5.0 }, { side: 'S', offset: 0, width: 5.0 }, { side: 'W', offset: 0, width: 5.4 }]
+    });
+
+    buildStructure({
+      x: -54, z: 26, w: 36, d: 26, h: 9.0,
+      wallMat: matWallWare, roofMat: matRoofRust, roofStyle: 'pitched_ns',
+      doors: [{ side: 'N', offset: -4, width: 4.8 }, { side: 'E', offset: -2, width: 4.8 }]
+    });
+
+    buildStructure({
+      x: -26, z: 24, w: 18, d: 20, h: 8.2,
+      wallMat: matWallWare, roofMat: matRoofConcrete, roofStyle: 'flat_ac',
+      doors: [{ side: 'W', offset: 0, width: 4.8 }, { side: 'N', offset: 0, width: 4.6 }, { side: 'E', offset: 3, width: 4.8 }]
+    });
+
+    buildStructure({
+      x: 0, z: 28, w: 26, d: 22, h: 8.8,
+      wallMat: matWallSiteB, roofMat: matRoofCT, roofStyle: 'stepped_skylight',
+      doors: [{ side: 'N', offset: 0, width: 5.2 }, { side: 'W', offset: -1, width: 4.8 }, { side: 'E', offset: -1, width: 4.8 }]
+    });
+    box(0, 0.06, 28, 16, 0.12, 13, siteBMat, false, true);
+
+    buildStructure({
+      x: 26, z: 26, w: 22, d: 18, h: 8.2,
+      wallMat: matWallCT, roofMat: matRoofConcrete, roofStyle: 'flat_ac',
+      doors: [{ side: 'W', offset: 1, width: 4.8 }, { side: 'N', offset: -2, width: 4.6 }, { side: 'E', offset: 1, width: 4.8 }]
+    });
+
+    buildStructure({
+      x: 58, z: 27, w: 28, d: 24, h: 8.8,
+      wallMat: matWallCT, roofMat: matRoofCT, roofStyle: 'parapet_tank',
+      doors: [{ side: 'W', offset: 0, width: 4.8 }, { side: 'N', offset: 2, width: 5.0 }]
+    });
+    box(58, 0.06, 27, 12, 0.12, 12, ctSpawnZoneMat, false, true);
+
+    const mossSpots = [
+      [-12, -22, 1.4], [11, -24, 1.3], [-11, 23, 1.45], [11, 25, 1.35],
+      [-48, -15, 1.5], [46, -15, 1.4], [-42, 12, 1.6], [44, 12, 1.4],
+      [-68, -14, 1.3], [68, 14, 1.3], [-18, -5, 1.25], [19, 5, 1.25]
+    ];
+    mossSpots.forEach(([mx, mz, sc]) => addMossCluster(mx, 0, mz, sc));
+
+    const rubbleSpots = [
+      [-18, -16, 6, 3.2], [18, -18, 5, 2.8], [-16, 16, 6, 3.0], [16, 18, 5, 2.8],
+      [-45, -6, 5, 2.6], [44, 6, 5, 2.6], [-8, -19, 4, 2.2], [8, 20, 4, 2.2]
+    ];
+    rubbleSpots.forEach(([rx, rz, cnt, spr]) => addRubblePile(rx, rz, cnt, spr));
+
+    const crates = [
+      [-6, -25, 2.8, 2.6, 2.8, crateWoodMat],
+      [6, -29, 3.2, 2.8, 2.4, crateSteelMat],
+      [0, -21, 2.4, 2.0, 2.4, crateWoodMat],
+      [-6, 26, 3.0, 2.6, 2.8, crateSteelMat],
+      [6, 30, 2.8, 2.5, 2.8, crateWoodMat],
+      [0, 22, 2.5, 2.0, 2.5, crateWoodMat],
+      [-64, -22, 3.2, 2.4, 2.6, crateWoodMat],
+      [-55, -33, 2.6, 2.4, 2.6, crateSteelMat],
+      [54, 24, 3.2, 2.5, 2.6, crateSteelMat],
+      [63, 33, 2.8, 2.4, 2.8, crateWoodMat],
+      [-28, -11, 2.6, 2.2, 2.6, crateWoodMat],
+      [28, 11, 2.6, 2.2, 2.6, crateWoodMat],
+      [-48, -9, 2.8, 2.4, 2.4, crateSteelMat],
+      [48, 9, 2.8, 2.4, 2.4, crateSteelMat]
+    ];
+    crates.forEach(([x, z, w, h, d, m]) => box(x, h/2, z, w, h, d, m, true, true, true));
+
+    // === PROPS & INTERIOR BANGUNAN BESAR AGAR TIDAK KOSONG ===
+    const drumRedMat = buildPBRMaterial({ type: 'corrugated', base: '#7c2d24', accent: '#3d1914', mossAmount: 0.4, repX: 1, repY: 1, roughness: 0.55, metalness: 0.65, bumpScale: 0.16, doubleSide: false });
+    const drumBlueMat = buildPBRMaterial({ type: 'corrugated', base: '#284a68', accent: '#182b3d', mossAmount: 0.4, repX: 1, repY: 1, roughness: 0.55, metalness: 0.65, bumpScale: 0.16, doubleSide: false });
+    const consoleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.48, metalness: 0.68 });
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: '#6b4c30', roughness: 0.85, metalness: 0.1 });
+
+    function addBarrel(x, z, mat = drumRedMat, fallen = false) {
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.55, 16), mat);
+      if (fallen) {
+        cyl.rotation.z = Math.PI / 2;
+        cyl.rotation.y = Math.random() * Math.PI;
+        cyl.position.set(x, 0.58, z);
+      } else {
+        cyl.position.set(x, 0.78, z);
+        addCollider(x, 0.78, z, 1.15, 1.55, 1.15, true);
+      }
+      cyl.castShadow = true;
+      cyl.receiveShadow = true;
+      scene.add(cyl);
+    }
+
+    function addWarehouseShelf(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      scene.add(g);
+
+      const w = 4.6, d = 1.4, h = 4.4;
+      addCollider(x, h / 2, z, rotY === 0 ? w : d, h, rotY === 0 ? d : w, true);
+
+      [[-w/2 + 0.1, -d/2 + 0.1], [w/2 - 0.1, -d/2 + 0.1], [-w/2 + 0.1, d/2 - 0.1], [w/2 - 0.1, d/2 - 0.1]].forEach(([px, pz]) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, h, 0.14), rustBeamMat);
+        post.position.set(px, h / 2, pz);
+        post.castShadow = true;
+        g.add(post);
+      });
+
+      [1.1, 2.4, 3.7].forEach((sy, idx) => {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), crateWoodMat);
+        plank.position.set(0, sy, 0);
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        g.add(plank);
+
+        if (idx < 2) {
+          const c1 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.95, 1.0), idx % 2 === 0 ? crateWoodMat : crateSteelMat);
+          c1.position.set(-1.1, sy + 0.53, 0);
+          c1.castShadow = true;
+          g.add(c1);
+
+          const c2 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.82, 0.95), crateWoodMat);
+          c2.position.set(0.95, sy + 0.47, 0.05);
+          c2.castShadow = true;
+          g.add(c2);
+        }
+      });
+    }
+
+    function addStationBench(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      scene.add(g);
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.14, 0.72), benchWoodMat);
+      seat.position.set(0, 0.65, 0); seat.castShadow = true; g.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.62, 0.12), benchWoodMat);
+      back.position.set(0, 1.02, -0.32); back.rotation.x = -0.14; back.castShadow = true; g.add(back);
+      [-1.4, 0, 1.4].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.65, 0.68), rustBeamMat);
+        leg.position.set(lx, 0.325, 0); g.add(leg);
+      });
+      addCollider(x, 0.55, z, rotY === 0 ? 3.4 : 0.8, 1.1, rotY === 0 ? 0.8 : 3.4, true);
+    }
+
+    function addControlDesk(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      scene.add(g);
+
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.15, 1.4), consoleMat);
+      desk.position.set(0, 0.58, 0); desk.castShadow = true; g.add(desk);
+      [-1.1, 0.2, 1.3].forEach((mx, i) => {
+        const mon = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.62, 0.14), rubberFrameMat);
+        mon.position.set(mx, 1.48, -0.15);
+        mon.rotation.y = (i - 1) * 0.18;
+        g.add(mon);
+      });
+      addCollider(x, 0.7, z, rotY === 0 ? 4.2 : 1.4, 1.4, rotY === 0 ? 1.4 : 4.2, true);
+    }
+
+    addWarehouseShelf(-64, 18, 0);
+    addWarehouseShelf(-54, 18, 0);
+    addWarehouseShelf(-64, 33, 0);
+    addWarehouseShelf(-54, 33, 0);
+    addWarehouseShelf(-42, 24, Math.PI / 2);
+    box(-56, 4.5, 26, 1.4, 9.0, 1.4, matWallWare, true, true, true);
+    box(-46, 4.5, 26, 1.4, 9.0, 1.4, matWallWare, true, true, true);
+    box(-50, 1.3, 27, 3.2, 2.6, 2.8, crateWoodMat, true, true, true);
+    box(-47.2, 1.1, 29.5, 2.4, 2.2, 2.4, crateSteelMat, true, true, true);
+    addBarrel(-67, 25, drumRedMat, false);
+    addBarrel(-65.6, 25.4, drumBlueMat, false);
+    addBarrel(-66.4, 27.1, drumRedMat, true);
+
+    addWarehouseShelf(-67, -21, Math.PI / 2);
+    addControlDesk(-61, -35, 0);
+    addBarrel(-53, -21, drumRedMat, false);
+    addBarrel(-51.6, -21.5, drumRedMat, false);
+    addStationBench(-67, -32, Math.PI / 2);
+
+    addControlDesk(60, -35, 0);
+    addWarehouseShelf(67, -24, Math.PI / 2);
+    box(54, 1.3, -23, 3.0, 2.6, 2.6, crateSteelMat, true, true, true);
+    addBarrel(51.5, -24, drumBlueMat, false);
+
+    addControlDesk(58, 35, Math.PI);
+    addWarehouseShelf(66, 22, Math.PI / 2);
+    addStationBench(50, 33, Math.PI / 2);
+    addBarrel(66, 33, drumBlueMat, false);
+    addBarrel(64.5, 34, drumRedMat, false);
+
+    addStationBench(-8, -33, 0);
+    addStationBench(8, -33, 0);
+    addBarrel(-9.5, -22, drumRedMat, false);
+    addBarrel(9.5, -23, drumBlueMat, false);
+
+    addStationBench(-8, 34, Math.PI);
+    addStationBench(8, 34, Math.PI);
+    addBarrel(-9.5, 23, drumBlueMat, false);
+    addBarrel(9.5, 24, drumRedMat, false);
+
+    addWarehouseShelf(-26, 30, 0);
+    box(-23, 1.2, 19, 2.6, 2.4, 2.4, crateWoodMat, true, true, true);
+    addWarehouseShelf(26, 31, 0);
+    box(23, 1.2, 21, 2.8, 2.4, 2.4, crateSteelMat, true, true, true);
+    addBarrel(31, 21, drumRedMat, false);
+
+    addControlDesk(-10, 10, Math.PI);
+    addControlDesk(15, 10, Math.PI);
+    addStationBench(-64, -3, Math.PI / 2);
+    addStationBench(-64, 3, Math.PI / 2);
+    addStationBench(64, -3, -Math.PI / 2);
+    addStationBench(64, 3, -Math.PI / 2);
+    addBarrel(-54, -5, drumRedMat, false);
+    addBarrel(54, 5, drumBlueMat, false);
+
+    for (let gx = -110; gx <= 110; gx += 6) {
+      for (let gz = -95; gz <= 95; gz += 6) {
+        const insideMain = Math.abs(gx) < 73 && Math.abs(gz) < 40;
+        if (!insideMain && Math.random() > 0.35) {
+          queueGrassTuft(gx + (Math.random() - 0.5) * 4, -0.25, gz + (Math.random() - 0.5) * 4, 1.35 + Math.random() * 0.7, 3);
+        }
+      }
+    }
+    addWallVegetation(0, -42, 148, 11, 1.5, true);
+    addWallVegetation(0, 42, 148, 11, 1.5, true);
+    addWallVegetation(-75, 0, 82, 11, 1.5, false);
+    addWallVegetation(75, 0, 82, 11, 1.5, false);
+
+    function createCrossedGrassGeometry() {
+      const p1 = new THREE.PlaneGeometry(1.15, 0.95);
+      p1.translate(0, 0.475, 0);
+      const p2 = new THREE.PlaneGeometry(1.15, 0.95);
+      p2.rotateY(Math.PI / 3);
+      p2.translate(0, 0.475, 0);
+      const p3 = new THREE.PlaneGeometry(1.15, 0.95);
+      p3.rotateY(-Math.PI / 3);
+      p3.translate(0, 0.475, 0);
+
+      const geos = [p1, p2, p3];
+      const merged = new THREE.BufferGeometry();
+      const posArr = [], normArr = [], uvArr = [], idxArr = [];
+      let vOffset = 0;
+      geos.forEach(g => {
+        const pos = g.attributes.position.array;
+        const norm = g.attributes.normal.array;
+        const uv = g.attributes.uv.array;
+        const idx = g.index.array;
+        for (let i = 0; i < pos.length; i++) posArr.push(pos[i]);
+        for (let i = 0; i < norm.length; i++) normArr.push(norm[i]);
+        for (let i = 0; i < uv.length; i++) uvArr.push(uv[i]);
+        for (let i = 0; i < idx.length; i++) idxArr.push(idx[i] + vOffset);
+        vOffset += pos.length / 3;
+      });
+      merged.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      merged.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+      merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+      merged.setIndex(idxArr);
+      return merged;
+    }
+
+    const grassInstanced = new THREE.InstancedMesh(createCrossedGrassGeometry(), grassBladeMat, grassTuftData.length);
+    const dummy = new THREE.Object3D();
+    grassTuftData.forEach((g, idx) => {
+      dummy.position.set(g.x, g.y, g.z);
+      dummy.rotation.set(0, g.rotY, 0);
+      dummy.scale.set(g.s, g.s, g.s);
+      dummy.updateMatrix();
+      grassInstanced.setMatrixAt(idx, dummy.matrix);
+    });
+    grassInstanced.instanceMatrix.needsUpdate = true;
+    grassInstanced.receiveShadow = true;
+    scene.add(grassInstanced);
+
+    const vinePlaneGeo = new THREE.PlaneGeometry(1, 1);
+    const vineInstanced = new THREE.InstancedMesh(vinePlaneGeo, wallVineMat, wallVineData.length);
+    wallVineData.forEach((v, idx) => {
+      dummy.position.set(v.x, v.y, v.z);
+      dummy.rotation.set(0, v.rotY, 0);
+      dummy.scale.set(v.w, v.h, 1);
+      dummy.updateMatrix();
+      vineInstanced.setMatrixAt(idx, dummy.matrix);
+    });
+    vineInstanced.instanceMatrix.needsUpdate = true;
+    vineInstanced.receiveShadow = true;
+    scene.add(vineInstanced);
+
+    const mmCanvas = document.getElementById('minimap-canvas');
+    const mmCtx = mmCanvas.getContext('2d');
+
+    function worldToMapX(wx) { return ((wx + 76) / 152) * mmCanvas.width; }
+    function worldToMapY(wz) { return ((wz + 43) / 86) * mmCanvas.height; }
+
+    function drawMinimap() {
+      mmCtx.clearRect(0, 0, mmCanvas.width, mmCanvas.height);
+      mmCtx.fillStyle = 'rgba(14, 20, 24, 0.92)';
+      mmCtx.fillRect(0, 0, mmCanvas.width, mmCanvas.height);
+
+      mmCtx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      mmCtx.lineWidth = 1.5;
+      mmCtx.beginPath();
+      mmCtx.moveTo(worldToMapX(-64), worldToMapY(0));
+      mmCtx.lineTo(worldToMapX(64), worldToMapY(0));
+      mmCtx.stroke();
+
+      const zones = [
+        { label: 'T', x: -61, z: -28, color: '#ef4444' },
+        { label: 'CT', x: 58, z: 27, color: '#38bdf8' },
+        { label: 'A', x: 0, z: -27, color: '#fbbf24' },
+        { label: 'B', x: 0, z: 28, color: '#fbbf24' },
+        { label: 'MID', x: 0, z: -9, color: '#cbd5e1' }
+      ];
+      mmCtx.font = 'bold 9px sans-serif';
+      mmCtx.textAlign = 'center';
+      zones.forEach(z => {
+        mmCtx.fillStyle = z.color;
+        mmCtx.fillText(z.label, worldToMapX(z.x), worldToMapY(z.z));
+      });
+
+      const px = worldToMapX(camera.position.x);
+      const py = worldToMapY(camera.position.z);
+      mmCtx.fillStyle = '#22c55e';
+      mmCtx.beginPath();
+      mmCtx.arc(px, py, 3.5, 0, Math.PI * 2);
+      mmCtx.fill();
+    }
+
+    let noclip = true;
+    let joyX = 0, joyY = 0, moveUp = 0;
+    const keys = {};
+
+    const hudTitle = document.getElementById('hud-title');
+    const helpText = document.getElementById('help-text');
+    const btnMode = document.getElementById('btn-mode');
+    const btnUp = document.getElementById('btn-up');
+    const btnDown = document.getElementById('btn-down');
+    const btnFs = document.getElementById('btn-fs');
+
+    function applyPlayModeUI() {
+      document.body.classList.toggle('play-mode', playMode);
+      syncWeaponVisibility();
+      if (playMode) {
+        btnMode.textContent = 'Mode: MAIN SOLO';
+        btnMode.classList.remove('play');
+        btnMode.classList.add('cam');
+        hudTitle.textContent = 'DE_TERMINAL • SOLO WALK SIM';
+        btnUp.textContent = 'LOMPAT ▲';
+        btnDown.textContent = 'JONGKOK ▼';
+        helpText.textContent = 'Geser: bidik • Analog kiri / WASD: jalan • Lompat / Spasi: lompat • Ketuk 2x / H: HUD';
+      } else {
+        btnMode.textContent = 'Mode: SPECTATOR';
+        btnMode.classList.remove('cam');
+        btnMode.classList.add('play');
+        hudTitle.textContent = 'DE_TERMINAL • CINEMATIC RUINS EDITION';
+        btnUp.textContent = 'NAIK ▲';
+        btnDown.textContent = 'TURUN ▼';
+        helpText.textContent = 'Mode Bersih: tanpa senjata & bisa jalan (ketuk 2x / H keluar) • Geser: tengok • Analog kiri: gerak';
+      }
+      resetPerspectivePreview();
+    }
+
+    btnMode.onclick = () => {
+      playMode = !playMode;
+      applyPlayModeUI();
+    };
+
+    resetPerspectivePreview();
+    document.getElementById('btn-topview').onclick = () => {
+      if (isTopView) resetPerspectivePreview();
+      else setBirdEyeTopView();
+    };
+
+    btnFs.onclick = () => toggleFullscreenSafe();
+
+    function setCleanMode(state) {
+      cleanMode = state;
+      document.body.classList.toggle('clean-mode', cleanMode);
+      syncWeaponVisibility();
+      if (cleanMode) {
+        moveUp = 0;
+        enterFullscreenSafe();
+      }
+      setTimeout(syncRendererSize, 80);
+    }
+
+    document.getElementById('btn-clean').onclick = () => setCleanMode(!cleanMode);
+
+    let lastTapTime = 0;
+    renderer.domElement.addEventListener('touchend', () => {
+      const now = Date.now();
+      if (now - lastTapTime < 320) setCleanMode(!cleanMode);
+      lastTapTime = now;
+    });
+    renderer.domElement.addEventListener('dblclick', () => setCleanMode(!cleanMode));
+
+    const btnNoclip = document.getElementById('btn-noclip');
+    btnNoclip.onclick = () => {
+      noclip = !noclip;
+      btnNoclip.textContent = noclip ? 'Tembus Bangunan: ON' : 'Tembus Bangunan: OFF';
+      btnNoclip.classList.toggle('off', !noclip);
+    };
+
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+    let joyTouchId = null;
+
+    joyZone.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      handleJoy(t);
+    }, { passive: false });
+    joyZone.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (let t of e.changedTouches) if (t.identifier === joyTouchId) handleJoy(t);
+    }, { passive: false });
+    function resetJoy(e) {
+      for (let t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          joyTouchId = null; joyX = 0; joyY = 0;
+          joyKnob.style.transform = 'translate(0px, 0px)';
+        }
+      }
+    }
+    joyZone.addEventListener('touchend', resetJoy);
+    joyZone.addEventListener('touchcancel', resetJoy);
+
+    function handleJoy(t) {
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = t.clientX - cx;
+      let dy = t.clientY - cy;
+      const maxR = 38;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyX = dx / maxR;
+      joyY = -dy / maxR;
+    }
+
+    let touchCrouch = false;
+    btnUp.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (playMode) {
+        if (isGrounded) { velY = 8.4; isGrounded = false; }
+      } else {
+        moveUp = 1;
+      }
+    }, { passive: false });
+    btnUp.addEventListener('touchend', () => { if (!playMode) moveUp = 0; });
+    btnUp.addEventListener('touchcancel', () => { if (!playMode) moveUp = 0; });
+
+    btnDown.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (playMode) {
+        touchCrouch = true;
+      } else {
+        moveUp = -1;
+      }
+    }, { passive: false });
+    btnDown.addEventListener('touchend', () => {
+      if (playMode) touchCrouch = false;
+      else moveUp = 0;
+    });
+    btnDown.addEventListener('touchcancel', () => {
+      if (playMode) touchCrouch = false;
+      else moveUp = 0;
+    });
+
+    let lookTouchId = null, lastX = 0, lastY = 0, mouseDown = false;
+    const lookSurface = renderer.domElement;
+
+    lookSurface.addEventListener('touchstart', e => {
+      e.preventDefault();
+      for (let t of e.changedTouches) {
+        if (t.identifier !== joyTouchId && lookTouchId === null) {
+          lookTouchId = t.identifier;
+          lastX = t.clientX;
+          lastY = t.clientY;
+        }
+      }
+    }, { passive: false });
+
+    lookSurface.addEventListener('touchmove', e => {
+      e.preventDefault();
+      for (let t of e.changedTouches) {
+        if (t.identifier === lookTouchId) {
+          isTopView = false;
+          yaw -= (t.clientX - lastX) * 0.006;
+          pitch -= (t.clientY - lastY) * 0.006;
+          pitch = Math.max(-1.55, Math.min(1.55, pitch));
+          lastX = t.clientX;
+          lastY = t.clientY;
+          updateCamRot();
+        }
+      }
+    }, { passive: false });
+
+    function endLookTouch(e) {
+      for (let t of e.changedTouches) {
+        if (t.identifier === lookTouchId) lookTouchId = null;
+      }
+    }
+    lookSurface.addEventListener('touchend', endLookTouch);
+    lookSurface.addEventListener('touchcancel', endLookTouch);
+
+    renderer.domElement.addEventListener('mousedown', e => { mouseDown = true; lastX = e.clientX; lastY = e.clientY; });
+    window.addEventListener('mousemove', e => {
+      if (!mouseDown) return;
+      isTopView = false;
+      yaw -= (e.clientX - lastX) * 0.005;
+      pitch -= (e.clientY - lastY) * 0.005;
+      pitch = Math.max(-1.55, Math.min(1.55, pitch));
+      lastX = e.clientX; lastY = e.clientY;
+      updateCamRot();
+    });
+    window.addEventListener('mouseup', () => mouseDown = false);
+    window.addEventListener('keydown', e => {
+      if (e.code === 'KeyH') setCleanMode(!cleanMode);
+      if (playMode && e.code === 'Space' && isGrounded) {
+        velY = 8.4;
+        isGrounded = false;
+      }
+      keys[e.code] = true;
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    let resizeTimer = null;
+    function scheduleSyncRenderer() {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(syncRendererSize, 80);
+    }
+    window.addEventListener('resize', scheduleSyncRenderer);
+    window.addEventListener('orientationchange', () => setTimeout(syncRendererSize, 160));
+    document.addEventListener('fullscreenchange', () => setTimeout(syncRendererSize, 100));
+    document.addEventListener('webkitfullscreenchange', () => setTimeout(syncRendererSize, 100));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', scheduleSyncRenderer);
+    }
+
+    function resolveHorizontalCollision(pos, feetY) {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.maxY <= feetY + 0.15 || c.minY >= feetY + 1.8) continue;
+
+        const closestX = Math.max(c.minX, Math.min(pos.x, c.maxX));
+        const closestZ = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+          const dist = Math.sqrt(distSq);
+          if (dist > 0.0001) {
+            const overlap = PLAYER_RADIUS - dist;
+            pos.x += (dx / dist) * overlap;
+            pos.z += (dz / dist) * overlap;
+          } else {
+            pos.z += PLAYER_RADIUS;
+          }
+        }
+      }
+    }
+
+    const clock = new THREE.Clock();
+    const forward = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const coordsEl = document.getElementById('coords');
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      dustParticles.rotation.y += dt * 0.015;
+
+      for (let i = 0; i < flickeringNeons.length; i++) {
+        const n = flickeringNeons[i];
+        if (n.flicker) {
+          const wave = Math.sin(elapsed * 9.5 + n.phase) * Math.sin(elapsed * 23.0 + n.phase * 1.7);
+          const pulse = wave > 0.82 ? 0.35 : (0.85 + 0.15 * Math.sin(elapsed * 3.5 + n.phase));
+          n.light.intensity = n.baseIntensity * pulse;
+          n.bulbMat.color.setHSL(0, 0, Math.min(1, 0.55 + pulse * 0.45));
+          if (n.poolMat) n.poolMat.opacity = 0.72 + pulse * 0.28;
+        }
+      }
+
+      let fInput = joyY + (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+      let rInput = joyX + (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+
+      if (playMode) {
+        const walkSpeed = cleanMode ? 7.5 : 11.5;
+        const flatForward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).normalize();
+        const flatRight = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).normalize();
+
+        const moveDir = new THREE.Vector3()
+          .addScaledVector(flatForward, fInput)
+          .addScaledVector(flatRight, rInput);
+        if (moveDir.lengthSq() > 1) moveDir.normalize();
+
+        const crouching = touchCrouch || keys['ControlLeft'] || keys['KeyC'];
+        const targetEye = crouching ? PLAYER_EYE_HEIGHT * 0.65 : PLAYER_EYE_HEIGHT;
+
+        camera.position.x += moveDir.x * walkSpeed * dt;
+        camera.position.z += moveDir.z * walkSpeed * dt;
+
+        const feetY = camera.position.y - targetEye;
+        resolveHorizontalCollision(camera.position, Math.max(0, feetY));
+
+        velY -= 22.0 * dt;
+        camera.position.y += velY * dt;
+
+        if (camera.position.y <= targetEye) {
+          camera.position.y = targetEye;
+          velY = 0;
+          isGrounded = true;
+        }
+
+        const moveMag = moveDir.length();
+        if (moveMag > 0.05 && isGrounded) {
+          walkBobTime += dt * 11 * moveMag;
+          if (gunGroup.visible) {
+            gunGroup.position.x = 0.34 + Math.cos(walkBobTime * 0.5) * 0.018;
+            gunGroup.position.y = -0.28 + Math.abs(Math.sin(walkBobTime)) * 0.018;
+          }
+        } else {
+          gunGroup.position.x += (0.34 - gunGroup.position.x) * 0.15;
+          gunGroup.position.y += (-0.28 - gunGroup.position.y) * 0.15;
+        }
+      } else {
+        const flySpeed = cleanMode ? 12 : 25;
+        let uInput = moveUp + (keys['KeyE'] || keys['Space'] ? 1 : 0) - (keys['KeyQ'] ? 1 : 0);
+
+        camera.getWorldDirection(forward);
+        forward.normalize();
+        right.crossVectors(forward, camera.up).normalize();
+
+        camera.position.addScaledVector(forward, fInput * flySpeed * dt);
+        camera.position.addScaledVector(right, rInput * flySpeed * dt);
+        camera.position.y += uInput * flySpeed * dt;
+
+        if (!noclip && camera.position.y < 1.8) camera.position.y = 1.8;
+      }
+
+      if (!cleanMode) {
+        coordsEl.textContent = `Posisi: ${Math.round(camera.position.x)}, ${Math.round(camera.position.y)}, ${Math.round(camera.position.z)}`;
+        drawMinimap();
+      }
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

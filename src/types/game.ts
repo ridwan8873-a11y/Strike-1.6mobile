@@ -2,7 +2,7 @@ export type TeamId = 'CT' | 'T';
 
 export type GameMode = 'bomb' | 'deathmatch';
 
-export type MapId = 'sandstorm' | 'kasbah' | 'jade_ruins' | 'frostbite';
+export type MapId = 'sandstorm' | 'kasbah' | 'jade_ruins' | 'frostbite' | 'terminal' | 'hangar_nexus';
 
 export type WeaponId =
   | 'ak47'

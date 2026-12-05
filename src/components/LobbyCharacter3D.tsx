@@ -29,14 +29,87 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 124);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.78)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.32)');
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.82)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.36)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function createRipstopFabricMaps(): {
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 128;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+  bCtx.fillStyle = 'rgb(122,122,122)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+  rCtx.fillStyle = 'rgb(212,212,212)';
+  rCtx.fillRect(0, 0, size, size);
+
+  bCtx.strokeStyle = 'rgb(168,168,168)';
+  bCtx.lineWidth = 1;
+  rCtx.strokeStyle = 'rgb(185,185,185)';
+  rCtx.lineWidth = 1;
+  for (let i = 0; i < size; i += 8) {
+    [bCtx, rCtx].forEach((ctx) => {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, size);
+      ctx.moveTo(0, i);
+      ctx.lineTo(size, i);
+      ctx.stroke();
+    });
+  }
+
+  const bumpMap = new THREE.CanvasTexture(bCanvas);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(6, 6);
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(6, 6);
+
+  return { bumpMap, roughnessMap };
+}
+
+function makePlateCarrierGeo(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
+  const hw = width * 0.5;
+  const hh = height * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw * 0.85, -hh);
+  shape.lineTo(hw * 0.85, -hh);
+  shape.lineTo(hw, -hh * 0.25);
+  shape.lineTo(hw * 0.72, hh);
+  shape.lineTo(hw * 0.34, hh);
+  shape.lineTo(hw * 0.24, hh * 0.72);
+  shape.lineTo(-hw * 0.24, hh * 0.72);
+  shape.lineTo(-hw * 0.34, hh);
+  shape.lineTo(-hw * 0.72, hh);
+  shape.lineTo(-hw, -hh * 0.25);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.018,
+    bevelSegments: 2,
+  });
+  geo.translate(0, 0, -depth * 0.5);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createTwilightSkyTexture(): THREE.CanvasTexture {
@@ -48,18 +121,25 @@ function createTwilightSkyTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#09111e');
-  grad.addColorStop(0.32, '#132238');
-  grad.addColorStop(0.5, '#253954');
-  grad.addColorStop(0.62, '#644a3a');
-  grad.addColorStop(0.72, '#9a5b32');
-  grad.addColorStop(0.84, '#1b222c');
-  grad.addColorStop(1.0, '#0b0f17');
+  grad.addColorStop(0.0, '#070e1b');
+  grad.addColorStop(0.32, '#102036');
+  grad.addColorStop(0.5, '#223855');
+  grad.addColorStop(0.62, '#694a39');
+  grad.addColorStop(0.72, '#a35d31');
+  grad.addColorStop(0.84, '#1a222d');
+  grad.addColorStop(1.0, '#090d14');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
+  // Sunset atmospheric glow
+  const sunGlow = ctx.createRadialGradient(w * 0.5, h * 0.67, 12, w * 0.5, h * 0.67, 260);
+  sunGlow.addColorStop(0, 'rgba(255, 196, 124, 0.38)');
+  sunGlow.addColorStop(1, 'rgba(255, 196, 124, 0)');
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(0, 0, w, h);
+
   // Subtle distant compound / industrial skyline silhouettes along horizon
-  ctx.fillStyle = '#111824';
+  ctx.fillStyle = '#0e1520';
   const horizonY = h * 0.67;
   let x = 0;
   let seed = 17;
@@ -70,10 +150,9 @@ function createTwilightSkyTexture(): THREE.CanvasTexture {
     const bh = 12 + (seed % 44);
     ctx.fillRect(x, horizonY - bh, bw, bh + 50);
     if (seed % 5 === 0) {
-      // Distant warm window / floodlight speck
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.6)';
       ctx.fillRect(x + 6, horizonY - bh + 6, 4, 3);
-      ctx.fillStyle = '#111824';
+      ctx.fillStyle = '#0e1520';
     }
     x += bw + 4;
   }
@@ -84,52 +163,92 @@ function createTwilightSkyTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createHangarFloorTexture(maxAniso: number): THREE.CanvasTexture {
+function createHangarFloorPBR(maxAniso: number): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
   const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const cColor = document.createElement('canvas');
+  cColor.width = size;
+  cColor.height = size;
+  const ctx = cColor.getContext('2d')!;
 
-  ctx.fillStyle = '#1d2532';
+  const cBump = document.createElement('canvas');
+  cBump.width = size;
+  cBump.height = size;
+  const bCtx = cBump.getContext('2d')!;
+
+  const cRough = document.createElement('canvas');
+  cRough.width = size;
+  cRough.height = size;
+  const rCtx = cRough.getContext('2d')!;
+
+  ctx.fillStyle = '#1b2330';
   ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(132,132,132)';
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(138,138,138)';
+  rCtx.fillRect(0, 0, size, size);
 
-  // Concrete aggregate noise
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 3200; i++) {
     const px = (i * 73) % size;
     const py = (i * 139) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.08)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.09)';
     ctx.fillRect(px, py, 2, 2);
+    bCtx.fillStyle = i % 2 === 0 ? 'rgb(154,154,154)' : 'rgb(108,108,108)';
+    bCtx.fillRect(px, py, 2, 2);
   }
 
-  // Expansion slab seams
-  ctx.strokeStyle = 'rgba(10, 15, 22, 0.72)';
-  ctx.lineWidth = 3;
+  // Polished tactical hangar epoxy reflection puddles
+  for (let p = 0; p < 6; p++) {
+    const rx = ((p * 173 + 64) % 420) + 46;
+    const ry = ((p * 251 + 92) % 420) + 46;
+    const rg = rCtx.createRadialGradient(rx, ry, 8, rx, ry, 88);
+    rg.addColorStop(0, 'rgb(42,42,42)');
+    rg.addColorStop(1, 'rgba(145,145,145,0)');
+    rCtx.fillStyle = rg;
+    rCtx.beginPath();
+    rCtx.arc(rx, ry, 88, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  ctx.strokeStyle = 'rgba(8, 12, 18, 0.8)';
+  ctx.lineWidth = 4;
+  bCtx.strokeStyle = 'rgb(45,45,45)';
+  bCtx.lineWidth = 5;
   for (let k = 0; k <= size; k += 128) {
-    ctx.beginPath();
-    ctx.moveTo(k, 0);
-    ctx.lineTo(k, size);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, k);
-    ctx.lineTo(size, k);
-    ctx.stroke();
+    [ctx, bCtx].forEach((c) => {
+      c.beginPath();
+      c.moveTo(k, 0);
+      c.lineTo(k, size);
+      c.moveTo(0, k);
+      c.lineTo(size, k);
+      c.stroke();
+    });
   }
 
-  // Subtle tactical yellow dashed staging lines
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.25)';
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.32)';
   ctx.lineWidth = 4;
   ctx.setLineDash([18, 14]);
   ctx.strokeRect(18, 18, size - 36, size - 36);
   ctx.setLineDash([]);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 5);
-  tex.anisotropy = maxAniso;
-  return tex;
+  const setup = (c: HTMLCanvasElement, isColor: boolean) => {
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(5, 5);
+    t.anisotropy = maxAniso;
+    return t;
+  };
+
+  return {
+    map: setup(cColor, true),
+    bumpMap: setup(cBump, false),
+    roughnessMap: setup(cRough, false),
+  };
 }
 
 function createSnowflakeTexture(): THREE.CanvasTexture {
@@ -155,6 +274,7 @@ function buildHangarBackdrop(
 ): {
   group: THREE.Group;
   accentStripMat: THREE.MeshBasicMaterial;
+  beamMat: THREE.MeshBasicMaterial;
   dustPoints: THREE.Points;
   dustGeo: THREE.BufferGeometry;
   snowPoints: THREE.Points;
@@ -175,14 +295,18 @@ function buildHangarBackdrop(
   mats.push(skyMat);
   group.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // 2. Tactical concrete hangar deck floor
-  const floorTex = createHangarFloorTexture(maxAniso);
-  texs.push(floorTex);
+  // 2. Tactical concrete hangar deck floor with PBR bump & reflection sheen
+  const floorPBR = createHangarFloorPBR(maxAniso);
+  texs.push(floorPBR.map, floorPBR.bumpMap, floorPBR.roughnessMap);
   const floorGeo = new THREE.CircleGeometry(15, 48);
   const floorMat = new THREE.MeshStandardMaterial({
-    map: floorTex,
-    roughness: 0.78,
-    metalness: 0.22,
+    map: floorPBR.map,
+    bumpMap: floorPBR.bumpMap,
+    bumpScale: 0.015,
+    roughnessMap: floorPBR.roughnessMap,
+    roughness: 0.72,
+    metalness: 0.28,
+    envMapIntensity: 1.25,
   });
   geos.push(floorGeo);
   mats.push(floorMat);
@@ -192,16 +316,33 @@ function buildHangarBackdrop(
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // 3. Structural Hangar Bay Columns & Overhead Trusses (360-deg bay perimeter)
+  // Volumetric spotlight shafts shining onto the operative platform
+  const beamGeo = new THREE.ConeGeometry(2.6, 6.2, 24, 1, true);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: team === 'CT' ? 0x93c5fd : 0xfcd34d,
+    transparent: true,
+    opacity: 0.045,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  geos.push(beamGeo);
+  mats.push(beamMat);
+  const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+  beamMesh.position.set(0.5, 2.95, 0.3);
+  beamMesh.rotation.z = 0.16;
+  group.add(beamMesh);
+
+  // 3. Structural Hangar Bay Columns & Overhead Trusses
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x1e2736,
-    metalness: 0.68,
-    roughness: 0.42,
+    metalness: 0.72,
+    roughness: 0.36,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0x263142,
-    metalness: 0.25,
-    roughness: 0.72,
+    metalness: 0.28,
+    roughness: 0.68,
   });
   const concreteBarrierMat = new THREE.MeshStandardMaterial({
     color: 0x6b6254,
@@ -210,13 +351,13 @@ function buildHangarBackdrop(
   });
   const crateMat = new THREE.MeshStandardMaterial({
     color: 0x3b4836,
-    metalness: 0.16,
-    roughness: 0.74,
+    metalness: 0.18,
+    roughness: 0.72,
   });
   const crateStripeMat = new THREE.MeshStandardMaterial({
     color: 0xd97706,
-    metalness: 0.2,
-    roughness: 0.55,
+    metalness: 0.25,
+    roughness: 0.5,
   });
   const accentStripMat = new THREE.MeshBasicMaterial({
     color: team === 'CT' ? 0x38bdf8 : 0xf59e0b,
@@ -241,7 +382,6 @@ function buildHangarBackdrop(
     pillar.rotation.y = angle;
     group.add(pillar);
 
-    // Subtle vertical light strips on columns facing inward
     const strip = new THREE.Mesh(stripGeo, accentStripMat);
     strip.position.set(
       Math.sin(angle) * (bayRadius - 0.3),
@@ -251,7 +391,6 @@ function buildHangarBackdrop(
     strip.rotation.y = angle;
     group.add(strip);
 
-    // Overhead gantry beam
     const beam = new THREE.Mesh(crossBeamGeo, steelMat);
     beam.position.set(
       Math.sin(angle + 0.31) * (bayRadius - 0.2),
@@ -261,7 +400,6 @@ function buildHangarBackdrop(
     beam.rotation.y = angle + 0.31;
     group.add(beam);
 
-    // Leave open hangar bay windows in the rear center (-Z) so the twilight horizon glows through
     const isRearArch = pz < -4.5 && Math.abs(px) < 4.5;
     if (!isRearArch && i % 2 === 0) {
       const panel = new THREE.Mesh(backPanelGeo, wallMat);
@@ -275,37 +413,58 @@ function buildHangarBackdrop(
     }
   }
 
-  // 4. Tactical Mid-ground Props (Military Supply Crates & Jersey Barriers on flanks)
-  const crateGeo = new THREE.BoxGeometry(1.15, 0.92, 1.15);
-  const crateBandGeo = new THREE.BoxGeometry(1.18, 0.14, 1.18);
-  const barrierGeo = new THREE.BoxGeometry(2.1, 0.78, 0.48);
-  geos.push(crateGeo, crateBandGeo, barrierGeo);
+  // 4. Tactical Mid-ground Armory Props (Ribbed Military Cases, Steel Ammo Crates & Barriers)
+  const crateGeo = new THREE.BoxGeometry(1.12, 0.88, 1.12);
+  const crateFrameTopGeo = new THREE.BoxGeometry(1.18, 0.1, 1.18);
+  const crateFrameBotGeo = new THREE.BoxGeometry(1.18, 0.12, 1.18);
+  const crateLatchGeo = new THREE.BoxGeometry(0.16, 0.22, 1.16);
+  const barrierGeo = new THREE.BoxGeometry(2.1, 0.62, 0.48);
+  const barrierTopGeo = new THREE.BoxGeometry(2.1, 0.28, 0.28);
+  geos.push(crateGeo, crateFrameTopGeo, crateFrameBotGeo, crateLatchGeo, barrierGeo, barrierTopGeo);
+
+  const darkTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x1e242b,
+    metalness: 0.72,
+    roughness: 0.38,
+  });
+  mats.push(darkTrimMat);
 
   const crateSpots: [number, number, number, number][] = [
-    [-3.4, -0.14 + 0.46, -3.5, 0.28],
-    [-4.3, -0.14 + 0.46, -2.5, -0.18],
-    [-3.7, -0.14 + 1.38, -3.3, 0.08],
-    [3.6, -0.14 + 0.46, -3.2, -0.34],
-    [4.4, -0.14 + 0.46, -2.1, 0.22],
-    [-3.1, -0.14 + 0.46, 3.8, 0.42],
-    [3.4, -0.14 + 0.46, 3.5, -0.25],
+    [-3.4, -0.14 + 0.44, -3.5, 0.28],
+    [-4.3, -0.14 + 0.44, -2.5, -0.18],
+    [-3.7, -0.14 + 1.32, -3.3, 0.08],
+    [3.6, -0.14 + 0.44, -3.2, -0.34],
+    [4.4, -0.14 + 0.44, -2.1, 0.22],
+    [-3.1, -0.14 + 0.44, 3.8, 0.42],
+    [3.4, -0.14 + 0.44, 3.5, -0.25],
   ];
   crateSpots.forEach(([cx, cy, cz, ry]) => {
     const crate = new THREE.Mesh(crateGeo, crateMat);
     crate.position.set(cx, cy, cz);
     crate.rotation.y = ry;
+    crate.castShadow = true;
     crate.receiveShadow = true;
     group.add(crate);
 
-    const band = new THREE.Mesh(crateBandGeo, crateStripeMat);
-    band.position.set(cx, cy + 0.16, cz);
-    band.rotation.y = ry;
-    group.add(band);
+    const topRim = new THREE.Mesh(crateFrameTopGeo, darkTrimMat);
+    topRim.position.set(cx, cy + 0.4, cz);
+    topRim.rotation.y = ry;
+    group.add(topRim);
+
+    const botRim = new THREE.Mesh(crateFrameBotGeo, darkTrimMat);
+    botRim.position.set(cx, cy - 0.38, cz);
+    botRim.rotation.y = ry;
+    group.add(botRim);
+
+    const latch = new THREE.Mesh(crateLatchGeo, crateStripeMat);
+    latch.position.set(cx, cy + 0.22, cz);
+    latch.rotation.y = ry;
+    group.add(latch);
   });
 
   const barrierSpots: [number, number, number, number][] = [
-    [-2.4, -0.14 + 0.39, -4.8, 0.32],
-    [2.5, -0.14 + 0.39, -4.7, -0.28],
+    [-2.4, -0.14 + 0.31, -4.8, 0.32],
+    [2.5, -0.14 + 0.31, -4.7, -0.28],
   ];
   barrierSpots.forEach(([bx, by, bz, ry]) => {
     const barrier = new THREE.Mesh(barrierGeo, concreteBarrierMat);
@@ -313,33 +472,30 @@ function buildHangarBackdrop(
     barrier.rotation.y = ry;
     barrier.receiveShadow = true;
     group.add(barrier);
+
+    const bTop = new THREE.Mesh(barrierTopGeo, concreteBarrierMat);
+    bTop.position.set(bx, by + 0.44, bz);
+    bTop.rotation.y = ry;
+    bTop.receiveShadow = true;
+    group.add(bTop);
   });
 
-  // 5. Winter Ops 2026 — Christmas Lobby Props (Decorated Tree, Gift Boxes & Festive Bulbs)
-  const treeBaseX = 2.05;
-  const treeBaseZ = -2.35;
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.85, metalness: 0.04 });
-  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72, metalness: 0.02 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
-  const goldStarMat = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.75,
-    metalness: 0.85,
-    roughness: 0.2,
-  });
-  const giftRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 });
-  const giftGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.55 });
-  const giftRibbonMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.35, metalness: 0.6 });
-  mats.push(pineMat, pineSnowMat, trunkMat, goldStarMat, giftRedMat, giftGreenMat, giftRibbonMat);
+  // 5. Subdued Tactical Winter Pine & Hard-Shell Weapon Pelican Cases (zero toy/gift colors)
+  const treeBaseX = 2.15;
+  const treeBaseZ = -2.45;
+  const pineMat = new THREE.MeshStandardMaterial({ color: 0x1b3425, roughness: 0.88, metalness: 0.02 });
+  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xd9e2ec, roughness: 0.78, metalness: 0.02 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x473020, roughness: 0.94 });
+  const pelicanOliveMat = new THREE.MeshStandardMaterial({ color: 0x363f30, roughness: 0.62, metalness: 0.18 });
+  const pelicanTanMat = new THREE.MeshStandardMaterial({ color: 0x625846, roughness: 0.64, metalness: 0.15 });
+  mats.push(pineMat, pineSnowMat, trunkMat, pelicanOliveMat, pelicanTanMat);
 
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.52, 7);
-  const tier1Geo = new THREE.ConeGeometry(0.95, 1.15, 8);
-  const tier2Geo = new THREE.ConeGeometry(0.74, 0.98, 8);
-  const tier3Geo = new THREE.ConeGeometry(0.5, 0.8, 8);
-  const snowCapGeo = new THREE.ConeGeometry(0.52, 0.34, 8);
-  const starGeo = new THREE.OctahedronGeometry(0.16, 0);
-  geos.push(trunkGeo, tier1Geo, tier2Geo, tier3Geo, snowCapGeo, starGeo);
+  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.52, 8);
+  const tier1Geo = new THREE.ConeGeometry(0.92, 1.15, 10);
+  const tier2Geo = new THREE.ConeGeometry(0.72, 0.98, 10);
+  const tier3Geo = new THREE.ConeGeometry(0.48, 0.8, 10);
+  const snowCapGeo = new THREE.ConeGeometry(0.5, 0.34, 10);
+  geos.push(trunkGeo, tier1Geo, tier2Geo, tier3Geo, snowCapGeo);
 
   const trunkMesh = new THREE.Mesh(trunkGeo, trunkMat);
   trunkMesh.position.set(treeBaseX, -0.14 + 0.26, treeBaseZ);
@@ -361,90 +517,65 @@ function buildHangarBackdrop(
   cap.position.set(treeBaseX, -0.14 + 2.38, treeBaseZ);
   group.add(cap);
 
-  const star = new THREE.Mesh(starGeo, goldStarMat);
-  star.position.set(treeBaseX, -0.14 + 2.62, treeBaseZ);
-  group.add(star);
-
-  // Ornaments & Festive Hangar Bulbs (single InstancedMesh)
-  const bulbGeo = new THREE.SphereGeometry(0.055, 6, 5);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  // Warm tungsten bay marker beacons (consistent industrial lighting, no multi-color bulbs)
+  const bulbGeo = new THREE.BoxGeometry(0.12, 0.08, 0.08);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
   geos.push(bulbGeo);
   mats.push(bulbMat);
-  const bulbColors = [new THREE.Color(0xef4444), new THREE.Color(0x22c55e), new THREE.Color(0xfbbf24), new THREE.Color(0x38bdf8)];
-  const treeBulbAngles = 18;
-  const totalLobbyBulbs = treeBulbAngles + numBays * 2;
-  const lobbyBulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, totalLobbyBulbs);
+  const lobbyBeacons = new THREE.InstancedMesh(bulbGeo, bulbMat, numBays);
   const bDummy = new THREE.Object3D();
-  let bIdx = 0;
-  for (let i = 0; i < treeBulbAngles; i++) {
-    const t = i / treeBulbAngles;
-    const ang = t * Math.PI * 5;
-    const r = THREE.MathUtils.lerp(0.84, 0.22, t);
-    const by = -0.14 + THREE.MathUtils.lerp(0.62, 2.25, t);
-    bDummy.position.set(treeBaseX + Math.cos(ang) * r, by, treeBaseZ + Math.sin(ang) * r);
-    bDummy.scale.setScalar(1);
-    bDummy.updateMatrix();
-    lobbyBulbs.setMatrixAt(bIdx, bDummy.matrix);
-    lobbyBulbs.setColorAt(bIdx, bulbColors[i % bulbColors.length]);
-    bIdx++;
-  }
   for (let i = 0; i < numBays; i++) {
     const angle = (i / numBays) * Math.PI * 2;
     const rad = bayRadius - 0.34;
-    for (let hIdx = 0; hIdx < 2; hIdx++) {
-      bDummy.position.set(Math.sin(angle) * rad, hIdx === 0 ? 3.55 : 0.72, Math.cos(angle) * rad);
-      bDummy.scale.setScalar(1.25);
-      bDummy.updateMatrix();
-      lobbyBulbs.setMatrixAt(bIdx, bDummy.matrix);
-      lobbyBulbs.setColorAt(bIdx, bulbColors[(i + hIdx) % bulbColors.length]);
-      bIdx++;
-    }
+    bDummy.position.set(Math.sin(angle) * rad, 3.65, Math.cos(angle) * rad);
+    bDummy.rotation.set(0, angle, 0);
+    bDummy.scale.setScalar(1);
+    bDummy.updateMatrix();
+    lobbyBeacons.setMatrixAt(i, bDummy.matrix);
   }
-  lobbyBulbs.instanceMatrix.needsUpdate = true;
-  if (lobbyBulbs.instanceColor) lobbyBulbs.instanceColor.needsUpdate = true;
-  lobbyBulbs.computeBoundingSphere();
-  group.add(lobbyBulbs);
+  lobbyBeacons.instanceMatrix.needsUpdate = true;
+  lobbyBeacons.computeBoundingSphere();
+  group.add(lobbyBeacons);
 
-  // Wrapped Christmas Gift Boxes flanking the stage
-  const giftGeo = new THREE.BoxGeometry(0.46, 0.42, 0.46);
-  const ribXGeo = new THREE.BoxGeometry(0.48, 0.43, 0.08);
-  const ribZGeo = new THREE.BoxGeometry(0.08, 0.43, 0.48);
-  geos.push(giftGeo, ribXGeo, ribZGeo);
+  // Hard-shell rifle Pelican cases & ammo canisters flanking the stage
+  const caseBodyGeo = new THREE.BoxGeometry(0.86, 0.26, 0.44);
+  const caseLidGeo = new THREE.BoxGeometry(0.88, 0.07, 0.46);
+  const caseStrapGeo = new THREE.BoxGeometry(0.08, 0.34, 0.47);
+  geos.push(caseBodyGeo, caseLidGeo, caseStrapGeo);
 
-  const giftPlacements: [number, number, number, number, boolean][] = [
-    [1.65, -0.14 + 0.21, -1.75, 0.35, true],
-    [2.38, -0.14 + 0.17, -1.72, -0.25, false],
-    [-1.85, -0.14 + 0.21, -1.95, -0.4, true],
-    [-2.25, -0.14 + 0.16, -1.55, 0.22, false],
+  const casePlacements: [number, number, number, number, boolean][] = [
+    [1.68, -0.14 + 0.13, -1.78, 0.35, true],
+    [1.72, -0.14 + 0.42, -1.76, 0.18, false],
+    [-1.88, -0.14 + 0.13, -1.92, -0.4, true],
+    [-2.25, -0.14 + 0.13, -1.48, 0.22, false],
   ];
-  giftPlacements.forEach(([gx, gy, gz, ry, isRed]) => {
-    const gScale = gy < 0.04 ? 0.78 : 1;
-    const box = new THREE.Mesh(giftGeo, isRed ? giftRedMat : giftGreenMat);
-    box.position.set(gx, gy, gz);
-    box.rotation.y = ry;
-    box.scale.setScalar(gScale);
-    box.receiveShadow = true;
-    group.add(box);
+  casePlacements.forEach(([gx, gy, gz, ry, isOlive]) => {
+    const cMat = isOlive ? pelicanOliveMat : pelicanTanMat;
+    const body = new THREE.Mesh(caseBodyGeo, cMat);
+    body.position.set(gx, gy, gz);
+    body.rotation.y = ry;
+    body.receiveShadow = true;
+    group.add(body);
 
-    const r1 = new THREE.Mesh(ribXGeo, giftRibbonMat);
-    r1.position.set(gx, gy, gz);
-    r1.rotation.y = ry;
-    r1.scale.setScalar(gScale);
-    group.add(r1);
+    const lid = new THREE.Mesh(caseLidGeo, cMat);
+    lid.position.set(gx, gy + 0.15, gz);
+    lid.rotation.y = ry;
+    group.add(lid);
 
-    const r2 = new THREE.Mesh(ribZGeo, giftRibbonMat);
-    r2.position.set(gx, gy, gz);
-    r2.rotation.y = ry;
-    r2.scale.setScalar(gScale);
-    group.add(r2);
+    [-0.24, 0.24].forEach((off) => {
+      const s = new THREE.Mesh(caseStrapGeo, darkTrimMat);
+      s.position.set(gx + Math.cos(ry) * off, gy + 0.01, gz - Math.sin(ry) * off);
+      s.rotation.y = ry;
+      group.add(s);
+    });
   });
 
   // 6. Floating Dust / Ember Particles around the spotlight stage
-  const dustCount = 48;
+  const dustCount = 54;
   const positions = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     const ang = (i / dustCount) * Math.PI * 2 * 3;
-    const rad = 1.1 + ((i * 37) % 100) * 0.045;
+    const rad = 1.0 + ((i * 37) % 100) * 0.045;
     positions[i * 3] = Math.cos(ang) * rad;
     positions[i * 3 + 1] = ((i * 53) % 100) * 0.028;
     positions[i * 3 + 2] = Math.sin(ang) * rad;
@@ -453,9 +584,9 @@ function buildHangarBackdrop(
   dustGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const dustMat = new THREE.PointsMaterial({
     color: 0xfde68a,
-    size: 0.04,
+    size: 0.038,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.52,
     depthWrite: false,
   });
   mats.push(dustMat);
@@ -489,6 +620,7 @@ function buildHangarBackdrop(
   return {
     group,
     accentStripMat,
+    beamMat,
     dustPoints,
     dustGeo,
     snowPoints,
@@ -518,43 +650,56 @@ function buildOperativeWithWeapon(
   const upperBody = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
 
   const isCT = team === 'CT';
+  const fabric = createRipstopFabricMaps();
+  textures.push(fabric.bumpMap, fabric.roughnessMap);
 
   const clothMat = new THREE.MeshStandardMaterial({
     color: isCT ? 0x24364a : 0x5c503a,
-    roughness: 0.78,
-    metalness: 0.12,
+    bumpMap: fabric.bumpMap,
+    bumpScale: 0.008,
+    roughnessMap: fabric.roughnessMap,
+    roughness: 0.82,
+    metalness: 0.08,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
     color: isCT ? 0x1e2b3a : 0x453e31,
-    roughness: 0.84,
-    metalness: 0.08,
+    bumpMap: fabric.bumpMap,
+    bumpScale: 0.008,
+    roughnessMap: fabric.roughnessMap,
+    roughness: 0.86,
+    metalness: 0.06,
   });
   const vestMat = new THREE.MeshStandardMaterial({
     color: isCT ? 0x141e29 : 0x262821,
-    roughness: 0.52,
-    metalness: 0.28,
+    bumpMap: fabric.bumpMap,
+    bumpScale: 0.012,
+    roughness: 0.56,
+    metalness: 0.22,
   });
   const bootMat = new THREE.MeshStandardMaterial({
     color: 0x11151a,
-    roughness: 0.65,
-    metalness: 0.2,
+    roughness: 0.52,
+    metalness: 0.24,
   });
   const gloveMat = new THREE.MeshStandardMaterial({
     color: 0x181b1f,
-    roughness: 0.6,
-    metalness: 0.15,
+    roughness: 0.62,
+    metalness: 0.14,
   });
   const skinToneMat = new THREE.MeshStandardMaterial({
     color: 0xc99c7c,
-    roughness: 0.68,
+    roughness: 0.62,
     metalness: 0.04,
   });
   const gearMat = new THREE.MeshStandardMaterial({
     color: isCT ? 0x202b38 : 0x923828,
-    roughness: 0.45,
-    metalness: 0.35,
+    bumpMap: fabric.bumpMap,
+    bumpScale: 0.01,
+    roughness: 0.52,
+    metalness: 0.28,
   });
 
   materials.push(clothMat, pantsMat, vestMat, bootMat, gloveMat, skinToneMat, gearMat);
@@ -580,70 +725,171 @@ function buildOperativeWithWeapon(
     return mesh;
   };
 
-  mkPart(new THREE.BoxGeometry(0.22, 0.76, 0.23), pantsMat, -0.15, 0.48, -0.02, 0.05, 0.12, -0.04);
-  mkPart(new THREE.BoxGeometry(0.22, 0.76, 0.23), pantsMat, 0.15, 0.48, 0.04, -0.06, -0.1, 0.04);
-  mkPart(new THREE.BoxGeometry(0.24, 0.14, 0.26), vestMat, -0.15, 0.47, 0.0, 0.05, 0.12, -0.04);
-  mkPart(new THREE.BoxGeometry(0.24, 0.14, 0.26), vestMat, 0.15, 0.47, 0.05, -0.06, -0.1, 0.04);
-  mkPart(new THREE.BoxGeometry(0.11, 0.2, 0.16), vestMat, 0.26, 0.68, 0.04);
-  mkPart(new THREE.BoxGeometry(0.23, 0.18, 0.31), bootMat, -0.16, 0.09, 0.01, 0, 0.12, 0);
-  mkPart(new THREE.BoxGeometry(0.23, 0.18, 0.31), bootMat, 0.16, 0.09, 0.06, 0, -0.1, 0);
-  mkPart(new THREE.BoxGeometry(0.51, 0.1, 0.31), bootMat, 0, 0.87, 0.01);
+  // Sculpted Anatomical Legs & Combat Boots
+  const buildLobbyLeg = (side: -1 | 1, stepZ: number, yaw: number) => {
+    const legGroup = new THREE.Group();
+    legGroup.position.set(side * 0.145, 0.85, stepZ);
+    legGroup.rotation.y = yaw;
+    root.add(legGroup);
+
+    mkPart(new THREE.CapsuleGeometry(0.095, 0.25, 6, 12), pantsMat, 0, -0.2, 0.01, 0.04, 0, -side * 0.03, legGroup);
+    mkPart(new THREE.CapsuleGeometry(0.08, 0.24, 6, 12), pantsMat, 0, -0.52, -0.01, -0.04, 0, 0, legGroup);
+    mkPart(new THREE.SphereGeometry(0.075, 10, 8), vestMat, 0, -0.37, 0.08, 0, 0, 0, legGroup).scale.set(1.05, 1.15, 0.55);
+    mkPart(new THREE.CylinderGeometry(0.078, 0.085, 0.14, 12), bootMat, 0, -0.69, 0.0, 0, 0, 0, legGroup);
+    mkPart(new THREE.CapsuleGeometry(0.072, 0.13, 6, 10), bootMat, 0, -0.78, 0.06, Math.PI / 2, 0, 0, legGroup);
+    mkPart(new THREE.BoxGeometry(0.155, 0.036, 0.29), bootMat, 0, -0.822, 0.055, 0, 0, 0, legGroup);
+    return legGroup;
+  };
+  buildLobbyLeg(-1, -0.02, 0.14);
+  const rightLeg = buildLobbyLeg(1, 0.04, -0.12);
+  mkPart(new THREE.BoxGeometry(0.065, 0.17, 0.12), vestMat, 0.095, -0.19, 0.01, 0, 0, -0.05, rightLeg);
+
+  // Pelvis + Tactical Duty Belt
+  mkPart(new THREE.CapsuleGeometry(0.16, 0.18, 6, 12), pantsMat, 0, 0.85, 0, 0, 0, Math.PI / 2).scale.set(0.85, 1, 0.72);
+  mkPart(new THREE.CylinderGeometry(0.22, 0.23, 0.085, 16), bootMat, 0, 0.88, 0.01).scale.set(1.12, 1, 0.72);
 
   upperBody.position.set(0, 0.88, 0);
   upperBody.rotation.y = -0.22;
   root.add(upperBody);
 
-  mkPart(new THREE.BoxGeometry(0.5, 0.58, 0.29), clothMat, 0, 0.31, 0, 0, 0, 0, upperBody);
-  mkPart(new THREE.BoxGeometry(0.54, 0.48, 0.34), vestMat, 0, 0.33, 0, 0, 0, 0, upperBody);
-  mkPart(new THREE.BoxGeometry(0.11, 0.16, 0.07), gearMat, -0.14, 0.22, 0.19, 0, 0, 0, upperBody);
-  mkPart(new THREE.BoxGeometry(0.11, 0.16, 0.07), gearMat, 0.0, 0.22, 0.19, 0, 0, 0, upperBody);
-  mkPart(new THREE.BoxGeometry(0.11, 0.16, 0.07), gearMat, 0.14, 0.22, 0.19, 0, 0, 0, upperBody);
-  mkPart(new THREE.BoxGeometry(0.19, 0.18, 0.24), vestMat, -0.32, 0.5, 0.02, 0, 0, 0.14, upperBody);
-  mkPart(new THREE.BoxGeometry(0.19, 0.18, 0.24), vestMat, 0.32, 0.5, 0.02, 0, 0, -0.14, upperBody);
+  // Anatomical Chest + Beveled Plate Carrier + MOLLE Pouches + Shoulder Armor
+  mkPart(new THREE.CylinderGeometry(0.235, 0.195, 0.56, 14), clothMat, 0, 0.31, 0, 0, 0, 0, upperBody).scale.set(1.08, 1, 0.68);
+  mkPart(makePlateCarrierGeo(0.46, 0.44, 0.27), vestMat, 0, 0.33, 0.005, 0, 0, 0, upperBody);
+  [-0.125, 0, 0.125].forEach((px) => {
+    mkPart(new THREE.BoxGeometry(0.092, 0.155, 0.058), gearMat, px, 0.22, 0.178, 0, 0, 0, upperBody);
+    mkPart(new THREE.BoxGeometry(0.084, 0.036, 0.062), bootMat, px, 0.28, 0.18, 0, 0, 0, upperBody);
+  });
+  mkPart(new THREE.BoxGeometry(0.24, 0.3, 0.095), vestMat, 0, 0.35, -0.175, 0, 0, 0, upperBody);
+  mkPart(new THREE.CylinderGeometry(0.006, 0.008, 0.26, 6), bootMat, -0.14, 0.57, -0.19, 0, 0, 0, upperBody);
+  [-1, 1].forEach((side) => {
+    mkPart(
+      new THREE.CapsuleGeometry(0.085, 0.08, 6, 10),
+      vestMat,
+      side * 0.26,
+      0.51,
+      0.01,
+      Math.PI / 2,
+      0,
+      side * 0.22,
+      upperBody
+    ).scale.set(1, 1, 0.55);
+  });
 
-  mkPart(new THREE.BoxGeometry(0.26, 0.28, 0.26), skinToneMat, 0, 0.77, 0.02, 0, 0.2, 0, upperBody);
+  // Sculpted Head + Neck Gaiter + Helmet / Shemagh + Polycarbonate Visor
+  mkPart(new THREE.CylinderGeometry(0.075, 0.088, 0.12, 12), vestMat, 0, 0.63, 0.01, 0, 0.2, 0, upperBody);
+  mkPart(new THREE.SphereGeometry(0.145, 16, 14), skinToneMat, 0, 0.78, 0.02, 0, 0.2, 0, upperBody).scale.set(0.92, 1.06, 0.98);
+  mkPart(
+    new THREE.SphereGeometry(0.148, 14, 10, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.58),
+    vestMat,
+    0,
+    0.77,
+    0.02,
+    0,
+    0.2,
+    0,
+    upperBody
+  ).scale.set(0.94, 1.06, 1.02);
+
   if (isCT) {
-    mkPart(new THREE.BoxGeometry(0.32, 0.19, 0.33), gearMat, 0, 0.86, 0.01, 0, 0.2, 0, upperBody);
-    const visorMat = new THREE.MeshStandardMaterial({
+    mkPart(
+      new THREE.SphereGeometry(0.172, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      gearMat,
+      0,
+      0.82,
+      0.01,
+      0,
+      0.2,
+      0,
+      upperBody
+    ).scale.set(0.98, 0.95, 1.05);
+    mkPart(new THREE.BoxGeometry(0.072, 0.062, 0.025), bootMat, 0.032, 0.88, 0.175, -0.15, 0.2, 0, upperBody);
+    [-1, 1].forEach((side) => {
+      mkPart(
+        new THREE.CylinderGeometry(0.048, 0.048, 0.045, 12),
+        bootMat,
+        side * 0.152,
+        0.77,
+        0.02 - side * 0.028,
+        0,
+        0.2,
+        Math.PI / 2,
+        upperBody
+      );
+    });
+    const visorMat = new THREE.MeshPhysicalMaterial({
       color: 0x38bdf8,
-      metalness: 0.9,
-      roughness: 0.14,
+      metalness: 0.72,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
       emissive: 0x0c4a6e,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.42,
+      envMapIntensity: 1.8,
     });
     materials.push(visorMat);
-    mkPart(new THREE.BoxGeometry(0.26, 0.09, 0.06), visorMat, 0.02, 0.79, 0.15, 0, 0.2, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.06, 0.12, 0.1), bootMat, -0.16, 0.78, 0.02, 0, 0.2, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.28, 0.11, 0.28), vestMat, 0, 0.66, 0.02, 0, 0.2, 0, upperBody);
+    mkPart(
+      new THREE.CylinderGeometry(0.152, 0.152, 0.068, 16, 1, false, -0.78, 1.56),
+      visorMat,
+      0,
+      0.79,
+      0.02,
+      0,
+      0.2,
+      0,
+      upperBody
+    );
   } else {
-    mkPart(new THREE.BoxGeometry(0.3, 0.12, 0.3), gearMat, 0, 0.88, 0.01, 0, 0.2, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.29, 0.12, 0.29), vestMat, 0, 0.69, 0.02, 0, 0.2, 0, upperBody);
-    const shadesMat = new THREE.MeshStandardMaterial({
+    mkPart(
+      new THREE.SphereGeometry(0.168, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      gearMat,
+      0,
+      0.82,
+      0.02,
+      0,
+      0.2,
+      0,
+      upperBody
+    ).scale.set(0.98, 0.92, 1.05);
+    mkPart(new THREE.TorusGeometry(0.145, 0.032, 8, 18), gearMat, 0, 0.84, 0.02, Math.PI / 2 - 0.18, 0, -0.2, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.08, 0.14, 6, 10), gearMat, -0.02, 0.67, -0.11, 0.18, 0.2, 0, upperBody).scale.set(1.2, 1, 0.45);
+    const shadesMat = new THREE.MeshPhysicalMaterial({
       color: 0x0f172a,
       metalness: 0.88,
-      roughness: 0.18,
+      roughness: 0.1,
+      clearcoat: 1.0,
     });
     materials.push(shadesMat);
-    mkPart(new THREE.BoxGeometry(0.24, 0.065, 0.05), shadesMat, 0.02, 0.79, 0.15, 0, 0.2, 0, upperBody);
+    mkPart(
+      new THREE.CylinderGeometry(0.148, 0.148, 0.06, 16, 1, false, -0.72, 1.44),
+      shadesMat,
+      0,
+      0.79,
+      0.025,
+      0,
+      0.2,
+      0,
+      upperBody
+    );
   }
 
+  // Sculpted Cylindrical Arms + Elbow Pads + Gloved Hands
   const isOneHanded = weaponId === 'deagle' || weaponId === 'knife';
   if (isOneHanded) {
-    mkPart(new THREE.BoxGeometry(0.15, 0.32, 0.15), clothMat, 0.34, 0.41, 0.08, -0.58, 0, -0.12, upperBody);
-    mkPart(new THREE.BoxGeometry(0.13, 0.3, 0.13), clothMat, 0.27, 0.34, 0.29, -1.25, 0.35, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.11, 0.12, 0.11), gloveMat, 0.17, 0.36, 0.42, 0, 0.2, 0, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.066, 0.22, 6, 10), clothMat, 0.33, 0.41, 0.08, -0.58, 0, -0.14, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.056, 0.21, 6, 10), clothMat, 0.26, 0.34, 0.29, -1.25, 0.35, 0, upperBody);
+    mkPart(new THREE.SphereGeometry(0.056, 10, 8), gloveMat, 0.16, 0.36, 0.42, 0, 0.2, 0, upperBody).scale.set(1.05, 0.88, 1.25);
 
-    mkPart(new THREE.BoxGeometry(0.15, 0.32, 0.15), clothMat, -0.34, 0.39, 0.03, -0.3, 0, 0.15, upperBody);
-    mkPart(new THREE.BoxGeometry(0.13, 0.28, 0.13), clothMat, -0.26, 0.27, 0.22, -1.0, -0.45, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.11, 0.12, 0.11), gloveMat, -0.1, 0.32, 0.35, 0, 0.2, 0, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.066, 0.22, 6, 10), clothMat, -0.33, 0.39, 0.03, -0.3, 0, 0.15, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.056, 0.2, 6, 10), clothMat, -0.25, 0.27, 0.22, -1.0, -0.45, 0, upperBody);
+    mkPart(new THREE.SphereGeometry(0.056, 10, 8), gloveMat, -0.1, 0.32, 0.35, 0, 0.2, 0, upperBody).scale.set(1.05, 0.88, 1.25);
   } else {
-    mkPart(new THREE.BoxGeometry(0.15, 0.32, 0.15), clothMat, 0.34, 0.4, 0.06, -0.62, 0, -0.15, upperBody);
-    mkPart(new THREE.BoxGeometry(0.13, 0.3, 0.13), clothMat, 0.23, 0.29, 0.25, -1.35, 0.5, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.11, 0.12, 0.12), gloveMat, 0.13, 0.31, 0.33, 0, 0.45, 0, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.066, 0.22, 6, 10), clothMat, 0.33, 0.4, 0.06, -0.62, 0, -0.15, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.056, 0.21, 6, 10), clothMat, 0.23, 0.29, 0.25, -1.35, 0.5, 0, upperBody);
+    mkPart(new THREE.SphereGeometry(0.056, 10, 8), gloveMat, 0.13, 0.31, 0.33, 0, 0.45, 0, upperBody).scale.set(1.05, 0.88, 1.25);
 
-    mkPart(new THREE.BoxGeometry(0.15, 0.32, 0.15), clothMat, -0.34, 0.4, 0.1, -0.78, 0, 0.2, upperBody);
-    mkPart(new THREE.BoxGeometry(0.13, 0.32, 0.13), clothMat, -0.2, 0.31, 0.32, -1.38, -0.62, 0, upperBody);
-    mkPart(new THREE.BoxGeometry(0.11, 0.12, 0.12), gloveMat, -0.08, 0.34, 0.38, 0, -0.45, 0, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.066, 0.22, 6, 10), clothMat, -0.33, 0.4, 0.1, -0.78, 0, 0.2, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.056, 0.22, 6, 10), clothMat, -0.2, 0.31, 0.32, -1.38, -0.62, 0, upperBody);
+    mkPart(new THREE.SphereGeometry(0.056, 10, 8), gloveMat, -0.08, 0.34, 0.38, 0, -0.45, 0, upperBody).scale.set(1.05, 0.88, 1.25);
   }
 
   const builtWeapon = buildWeaponModel(weaponId, skin, maxAniso);
@@ -651,19 +897,19 @@ function buildOperativeWithWeapon(
   if (weaponId === 'knife') {
     weaponMount.position.set(0.16, 0.4, 0.46);
     weaponMount.rotation.set(0.32, Math.PI * 0.85, -0.25);
-    weaponMount.scale.setScalar(1.38);
+    weaponMount.scale.setScalar(1.44);
   } else if (weaponId === 'deagle') {
     weaponMount.position.set(0.14, 0.39, 0.44);
     weaponMount.rotation.set(-0.08, Math.PI * 0.8, 0.05);
-    weaponMount.scale.setScalar(1.26);
+    weaponMount.scale.setScalar(1.34);
   } else if (weaponId === 'awp') {
     weaponMount.position.set(0.05, 0.34, 0.36);
     weaponMount.rotation.set(0.12, Math.PI * 0.62, -0.14);
-    weaponMount.scale.setScalar(0.95);
+    weaponMount.scale.setScalar(1.0);
   } else {
     weaponMount.position.set(0.06, 0.34, 0.36);
     weaponMount.rotation.set(0.12, Math.PI * 0.62, -0.14);
-    weaponMount.scale.setScalar(1.08);
+    weaponMount.scale.setScalar(1.14);
   }
   weaponMount.add(builtWeapon.group);
   upperBody.add(weaponMount);
@@ -676,6 +922,7 @@ function buildOperativeWithWeapon(
       builtWeapon.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
     },
   };
 }
@@ -691,6 +938,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
   const builtRef = useRef<ReturnType<typeof buildOperativeWithWeapon> | null>(null);
   const ringMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const backdropStripMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const beamMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const maxAnisoRef = useRef(4);
   const snowEnabledRef = useRef(snowEnabled);
@@ -708,7 +956,6 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     scene.background = new THREE.Color(0x131b28);
     scene.fog = new THREE.FogExp2(0x161f2d, 0.036);
 
-    // Framed with extra headroom so top bar / HUD never touches the character's head or face
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 60);
     camera.position.set(0.0, 1.24, 3.95);
 
@@ -718,7 +965,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.16;
+    renderer.toneMappingExposure = 1.18;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -731,14 +978,14 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     scene.environment = envTex;
     pmremGenerator.dispose();
 
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2b2620, 0.92);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2b2620, 0.96);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffe8c4, 1.95);
+    const keyLight = new THREE.DirectionalLight(0xffe8c4, 2.05);
     keyLight.position.set(2.5, 4.4, 3.0);
     keyLight.castShadow = !isSoftwareGl;
     if (keyLight.castShadow) {
-      keyLight.shadow.mapSize.set(512, 512);
+      keyLight.shadow.mapSize.set(1024, 1024);
       keyLight.shadow.camera.near = 0.5;
       keyLight.shadow.camera.far = 14;
       const d = 1.8;
@@ -751,7 +998,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(team === 'CT' ? 0x38bdf8 : 0xfb923c, 1.25);
+    const rimLight = new THREE.DirectionalLight(team === 'CT' ? 0x38bdf8 : 0xfb923c, 1.35);
     rimLight.position.set(-2.8, 2.4, -2.6);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
@@ -759,6 +1006,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     // 360-degree Tactical Operations Hangar Environment Backdrop
     const hangar = buildHangarBackdrop(team, maxAnisoRef.current);
     backdropStripMatRef.current = hangar.accentStripMat;
+    beamMatRef.current = hangar.beamMat;
     scene.add(hangar.group);
 
     // Turntable Stage Pedestal
@@ -766,8 +1014,8 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     const pedGeo = new THREE.CylinderGeometry(0.84, 0.98, 0.14, 36);
     const pedMat = new THREE.MeshStandardMaterial({
       color: 0x161f2c,
-      metalness: 0.7,
-      roughness: 0.34,
+      metalness: 0.78,
+      roughness: 0.28,
     });
     const pedMesh = new THREE.Mesh(pedGeo, pedMat);
     pedMesh.position.y = -0.07;
@@ -779,7 +1027,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       color: team === 'CT' ? 0x38bdf8 : 0xf59e0b,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
     });
     ringMatRef.current = ringMat;
     const ringMesh = new THREE.Mesh(ringGeo, ringMat);
@@ -857,7 +1105,6 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
         builtRef.current.updateWeaponEffect?.(elapsed);
       }
 
-      // Gentle upward ember/dust drift in the hangar spotlight
       const arr = dustAttr.array as Float32Array;
       for (let i = 0; i < arr.length; i += 3) {
         arr[i + 1] += 0.0032;
@@ -865,7 +1112,6 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       }
       dustAttr.needsUpdate = true;
 
-      // Toggleable 3D snowfall
       hangar.snowPoints.visible = snowEnabledRef.current;
       if (snowEnabledRef.current) {
         const sArr = snowAttr.array as Float32Array;
@@ -948,6 +1194,9 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     }
     if (backdropStripMatRef.current) {
       backdropStripMatRef.current.color.setHex(accentHex);
+    }
+    if (beamMatRef.current) {
+      beamMatRef.current.color.setHex(team === 'CT' ? 0x93c5fd : 0xfcd34d);
     }
     if (rimLightRef.current) {
       rimLightRef.current.color.setHex(team === 'CT' ? 0x38bdf8 : 0xfb923c);

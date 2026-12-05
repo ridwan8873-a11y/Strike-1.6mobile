@@ -41,7 +41,7 @@ export const WeaponPreview3D: React.FC<WeaponPreview3DProps> = ({ weaponId, skin
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.05, 30);
-    camera.position.set(0.62, 0.24, 0.72);
+    camera.position.set(0.56, 0.21, 0.64);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -168,13 +168,13 @@ export const WeaponPreview3D: React.FC<WeaponPreview3DProps> = ({ weaponId, skin
       weaponId === 'smoke' ||
       weaponId === 'molotov'
     ) {
-      built.group.scale.setScalar(2.9);
+      built.group.scale.setScalar(3.1);
     } else if (weaponId === 'deagle' || weaponId === 'knife') {
-      built.group.scale.setScalar(1.85);
+      built.group.scale.setScalar(2.15);
     } else if (weaponId === 'awp') {
-      built.group.scale.setScalar(0.85);
+      built.group.scale.setScalar(0.96);
     } else {
-      built.group.scale.setScalar(1.1);
+      built.group.scale.setScalar(1.25);
     }
     holder.add(built.group);
     builtModelRef.current = built;

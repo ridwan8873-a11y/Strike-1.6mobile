@@ -53,6 +53,26 @@ export const MAPS: MapInfo[] = [
     image: '/src/assets/images/map_frostbite_thumb_1796377766210.jpg',
     recommendedMode: 'Deathmatch / Bom Cepat',
   },
+  {
+    id: 'terminal',
+    name: 'Abandoned Terminal (de_terminal)',
+    title: 'de_terminal — Abandoned Rail Terminal',
+    environment: 'Stasiun Kereta Terbengkalai · 2 Subway Train · Gudang & Neon A/B',
+    description:
+      'Arena terminal kereta terbengkalai 152x86m dengan jalur rel & dua gerbong kereta bawah tanah di tengah, reruntuhan berlumut, serta penerangan neon A/B.',
+    image: '/assets/map_terminal_thumb.svg',
+    recommendedMode: 'Mode Bom C4 5v5',
+  },
+  {
+    id: 'hangar_nexus',
+    name: 'Hangar Nexus (de_hangar_nexus)',
+    title: 'de_hangar_nexus — Night Apron & Hangar',
+    environment: 'Bulan Purnama · Sniper Tower 2 Lantai · Pesawat & Truk Tangki · Hangar A/B',
+    description:
+      'Kompleks hangar malam hari 118x158m dengan langit berbintang, menara sniper tengah, pesawat kargo & truk tangki di apron, catwalk Site A, serta lampu site berkedip.',
+    image: '/assets/map_hangar_nexus_thumb.svg',
+    recommendedMode: 'Mode Bom C4 5v5',
+  },
 ];
 
 export function resolveMapId(raw?: string | null): MapInfo['id'] {
@@ -60,6 +80,8 @@ export function resolveMapId(raw?: string | null): MapInfo['id'] {
   if (raw === 'kasbah' || raw === 'de_mirage') return 'kasbah';
   if (raw === 'jade_ruins' || raw === 'de_aztec') return 'jade_ruins';
   if (raw === 'frostbite' || raw === 'fy_iceworld') return 'frostbite';
+  if (raw === 'terminal' || raw === 'de_terminal') return 'terminal';
+  if (raw === 'hangar_nexus' || raw === 'de_hangar_nexus') return 'hangar_nexus';
   return 'sandstorm';
 }
 
