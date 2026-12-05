@@ -388,6 +388,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     hitMarkerAt: 0,
     headshotAt: 0,
     damageFlashAt: 0,
+    damageDirectionRad: null,
     flashBlindAlpha: 0,
     isDead: false,
     isCrouching: false,
@@ -416,6 +417,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     interactHold: false,
     jumpQueued: false,
     reloadQueued: false,
+    inspectQueued: false,
     scopeToggleQueued: false,
     switchSlotQueued: null as
       | 'primary'
@@ -802,7 +804,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       hitMarkerAt: 0,
       headshotAt: 0,
       damageFlashAt: 0,
+      damageSourcePos: null as THREE.Vector3 | null,
       flashBlindAlpha: 0,
+      inspectTimer: 0,
       plantProgress: 0,
       defuseProgress: 0,
       lastKill: null as KillBannerInfo | null,
@@ -825,6 +829,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         weaponId,
         isSkinWeaponId(weaponId) ? equippedSkins[weaponId] : undefined
       );
+      playerState.inspectTimer = 0;
       const built = buildWeaponModel(weaponId, skin, maxAniso);
       if (weaponId === 'knife') {
         built.group.position.set(0.22, -0.22, -0.34);
@@ -1525,6 +1530,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       attackerId = 'bot'
     ) => {
       if (!playerState.alive || spectatorActive) return;
+      const attackerEntity =
+        bots.find((b) => b.id === attackerId || b.name === attackerName) ||
+        remotePlayers.get(attackerId);
+      if (attackerEntity) {
+        playerState.damageSourcePos = attackerEntity.pos.clone();
+      }
       if (isMp) {
         playerState.damageFlashAt = performance.now();
         mpClient.send({
@@ -1855,6 +1866,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       inputRef.current.keys[e.code] = true;
       if (e.code === 'KeyR') inputRef.current.reloadQueued = true;
+      if (e.code === 'KeyT') inputRef.current.inspectQueued = true;
       if (e.code === 'Space') inputRef.current.jumpQueued = true;
       if (e.code === 'KeyE') inputRef.current.interactHold = true;
       if (e.code === 'Digit1') inputRef.current.switchSlotQueued = 'primary';
@@ -2351,6 +2363,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         playerState.recoilKick = Math.min(0.14, playerState.recoilKick + weapon.recoil);
       }
 
+      playerState.inspectTimer = 0;
       playerState.weaponFlashTimer = 0.055;
       soundEngine.playGunshot(weapon.id, 1);
 
@@ -2536,13 +2549,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       bots.forEach((b) => {
         if (!b.alive) return;
+        const isAlly = b.team === matchConfig.team;
+        if (!spectatorActive && !isAlly) return;
         const dx = (b.pos.x - radarPos.x) * scale;
         const dz = (b.pos.z - radarPos.z) * scale;
         if (spectatorActive) {
           ctx.fillStyle = b.team === 'CT' ? '#38bdf8' : '#fbbf24';
         } else {
-          const isAlly = b.team === matchConfig.team;
-          ctx.fillStyle = isAlly ? '#38bdf8' : '#ef4444';
+          ctx.fillStyle = '#38bdf8';
         }
         ctx.beginPath();
         ctx.arc(dx, dz, 3.2, 0, Math.PI * 2);
@@ -2555,13 +2569,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       remotePlayers.forEach((rp) => {
         if (!rp.alive) return;
+        const isAlly = rp.team === matchConfig.team;
+        if (!spectatorActive && !isAlly) return;
         const dx = (rp.pos.x - radarPos.x) * scale;
         const dz = (rp.pos.z - radarPos.z) * scale;
         if (spectatorActive) {
           ctx.fillStyle = rp.team === 'CT' ? '#38bdf8' : '#fbbf24';
         } else {
-          const isAlly = rp.team === matchConfig.team;
-          ctx.fillStyle = isAlly ? '#22d3ee' : '#ef4444';
+          ctx.fillStyle = '#22d3ee';
         }
         ctx.beginPath();
         ctx.arc(dx, dz, 3.8, 0, Math.PI * 2);
@@ -3018,7 +3033,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           playerState.defuseProgress = 0;
         }
 
-        // Reload logic
+        // Inspect & Reload logic
+        if (inputRef.current.inspectQueued) {
+          inputRef.current.inspectQueued = false;
+          if (!playerState.reloading && !playerState.scoped && !spectatorActive) {
+            playerState.inspectTimer = 2.4;
+          }
+        }
+        if (playerState.inspectTimer > 0) {
+          if (playerState.reloading || playerState.scoped || inputRef.current.firing) {
+            playerState.inspectTimer = 0;
+          } else {
+            playerState.inspectTimer = Math.max(0, playerState.inspectTimer - dt);
+          }
+        }
+
         if (inputRef.current.reloadQueued) {
           inputRef.current.reloadQueued = false;
           const w = WEAPONS[playerState.activeWeaponId];
@@ -3031,6 +3060,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.ammoRes[w.id] > 0
           ) {
             playerState.reloading = true;
+            playerState.inspectTimer = 0;
             playerState.scoped = false;
             playerState.reloadTimer = w.reloadMs / 1000;
             soundEngine.playReload(w.reloadMs / 1000);
@@ -3281,15 +3311,34 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               currentWeaponModel.updateReload?.(0);
             }
 
+            let inspectPosX = 0;
+            let inspectPosY = 0;
+            let inspectPosZ = 0;
+            let inspectRotX = 0;
+            let inspectRotY = 0;
+            let inspectRotZ = 0;
+
+            if (!playerState.reloading && playerState.inspectTimer > 0) {
+              const ip = 1 - playerState.inspectTimer / 2.4;
+              const env = Math.sin(ip * Math.PI);
+              const sweep = Math.sin(ip * Math.PI * 2);
+              inspectPosX = -0.075 * env;
+              inspectPosY = 0.042 * env;
+              inspectPosZ = -0.045 * env;
+              inspectRotX = 0.16 * env - 0.08 * sweep;
+              inspectRotY = 0.72 * env + 0.18 * sweep;
+              inspectRotZ = -0.34 * env;
+            }
+
             weaponAnchor.position.set(
-              Math.cos(playerState.walkBob) * 0.012 + reloadPosX,
-              Math.sin(playerState.walkBob * 2) * 0.01 + reloadPosY,
-              playerState.recoilKick + reloadPosZ
+              Math.cos(playerState.walkBob) * 0.012 + reloadPosX + inspectPosX,
+              Math.sin(playerState.walkBob * 2) * 0.01 + reloadPosY + inspectPosY,
+              playerState.recoilKick + reloadPosZ + inspectPosZ
             );
             weaponAnchor.rotation.set(
-              playerState.recoilKick * 1.35 + reloadRotX,
-              reloadRotY,
-              reloadRotZ
+              playerState.recoilKick * 1.35 + reloadRotX + inspectRotX,
+              reloadRotY + inspectRotY,
+              reloadRotZ + inspectRotZ
             );
 
             if (playerState.weaponFlashTimer > 0) {
@@ -4486,6 +4535,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           hitMarkerAt: playerState.hitMarkerAt,
           headshotAt: playerState.headshotAt,
           damageFlashAt: playerState.damageFlashAt,
+          damageDirectionRad: (() => {
+            if (
+              !playerState.damageSourcePos ||
+              performance.now() - playerState.damageFlashAt > 900
+            ) {
+              return null;
+            }
+            const dx = playerState.damageSourcePos.x - playerState.pos.x;
+            const dz = playerState.damageSourcePos.z - playerState.pos.z;
+            if (dx * dx + dz * dz < 0.04) return null;
+            const fwdX = -Math.sin(playerState.yaw);
+            const fwdZ = -Math.cos(playerState.yaw);
+            const rightX = Math.cos(playerState.yaw);
+            const rightZ = -Math.sin(playerState.yaw);
+            const fwdDot = dx * fwdX + dz * fwdZ;
+            const rightDot = dx * rightX + dz * rightZ;
+            return Math.atan2(rightDot, fwdDot);
+          })(),
           flashBlindAlpha: playerState.flashBlindAlpha,
           isDead: !playerState.alive,
           isCrouching: playerState.isCrouching,
@@ -4813,6 +4880,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 <span className="absolute left-0 top-1/2 h-[2px] w-full -rotate-45 bg-amber-400" />
               </div>
             )}
+            {hud.damageDirectionRad !== null && (
+              <div
+                className="absolute h-32 w-32"
+                style={{
+                  transform: `rotate(${hud.damageDirectionRad}rad)`,
+                  opacity: Math.max(0.15, 1 - (nowMs - hud.damageFlashAt) / 900),
+                }}
+              >
+                <svg viewBox="0 0 100 100" className="h-full w-full">
+                  <path
+                    d="M 32 10 Q 50 3 68 10 L 63 18 Q 50 13 37 18 Z"
+                    fill="#ef4444"
+                  />
+                </svg>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -5129,7 +5212,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               </div>
             )}
 
-            <div className="flex items-center gap-3 rounded-lg border border-white/10 bg-[#141815]/85 px-3 py-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                inputRef.current.inspectQueued = true;
+              }}
+              className="pointer-events-auto flex items-center gap-3 rounded-lg border border-white/10 bg-[#141815]/85 px-3 py-1.5 text-left transition hover:border-amber-400/40 active:scale-[0.98]"
+              title="Inspeksi Senjata (T)"
+            >
               <WeaponIcon
                 weaponId={hud.weaponId}
                 className="h-8 w-16 sm:h-9 sm:w-20"
@@ -5138,7 +5228,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               />
               <div className="text-right font-mono-hud">
                 <div className="text-[10px] font-medium text-amber-400">{hud.skinName}</div>
-                <div className="text-base font-bold text-white sm:text-lg">
+                <div
+                  className={`text-base font-bold sm:text-lg ${
+                    !hud.isReloading &&
+                    (activeWeapon.slot === 'primary' || activeWeapon.slot === 'secondary') &&
+                    hud.ammoInMag <= Math.max(2, Math.ceil(activeWeapon.magSize * 0.25))
+                      ? hud.ammoInMag === 0
+                        ? 'animate-pulse text-red-400'
+                        : 'text-amber-300'
+                      : 'text-white'
+                  }`}
+                >
                   {hud.isReloading
                     ? 'RELOAD'
                     : activeWeapon.slot === 'melee'
@@ -5150,7 +5250,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                           : `${hud.ammoInMag} / ${hud.ammoReserve}`}
                 </div>
               </div>
-            </div>
+            </button>
           </div>
         </div>
       )}

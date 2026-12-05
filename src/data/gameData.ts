@@ -9,6 +9,31 @@ import type {
   WeaponSkin,
 } from '../types/game';
 
+export const APP_VERSION = '1.1';
+
+export const PATCH_NOTES_1_1: { title: string; detail: string }[] = [
+  {
+    title: 'Radar Stealth Taktis',
+    detail: 'Posisi musuh disembunyikan dari radar saat bermain agar adu taktik dan flanking lebih autentik.',
+  },
+  {
+    title: 'Indikator Arah Tembakan',
+    detail: 'Penanda merah melingkar di sekitar crosshair menunjukkan arah datangnya tembakan musuh.',
+  },
+  {
+    title: 'Inspeksi Senjata 3D Realistis',
+    detail: 'Model senjata api proporsi asli kini bisa diinspeksi langsung di dalam match (tap kartu senjata atau tekan T).',
+  },
+  {
+    title: 'Pengaturan Kombat & Kesulitan AI',
+    detail: 'Slider sensitivitas bidik, volume suara, warna crosshair, auto-fire, dan tingkat kesulitan bot kini tersedia penuh di Lobi.',
+  },
+  {
+    title: 'Properti Arena & Lobi Lebih Rapi',
+    detail: 'Peti militer, koper senjata, kendaraan taktis, serta antarmuka lobi satu layar yang bersih.',
+  },
+];
+
 export const HERO_IMAGE_URL = '/src/assets/images/hero_cs_mobile_1796290628946.jpg';
 export const APP_ICON_URL = '/src/assets/images/app_icon_cs_1796290630050.jpg';
 

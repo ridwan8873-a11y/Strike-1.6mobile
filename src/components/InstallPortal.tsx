@@ -11,7 +11,7 @@ import {
   Snowflake,
   WifiOff,
 } from 'lucide-react';
-import { APP_ICON_URL, HERO_IMAGE_URL, MAPS, WEAPON_SKINS } from '../data/gameData';
+import { APP_ICON_URL, APP_VERSION, HERO_IMAGE_URL, MAPS, WEAPON_SKINS } from '../data/gameData';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import type { GameSettings } from '../types/game';
 import { WeaponIcon } from './WeaponIcon';
@@ -84,6 +84,9 @@ export const InstallPortal: React.FC<InstallPortalProps> = ({
           >
             <Snowflake className="h-4 w-4 text-amber-300" />
             <span>Strike 1.6 Mobile</span>
+            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-hud text-[10px] font-bold text-sky-300">
+              v{APP_VERSION}
+            </span>
           </a>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-200">
@@ -407,7 +410,7 @@ export const InstallPortal: React.FC<InstallPortalProps> = ({
       </section>
 
       <footer className="border-t border-white/10 px-5 py-6 text-center text-xs text-stone-400">
-        Strike 1.6 Mobile · Tactical FPS Klasik Mode Landscape untuk Android
+        Strike 1.6 Mobile v{APP_VERSION} · Tactical FPS Klasik Mode Landscape untuk Android
       </footer>
     </div>
   );

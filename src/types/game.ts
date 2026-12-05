@@ -249,6 +249,7 @@ export interface HudSnapshot {
   hitMarkerAt: number;
   headshotAt: number;
   damageFlashAt: number;
+  damageDirectionRad: number | null;
   flashBlindAlpha: number;
   isDead: boolean;
   isCrouching: boolean;

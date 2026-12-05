@@ -15,12 +15,15 @@ import {
   Snowflake,
   Sparkles,
   Users,
+  Volume2,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
+  APP_VERSION,
   CONTROL_LAYOUT_PRESETS,
   getSkinById,
   MAPS,
+  PATCH_NOTES_1_1,
   WEAPON_SKINS,
   WEAPONS,
 } from '../data/gameData';
@@ -92,6 +95,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   );
   const [showMapModal, setShowMapModal] = useState(false);
   const [showMpModal, setShowMpModal] = useState(() => Boolean(inviteRoomCode));
+  const [showPatchModal, setShowPatchModal] = useState(false);
 
   const requestLandscapeFullscreen = async () => {
     soundEngine.playUiClick();
@@ -219,8 +223,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             })}
           </nav>
 
-          {/* Right: Winter Event & Fullscreen */}
+          {/* Right: Version Badge, Winter Event & Fullscreen */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setShowPatchModal(true);
+              }}
+              className="flex h-9 items-center rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 font-mono-hud text-xs font-bold text-sky-300 transition hover:bg-sky-500/20 whitespace-nowrap"
+              title="Catatan Update v1.1"
+            >
+              v{APP_VERSION}
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -589,6 +605,97 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span>Musik Lobi: {settings.christmasMusicEnabled ? 'AKTIF' : 'NONAKTIF'}</span>
                   </button>
                 </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5 rounded-lg border border-white/10 bg-black/25 p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                      <span className="flex items-center gap-1.5">
+                        <Crosshair className="h-3.5 w-3.5 text-amber-400" />
+                        Sensitivitas Bidik
+                      </span>
+                      <span className="font-mono-hud text-amber-300 tabular-nums">
+                        {settings.sensitivity.toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={2.2}
+                      step={0.05}
+                      value={settings.sensitivity}
+                      onChange={(e) =>
+                        onChangeSettings({ ...settings, sensitivity: Number(e.target.value) })
+                      }
+                      className="accent-amber-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5 rounded-lg border border-white/10 bg-black/25 p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                      <span className="flex items-center gap-1.5">
+                        <Volume2 className="h-3.5 w-3.5 text-sky-400" />
+                        Volume Audio
+                      </span>
+                      <span className="font-mono-hud text-sky-300 tabular-nums">
+                        {Math.round(settings.volume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.volume}
+                      onChange={(e) =>
+                        onChangeSettings({ ...settings, volume: Number(e.target.value) })
+                      }
+                      className="accent-sky-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/25 px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-300">Warna Crosshair:</span>
+                    <div className="flex items-center gap-1.5">
+                      {['#22c55e', '#38bdf8', '#facc15', '#ef4444', '#ffffff'].map((col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            onChangeSettings({ ...settings, crosshairColor: col });
+                          }}
+                          style={{ backgroundColor: col }}
+                          className={`h-5 w-5 rounded-full border transition ${
+                            settings.crosshairColor === col
+                              ? 'scale-110 border-white ring-2 ring-amber-400'
+                              : 'border-white/25 opacity-75 hover:opacity-100'
+                          }`}
+                          aria-label={`Crosshair ${col}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      onChangeSettings({
+                        ...settings,
+                        autoShootOnTarget: !settings.autoShootOnTarget,
+                      });
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                      settings.autoShootOnTarget
+                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                        : 'border-white/15 bg-white/5 text-slate-300'
+                    }`}
+                  >
+                    Auto-Fire: {settings.autoShootOnTarget ? 'AKTIF' : 'NONAKTIF'}
+                  </button>
+                </div>
               </div>
               <ControlLayoutEditor
                 layout={settings.controlLayout || CONTROL_LAYOUT_PRESETS['2finger']}
@@ -697,7 +804,61 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 })}
               </div>
 
-              <div className="mt-5 flex justify-end">
+              <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0a0f18] px-3 py-2">
+                  <span className="text-xs font-semibold text-slate-300">AI Bot</span>
+                  <div className="flex gap-1">
+                    {(
+                      [
+                        ['easy', 'Mudah'],
+                        ['normal', 'Normal'],
+                        ['hard', 'Sulit'],
+                      ] as const
+                    ).map(([diff, label]) => (
+                      <button
+                        key={diff}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          onChangeMatchConfig({ ...matchConfig, difficulty: diff });
+                        }}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                          matchConfig.difficulty === diff
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0a0f18] px-3 py-2">
+                  <span className="text-xs font-semibold text-slate-300">Format Tim</span>
+                  <div className="flex gap-1">
+                    {[3, 4, 5].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          onChangeMatchConfig({ ...matchConfig, botsPerTeam: cnt });
+                        }}
+                        className={`rounded-md px-2.5 py-1 font-mono-hud text-[11px] font-bold transition ${
+                          matchConfig.botsPerTeam === cnt
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {cnt}v{cnt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 flex justify-end">
                 <button
                   type="button"
                   onClick={() => setShowMapModal(false)}
@@ -705,6 +866,42 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 >
                   Konfirmasi Pilihan
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Patch Notes v1.1 Modal */}
+        {showPatchModal && (
+          <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+            <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-sky-400/30 bg-[#0d1420] p-5 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div>
+                  <span className="font-mono-hud text-[11px] font-bold tracking-wider text-sky-400 uppercase">
+                    Strike 1.6 Mobile · Update {APP_VERSION}
+                  </span>
+                  <h2 className="font-display text-lg font-extrabold text-white">
+                    Pembaruan Taktis v{APP_VERSION}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPatchModal(false)}
+                  className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  Tutup
+                </button>
+              </div>
+              <div className="mt-4 space-y-2.5">
+                {PATCH_NOTES_1_1.map((item) => (
+                  <div
+                    key={item.title}
+                    className="rounded-xl border border-white/10 bg-[#090e17] p-3"
+                  >
+                    <div className="font-display text-xs font-bold text-amber-300">{item.title}</div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-300">{item.detail}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
