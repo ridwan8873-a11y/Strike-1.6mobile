@@ -11,6 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
+        disable: process.env.NODE_ENV !== 'production' || process.env.DISABLE_HMR === 'true',
         registerType: 'autoUpdate',
         injectRegister: null,
         useCredentials: true,
