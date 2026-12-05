@@ -1202,7 +1202,24 @@ async function bootstrap() {
     try {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true, hmr: false },
+        server: { middlewareMode: true, hmr: false, ws: false },
+        plugins: [
+          {
+            name: 'strike16-disable-vite-hmr-ws',
+            enforce: 'post',
+            transform(code, id) {
+              if (
+                id.includes('vite/dist/client/client.mjs') ||
+                id.endsWith('/@vite/client')
+              ) {
+                return code.replace(
+                  'transport.connect(createHMRHandler(handleMessage));',
+                  '/* HMR disabled: WebSocket skipped */'
+                );
+              }
+            },
+          },
+        ],
         appType: 'spa',
       });
       app.use(vite.middlewares);
@@ -1231,6 +1248,8 @@ async function bootstrap() {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
       });
+    } else {
+      socket.destroy();
     }
   });
 

@@ -9,28 +9,24 @@ import type {
   WeaponSkin,
 } from '../types/game';
 
-export const APP_VERSION = '1.1';
+export const APP_VERSION = '1.2';
 
-export const PATCH_NOTES_1_1: { title: string; detail: string }[] = [
+export const PATCH_NOTES_1_2: { title: string; detail: string }[] = [
   {
-    title: 'Radar Stealth Taktis',
-    detail: 'Posisi musuh disembunyikan dari radar saat bermain agar adu taktik dan flanking lebih autentik.',
+    title: 'Kolaborasi Spesial: Bleachers — Merry Christmas Please Don\'t Call',
+    detail: 'Lagu hit meriah penuh nostalgia dari Bleachers kini menjadi lagu latar utama di Lobi dan menu game.',
   },
   {
-    title: 'Indikator Arah Tembakan',
-    detail: 'Penanda merah melingkar di sekitar crosshair menunjukkan arah datangnya tembakan musuh.',
+    title: 'Poster Eksklusif Bleachers di Seluruh Map',
+    detail: 'Poster bertuliskan "Merry Christmas Please Don\'t Call" beserta potret artis Bleachers terpasang di dinding seluruh arena.',
   },
   {
-    title: 'Inspeksi Senjata 3D Realistis',
-    detail: 'Model senjata api proporsi asli kini bisa diinspeksi langsung di dalam match (tap kartu senjata atau tekan T).',
+    title: 'Update Otomatis Tanpa Uninstall',
+    detail: 'Berkat kunci penandatangan tetap (debug keystore), pembaruan v1.2 langsung menimpa v1.1 dengan mulus tanpa hapus aplikasi.',
   },
   {
-    title: 'Pengaturan Kombat & Kesulitan AI',
-    detail: 'Slider sensitivitas bidik, volume suara, warna crosshair, auto-fire, dan tingkat kesulitan bot kini tersedia penuh di Lobi.',
-  },
-  {
-    title: 'Properti Arena & Lobi Lebih Rapi',
-    detail: 'Peti militer, koper senjata, kendaraan taktis, serta antarmuka lobi satu layar yang bersih.',
+    title: 'Klaim Event & Misi Spesial Kolaborasi',
+    detail: 'Dapatkan poin event dan avatar/banner eksklusif edisi kolaborasi musik Bleachers.',
   },
 ];
 

@@ -26,6 +26,7 @@ export function applyChristmasDecorations({
   group,
   geometries,
   materials,
+  textures,
 }: ChristmasDecorParams): ChristmasAtmosphereOverride {
   if (mapId === 'terminal' || mapId === 'hangar_nexus') {
     return {};
@@ -347,6 +348,77 @@ export function applyChristmasDecorations({
     bulbInst.computeBoundingSphere();
     group.add(bulbInst);
   }
+
+  // 4. Bleachers Collaboration Posters ("Merry Christmas Please Don't Call") on map walls
+  const posterCanvas = document.createElement('canvas');
+  posterCanvas.width = 512;
+  posterCanvas.height = 768;
+  const pCtx = posterCanvas.getContext('2d');
+  if (pCtx) {
+    pCtx.fillStyle = '#0a0d14';
+    pCtx.fillRect(0, 0, 512, 768);
+    pCtx.strokeStyle = '#f59e0b';
+    pCtx.lineWidth = 12;
+    pCtx.strokeRect(16, 16, 480, 736);
+
+    pCtx.fillStyle = '#f8fafc';
+    pCtx.font = 'bold 42px sans-serif';
+    pCtx.textAlign = 'center';
+    pCtx.fillText('BLEACHERS', 256, 110);
+
+    pCtx.fillStyle = '#38bdf8';
+    pCtx.font = 'bold 22px sans-serif';
+    pCtx.fillText('STRIKE 1.6 MOBILE COLLAB', 256, 155);
+
+    pCtx.fillStyle = '#1e293b';
+    pCtx.fillRect(64, 185, 384, 320);
+    pCtx.strokeStyle = '#facc15';
+    pCtx.lineWidth = 4;
+    pCtx.strokeRect(64, 185, 384, 320);
+
+    pCtx.fillStyle = '#ef4444';
+    pCtx.font = 'bold 36px sans-serif';
+    pCtx.fillText('MERRY CHRISTMAS', 256, 275);
+    pCtx.fillStyle = '#facc15';
+    pCtx.font = 'bold 28px sans-serif';
+    pCtx.fillText('PLEASE DON\'T CALL', 256, 330);
+
+    pCtx.fillStyle = '#94a3b8';
+    pCtx.font = '18px sans-serif';
+    pCtx.fillText('OUT NOW ON ALL PLATFORMS', 256, 420);
+
+    pCtx.fillStyle = '#22c55e';
+    pCtx.font = 'bold 22px sans-serif';
+    pCtx.fillText('CLAIM EVENT REWARDS IN LOBBY', 256, 610);
+
+    pCtx.fillStyle = '#cbd5e1';
+    pCtx.font = '18px sans-serif';
+    pCtx.fillText('WINTER OPS 2026 EDITION', 256, 670);
+  }
+  const posterTex = new THREE.CanvasTexture(posterCanvas);
+  posterTex.colorSpace = THREE.SRGBColorSpace;
+  textures.push(posterTex);
+
+  const posterMat = new THREE.MeshBasicMaterial({ map: posterTex });
+  materials.push(posterMat);
+  const posterGeo = new THREE.PlaneGeometry(1.6, 2.4);
+  geometries.push(posterGeo);
+
+  const posterSpots: [number, number, number, number][] = [
+    [0, 3.2, -49.6, 0],
+    [-24, 3.2, 0, Math.PI / 2],
+    [24, 3.2, 0, -Math.PI / 2],
+    [0, 3.2, 49.6, Math.PI],
+    [-42, 3.2, 12, Math.PI / 2],
+    [42, 3.2, -12, -Math.PI / 2],
+  ];
+
+  posterSpots.forEach(([px, py, pz, protY]) => {
+    const posterMesh = new THREE.Mesh(posterGeo, posterMat);
+    posterMesh.position.set(px, py, pz);
+    posterMesh.rotation.y = protY;
+    group.add(posterMesh);
+  });
 
   return atmosphere;
 }

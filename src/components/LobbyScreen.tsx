@@ -23,7 +23,7 @@ import {
   CONTROL_LAYOUT_PRESETS,
   getSkinById,
   MAPS,
-  PATCH_NOTES_1_1,
+  PATCH_NOTES_1_2,
   WEAPON_SKINS,
   WEAPONS,
 } from '../data/gameData';
@@ -893,7 +893,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </button>
               </div>
               <div className="mt-4 space-y-2.5">
-                {PATCH_NOTES_1_1.map((item) => (
+                {PATCH_NOTES_1_2.map((item) => (
                   <div
                     key={item.title}
                     className="rounded-xl border border-white/10 bg-[#090e17] p-3"

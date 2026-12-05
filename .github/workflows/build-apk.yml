@@ -42,6 +42,9 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x android/gradlew
 
+    - name: Verify Signing Keystore
+      run: keytool -list -keystore android/app/debug.keystore -storetype PKCS12 -storepass android
+
     - name: Build Android APK
       working-directory: ./android
       run: ./gradlew assembleDebug --no-daemon
@@ -49,12 +52,12 @@ jobs:
     - name: Prepare Named APK File
       run: |
         mkdir -p release-apk
-        find android/app/build/outputs/apk/ -name "*.apk" -exec cp {} release-apk/Strike-1.6-Mobile.apk \;
+        find android/app/build/outputs/apk/ -name "*.apk" -exec cp {} release-apk/Strike-1.6-Mobile-v1.2.apk \;
         echo "APK File Ready:"
         ls -la release-apk/
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
       with:
-        name: Strike-1.6-Mobile
-        path: release-apk/Strike-1.6-Mobile.apk
+        name: Strike-1.6-Mobile-v1.2
+        path: release-apk/Strike-1.6-Mobile-v1.2.apk
