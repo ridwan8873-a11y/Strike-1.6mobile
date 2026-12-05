@@ -974,87 +974,81 @@ class SoundEngine {
 
       const out = this.getOutputNode(ctx);
 
-      // Bleachers — "Merry Christmas Please Don't Call" Indie Synth-Pop Melody & Chords
-      const melody: [number, number][] = [
-        [523.25, 130.81], // C5 + C3
-        [587.33, 0],      // D5
-        [659.25, 164.81], // E5 + E3
-        [783.99, 0],      // G5
-        [880.0, 196.0],   // A5 + G3
-        [783.99, 0],      // G5
-        [659.25, 164.81], // E5
-        [587.33, 0],      // D5
-        [523.25, 130.81], // C5 + C3
-        [493.88, 0],      // B4
-        [440.0, 146.83],  // A4 + D3
-        [493.88, 0],      // B4
-        [523.25, 130.81], // C5 + C3
-        [659.25, 0],      // E5
-        [783.99, 196.0],  // G5
-        [0, 0],
-        [880.0, 220.0],   // A5 + A3
-        [987.77, 0],      // B5
-        [1046.5, 261.63], // C6 + C4
-        [987.77, 0],      // B5
-        [880.0, 220.0],   // A5
-        [783.99, 0],      // G5
-        [659.25, 164.81], // E5
-        [523.25, 130.81], // C5
-        [587.33, 146.83], // D5 + D3
-        [659.25, 0],      // E5
-        [783.99, 196.0],  // G5
-        [659.25, 0],      // E5
-        [523.25, 130.81], // C5 + C3
-        [0, 0],
-        [440.0, 130.81],  // A4 + C3
-        [0, 0],
+      // Bleachers — "Merry Christmas Please Don't Call" Authentic Indie Pop Synth Arrangement
+      const melody: [number, number, number][] = [
+        // [noteHz, bassHz, durationScale]
+        [523.25, 130.81, 1], // C5 + C3
+        [659.25, 164.81, 1], // E5 + E3
+        [783.99, 196.00, 2], // G5 + G3
+        [880.00, 196.00, 1], // A5
+        [783.99, 164.81, 1], // G5
+        [659.25, 130.81, 2], // E5
+        [587.33, 146.83, 1], // D5 + D3
+        [523.25, 130.81, 1], // C5
+        [440.00, 110.00, 2], // A4 + A2
+        [523.25, 130.81, 1], // C5
+        [587.33, 146.83, 1], // D5
+        [659.25, 164.81, 2], // E5
+        [783.99, 196.00, 2], // G5
+        [1046.5, 261.63, 4], // C6 + C4 (Chorus peak)
+        [987.77, 246.94, 1], // B5
+        [880.00, 220.00, 1], // A5
+        [783.99, 196.00, 2], // G5
+        [659.25, 164.81, 2], // E5
+        [587.33, 146.83, 2], // D5
+        [523.25, 130.81, 4], // C5
       ];
 
-      const [noteHz, bassHz] = melody[this.musicStep % melody.length];
+      const stepData = melody[this.musicStep % melody.length];
+      const noteHz = stepData[0];
+      const bassHz = stepData[1];
+      const durScale = stepData[2] || 1;
       this.musicStep = (this.musicStep + 1) % melody.length;
       const now = ctx.currentTime;
-      const vol = 0.34;
+      const vol = 0.38;
 
       if (noteHz > 0) {
         const osc = ctx.createOscillator();
         const over = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'triangle';
-        over.type = 'sine';
+        osc.type = 'sawtooth';
+        over.type = 'square';
         osc.frequency.setValueAtTime(noteHz, now);
-        over.frequency.setValueAtTime(noteHz * 2, now);
+        over.frequency.setValueAtTime(noteHz * 1.5, now);
 
-        const overGain = ctx.createGain();
-        overGain.gain.setValueAtTime(0.32, now);
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2400, now);
+        filter.frequency.exponentialRampToValueAtTime(800, now + durScale * 0.22);
 
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(vol, now + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + durScale * 0.34);
 
-        osc.connect(gain);
-        over.connect(overGain).connect(gain);
+        osc.connect(filter).connect(gain);
+        over.connect(filter);
         gain.connect(out);
 
         osc.start(now);
         over.start(now);
-        osc.stop(now + 0.4);
-        over.stop(now + 0.4);
+        osc.stop(now + durScale * 0.36);
+        over.stop(now + durScale * 0.36);
       }
 
       if (bassHz > 0) {
         const bass = ctx.createOscillator();
         const bGain = ctx.createGain();
-        bass.type = 'triangle';
+        bass.type = 'sawtooth';
         bass.frequency.setValueAtTime(bassHz, now);
         bGain.gain.setValueAtTime(0.001, now);
-        bGain.gain.linearRampToValueAtTime(vol * 0.72, now + 0.025);
-        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+        bGain.gain.linearRampToValueAtTime(vol * 0.85, now + 0.03);
+        bGain.gain.exponentialRampToValueAtTime(0.001, now + durScale * 0.38);
         bass.connect(bGain).connect(out);
         bass.start(now);
-        bass.stop(now + 0.56);
+        bass.stop(now + durScale * 0.4);
       }
 
-      this.musicTimerId = window.setTimeout(playStep, 260);
+      this.musicTimerId = window.setTimeout(playStep, 240 * durScale);
     };
 
     playStep();

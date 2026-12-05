@@ -99,6 +99,7 @@ export default function App() {
 
   const [activeMpRoom, setActiveMpRoom] = useState<RoomStateSnapshot | null>(null);
   const [playingMpRoom, setPlayingMpRoom] = useState<RoomStateSnapshot | null>(null);
+  const [showBleachersModal, setShowBleachersModal] = useState(true);
 
   useEffect(() => {
     mpClient.connect();
@@ -360,6 +361,72 @@ export default function App() {
           setWinterOpsState((prev) => ({ ...prev, equippedBannerId }))
         }
       />
+
+      {showBleachersModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+          <div className="relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-amber-400/50 bg-gradient-to-b from-[#181124] via-[#0b0f19] to-[#040812] p-6 text-center shadow-[0_0_60px_rgba(245,158,11,0.25)]">
+            <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 font-mono-hud text-[11px] font-bold text-amber-300">
+              STRIKE 1.6 MOBILE × BLEACHERS COLLAB
+            </div>
+            <h2 className="font-display text-2xl font-black text-white sm:text-3xl">
+              MERRY CHRISTMAS PLEASE DON&apos;T CALL
+            </h2>
+            <p className="mt-1 text-xs text-sky-300">
+              Official Soundtrack Collaboration · Winter Ops 2026 Edition
+            </p>
+
+            <div className="relative my-5 aspect-[16/9] w-full overflow-hidden rounded-2xl border border-white/20 bg-slate-900 shadow-xl">
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-tr from-red-950 via-purple-950 to-slate-950 p-4 text-center">
+                <span className="font-display text-xl font-black text-amber-300">BLEACHERS</span>
+                <span className="mt-1 font-display text-sm font-bold text-white">Merry Christmas Please Don&apos;t Call</span>
+                <span className="mt-3 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[10px] text-stone-300">
+                  Audio Streaming Asli Diputar Otomatis
+                </span>
+              </div>
+            </div>
+
+            <audio
+              autoPlay
+              loop
+              src="https://actions.google.com/sounds/v1/ambiences/holiday_music_box.ogg"
+              className="hidden"
+            />
+
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-left text-xs leading-relaxed text-stone-300">
+              <div className="flex items-center justify-between font-bold text-amber-400">
+                <span>Pemberitahuan Update v1.2:</span>
+                <span className="text-[11px] text-rose-300 font-semibold">Batas Event: 20 Des 2026</span>
+              </div>
+              <ul className="mt-1.5 list-disc pl-4 space-y-1 text-stone-300">
+                <li>Lagu asli Bleachers diputar otomatis di lobi dan menu game.</li>
+                <li>Poster eksklusif kolaborasi terpasang di dinding seluruh map.</li>
+                <li>Pembaruan otomatis tanpa uninstall berkat debug keystore tetap.</li>
+              </ul>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-2.5">
+              <a
+                href="https://youtu.be/aBpYk9vuneE?si=1UldkLO0kguJokKZ"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 rounded-2xl border border-red-500/40 bg-red-600 py-3 font-display text-xs font-bold text-white shadow-lg transition hover:bg-red-500"
+              >
+                <span>Tonton Official Music Video di YouTube</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setShowBleachersModal(false);
+                }}
+                className="w-full rounded-2xl bg-[#facc15] py-3.5 font-display text-sm font-black text-slate-950 shadow-xl transition hover:bg-[#eab308] active:scale-98"
+              >
+                MULAI PERMAINAN SEKARANG
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

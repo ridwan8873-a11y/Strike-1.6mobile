@@ -202,12 +202,26 @@ export const WinterOpsEventPage: React.FC<WinterOpsEventPageProps> = ({
               <Snowflake className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-[11px] font-bold tracking-wider text-amber-300 uppercase">
-                Seasonal Event · All Maps Updated
+              <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider text-amber-300 uppercase">
+                <span>Seasonal Event · All Maps Updated</span>
+                <span className="rounded bg-red-900/80 px-2 py-0.5 text-[10px] text-amber-200 border border-amber-400/30">
+                  Batas Klaim: 20 Des 2026
+                </span>
               </div>
-              <h2 className="font-display text-lg font-black tracking-wide text-white sm:text-xl">
-                WINTER OPS 2026
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-lg font-black tracking-wide text-white sm:text-xl">
+                  WINTER OPS 2026
+                </h2>
+                <a
+                  href="https://youtu.be/aBpYk9vuneE?si=1UldkLO0kguJokKZ"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 rounded bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white transition hover:bg-red-500 whitespace-nowrap"
+                  title="Tonton Official Music Video di YouTube"
+                >
+                  <span>YouTube Bleachers</span>
+                </a>
+              </div>
             </div>
           </div>
 
