@@ -1320,6 +1320,9 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
               <MultiplayerChatPanel
                 messages={chatMessages}
                 myClientId={mpClient.clientId}
+                senderName={matchConfig.playerName}
+                senderTeam={activeRoom?.members?.find((p) => p.id === mpClient.clientId)?.team || 'CT'}
+                onSendMessage={(m) => setChatMessages((prev) => [...prev, m])}
                 autoPlayVoice={autoPlayVoice}
                 onToggleAutoPlayVoice={() => setAutoPlayVoice((v) => !v)}
               />

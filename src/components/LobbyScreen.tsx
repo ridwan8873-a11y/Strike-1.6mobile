@@ -222,6 +222,24 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               type="button"
               onClick={() => {
                 soundEngine.playUiClick();
+                setShowMpModal(true);
+              }}
+              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition whitespace-nowrap ${
+                activeMpRoom
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'border-sky-400/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+              }`}
+              title="Buka Ruang Mabar Multiplayer"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>{activeMpRoom ? `Room: ${activeMpRoom.code}` : 'Multiplayer'}</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
                 setShowPatchModal(true);
               }}
               className="flex h-9 items-center rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 font-mono-hud text-xs font-bold text-sky-300 transition hover:bg-sky-500/20 whitespace-nowrap"
@@ -413,23 +431,50 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleStart(false)}
-                  className="flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-[#facc15] px-4 font-display text-base font-black tracking-wider text-slate-950 shadow-2xl transition hover:bg-[#eab308] active:scale-[0.98] whitespace-nowrap sm:h-12"
-                >
-                  <Play className="h-4 w-4 shrink-0 fill-current" />
-                  <span>MAIN</span>
-                </button>
+                <div className="flex flex-col gap-1.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleStart(false)}
+                      className="group flex h-12 w-full flex-col items-center justify-center rounded-xl bg-[#facc15] px-2 font-display text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-[#eab308] active:scale-[0.98]"
+                      title="Mainkan Solo / Bot Offline dengan Chat & Voisnot"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-black tracking-wider">
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>MAIN BOT</span>
+                      </div>
+                      <span className="text-[9px] font-bold text-slate-800">Solo / Offline</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleStart(true)}
-                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#0a1019]/84 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:text-white active:scale-[0.98] whitespace-nowrap"
-                >
-                  <Eye className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Mode Spectator (Free-Fly)</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setShowMpModal(true);
+                      }}
+                      className="group flex h-12 w-full flex-col items-center justify-center rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-600 via-indigo-600 to-sky-700 px-2 font-display text-white shadow-lg shadow-sky-600/30 transition hover:from-sky-500 hover:to-indigo-500 active:scale-[0.98]"
+                      title="Mabar Online Multiplayer (Room, Chat & Voice Note)"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-black tracking-wider">
+                        <Users className="h-3.5 w-3.5" />
+                        <span>MABAR MP</span>
+                      </div>
+                      <span className="flex items-center gap-1 text-[9px] font-bold text-sky-200">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
+                        {activeMpRoom ? `Room ${activeMpRoom.code}` : 'Multiplayer'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStart(true)}
+                    className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#0a1019]/84 text-[11px] font-semibold text-slate-300 transition hover:border-white/25 hover:text-white active:scale-[0.98] whitespace-nowrap"
+                  >
+                    <Eye className="h-3 w-3 text-slate-400" />
+                    <span>Mode Spectator (Free-Fly)</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -93,8 +93,6 @@ class MultiplayerClient {
     const host = window.location.hostname;
     const proto = window.location.protocol;
     if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
       proto === 'file:' ||
       proto === 'capacitor:' ||
       proto === 'ionic:'

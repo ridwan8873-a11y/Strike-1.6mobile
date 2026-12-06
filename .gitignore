@@ -14,5 +14,3 @@ android/app/build/
 android/.idea/
 android/*.iml
 *.jks
-release.keystore
-android/app/release.keystore

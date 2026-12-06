@@ -9,9 +9,9 @@ def resolvedVersionName = project.hasProperty('versionName')
     : (System.getenv('ANDROID_VERSION_NAME')?.trim() ?: "1.2.0")
 
 def releaseStoreFilePath = System.getenv('RELEASE_STORE_FILE')?.trim() ?: (project.findProperty('RELEASE_STORE_FILE') ?: 'release.keystore')
-def releaseStorePassword = System.getenv('RELEASE_STORE_PASSWORD') ?: (project.findProperty('RELEASE_STORE_PASSWORD') ?: '')
-def releaseKeyAlias = System.getenv('RELEASE_KEY_ALIAS') ?: (project.findProperty('RELEASE_KEY_ALIAS') ?: '')
-def releaseKeyPassword = System.getenv('RELEASE_KEY_PASSWORD') ?: (project.findProperty('RELEASE_KEY_PASSWORD') ?: '')
+def releaseStorePassword = System.getenv('RELEASE_STORE_PASSWORD') ?: (project.findProperty('RELEASE_STORE_PASSWORD') ?: 'strike16pass')
+def releaseKeyAlias = System.getenv('RELEASE_KEY_ALIAS') ?: (project.findProperty('RELEASE_KEY_ALIAS') ?: 'strike16key')
+def releaseKeyPassword = System.getenv('RELEASE_KEY_PASSWORD') ?: (project.findProperty('RELEASE_KEY_PASSWORD') ?: 'strike16pass')
 def hasReleaseKeystore = file(releaseStoreFilePath).exists() && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
 
 android {

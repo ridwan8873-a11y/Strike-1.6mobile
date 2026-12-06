@@ -329,6 +329,10 @@ class SoundEngine {
     }
   }
 
+  public playRadioChirp(isEnd = false) {
+    this.playRadioSquelch(isEnd);
+  }
+
   private playTacticalRadioVocalFormant(syllables: number, duration: number) {
     const ctx = this.ensureContext();
     if (!ctx || this.masterVolume <= 0.01) return;

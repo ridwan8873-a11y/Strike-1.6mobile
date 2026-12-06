@@ -22,6 +22,8 @@ import {
 import { mpClient } from '../network/multiplayerClient';
 import type { MpChatMessage } from '../types/multiplayer';
 
+import type { TeamId } from '../types/game';
+
 interface MultiplayerChatPanelProps {
   messages: MpChatMessage[];
   myClientId: string | null;
@@ -32,6 +34,9 @@ interface MultiplayerChatPanelProps {
   compact?: boolean;
   title?: string;
   onClose?: () => void;
+  onSendMessage?: (msg: MpChatMessage) => void;
+  senderName?: string;
+  senderTeam?: TeamId;
 }
 
 const QUICK_CALLOUTS = [
@@ -53,6 +58,9 @@ export const MultiplayerChatPanel: React.FC<MultiplayerChatPanelProps> = ({
   compact = false,
   title = 'Komunikasi Tim & Voisnot',
   onClose,
+  onSendMessage,
+  senderName = 'Player',
+  senderTeam = 'CT',
 }) => {
   const [text, setText] = useState('');
   const [scope, setScope] = useState<'all' | 'team'>('all');
@@ -79,13 +87,28 @@ export const MultiplayerChatPanel: React.FC<MultiplayerChatPanelProps> = ({
     const clean = raw.trim();
     if (!clean) return;
     soundEngine.playUiClick();
-    mpClient.send({
-      type: 'mp:chat_send',
-      clientMsgId: `txt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    const msgId = `txt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const chatMsg: MpChatMessage = {
+      id: msgId,
+      clientMsgId: msgId,
+      senderId: myClientId || 'local_player',
+      senderName,
+      senderTeam,
+      scope,
       kind: 'text',
       text: clean.slice(0, 240),
-      scope,
-    });
+      timestamp: Date.now(),
+    };
+    onSendMessage?.(chatMsg);
+    if (mpClient.connected) {
+      mpClient.send({
+        type: 'mp:chat_send',
+        clientMsgId: chatMsg.id,
+        kind: 'text',
+        text: clean.slice(0, 240),
+        scope,
+      });
+    }
     setText('');
   };
 
@@ -97,15 +120,33 @@ export const MultiplayerChatPanel: React.FC<MultiplayerChatPanelProps> = ({
       setMicError('Rekaman terlalu singkat atau gagal diproses.');
       return;
     }
-    mpClient.send({
-      type: 'mp:chat_send',
-      clientMsgId: `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    soundEngine.playRadioChirp();
+    const vnId = `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const voiceMsg: MpChatMessage = {
+      id: vnId,
+      clientMsgId: vnId,
+      senderId: myClientId || 'local_player',
+      senderName,
+      senderTeam,
+      scope,
       kind: 'voice',
       audioBase64: note.audioBase64,
       mimeType: note.mimeType,
       durationMs: note.durationMs,
-      scope,
-    });
+      timestamp: Date.now(),
+    };
+    onSendMessage?.(voiceMsg);
+    if (mpClient.connected) {
+      mpClient.send({
+        type: 'mp:chat_send',
+        clientMsgId: voiceMsg.id,
+        kind: 'voice',
+        audioBase64: note.audioBase64,
+        mimeType: note.mimeType,
+        durationMs: note.durationMs,
+        scope,
+      });
+    }
   };
 
   const handleStartRecord = async () => {

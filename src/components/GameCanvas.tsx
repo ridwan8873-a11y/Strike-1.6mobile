@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Mic,
   Pause,
+  Play,
   RotateCcw,
   RotateCw,
   Shield,
@@ -514,38 +515,108 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [showBuyMenu, showPauseMenu, showMpChat]);
 
-  useEffect(() => {
-    if (!isMpMatch) return;
-    const offChat = mpClient.onMessage((msg) => {
-      if (msg.type === 'mp:chat_message') {
-        setMpChatMessages((prev) => {
-          if (prev.some((m) => m.id === msg.message.id)) return prev;
-          return [...prev, msg.message].slice(-40);
+  const handleSendChatMessage = (msg: MpChatMessage) => {
+    soundEngine.playRadioChirp();
+    setMpChatMessages((prev) => {
+      if (prev.some((m) => m.id === msg.id)) return prev;
+      return [...prev, msg].slice(-40);
+    });
+    setLiveFeedCutoffTs(Date.now());
+
+    if (isMpMatch && mpClient.connected) {
+      if (msg.kind === 'voice' && msg.audioBase64) {
+        mpClient.send({
+          type: 'mp:chat_send',
+          clientMsgId: msg.id,
+          kind: 'voice',
+          audioBase64: msg.audioBase64,
+          mimeType: msg.mimeType,
+          durationMs: msg.durationMs,
+          scope: msg.scope,
         });
+      } else if (msg.kind === 'text' && msg.text) {
+        mpClient.send({
+          type: 'mp:chat_send',
+          clientMsgId: msg.id,
+          kind: 'text',
+          text: msg.text,
+          scope: msg.scope,
+        });
+      }
+    } else {
+      // Offline / bot match simulated tactical radio reply
+      const botCallouts = [
+        'Roger that, covering your flank!',
+        'Affirmative, moving to support!',
+        'Sector clear, holding position!',
+        'Copy! Keep your eyes on the site!',
+        'Got your back, commander!',
+      ];
+      const botNames =
+        matchConfig.team === 'CT'
+          ? ['SAS Ghost', 'GIGN Viper', 'SEAL Alpha']
+          : ['Phoenix Rex', 'Elite Cobra', 'Anarchist Fox'];
+      const randomBot = botNames[Math.floor(Math.random() * botNames.length)];
+      const randomReply = botCallouts[Math.floor(Math.random() * botCallouts.length)];
+
+      window.setTimeout(() => {
+        soundEngine.playRadioChirp();
+        const replyId = `bot_reply_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const botReplyMsg: MpChatMessage = {
+          id: replyId,
+          clientMsgId: replyId,
+          senderId: `bot_${randomBot}`,
+          senderName: randomBot,
+          senderTeam: matchConfig.team,
+          scope: 'team',
+          kind: 'text',
+          text: randomReply,
+          timestamp: Date.now(),
+        };
+        setMpChatMessages((prev) => [...prev, botReplyMsg].slice(-40));
         setLiveFeedCutoffTs(Date.now());
-        if (!showMpChatRef.current && msg.message.senderId !== mpClient.clientId) {
+        if (!showMpChatRef.current) {
           setUnreadChatCount((c) => c + 1);
         }
-        if (
-          autoPlayVoiceRef.current &&
-          msg.message.kind === 'voice' &&
-          msg.message.audioBase64 &&
-          msg.message.senderId !== mpClient.clientId
-        ) {
-          playVoiceNoteAudio(
-            msg.message.id,
-            msg.message.audioBase64,
-            msg.message.mimeType,
-            settingsRef.current.volume
-          );
-        }
-      } else if (msg.type === 'room:joined' && msg.room.recentChat) {
-        setMpChatMessages(msg.room.recentChat);
-      }
-    });
+      }, 900 + Math.random() * 800);
+    }
+  };
+
+  useEffect(() => {
+    const offChat = isMpMatch
+      ? mpClient.onMessage((msg) => {
+          if (msg.type === 'mp:chat_message') {
+            setMpChatMessages((prev) => {
+              if (prev.some((m) => m.id === msg.message.id)) return prev;
+              return [...prev, msg.message].slice(-40);
+            });
+            setLiveFeedCutoffTs(Date.now());
+            if (!showMpChatRef.current && msg.message.senderId !== mpClient.clientId) {
+              setUnreadChatCount((c) => c + 1);
+            }
+            if (
+              autoPlayVoiceRef.current &&
+              msg.message.kind === 'voice' &&
+              msg.message.audioBase64 &&
+              msg.message.senderId !== mpClient.clientId
+            ) {
+              playVoiceNoteAudio(
+                msg.message.id,
+                msg.message.audioBase64,
+                msg.message.mimeType,
+                settingsRef.current.volume
+              );
+            }
+          } else if (msg.type === 'room:joined' && msg.room.recentChat) {
+            setMpChatMessages(msg.room.recentChat);
+          }
+        })
+      : () => {};
+
     const timer = window.setInterval(() => {
       setLiveFeedCutoffTs(Date.now());
     }, 1500);
+
     return () => {
       offChat();
       window.clearInterval(timer);
@@ -5292,15 +5363,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           )}
         </div>
 
-        {isMpMatch && !showMpChat && (
-          <div className="flex max-w-[230px] flex-col gap-1">
+        {!showMpChat && mpChatMessages.length > 0 && (
+          <div className="flex max-w-[240px] flex-col gap-1">
             {mpChatMessages
               .filter((m) => (liveFeedCutoffTs || Date.now()) - m.timestamp < 7500)
               .slice(-3)
               .map((m) => (
                 <div
                   key={m.id}
-                  className="rounded-md border border-white/10 bg-slate-950/75 px-2 py-0.5 text-[10px] text-stone-100 backdrop-blur-sm"
+                  className="rounded-md border border-white/10 bg-slate-950/80 px-2 py-0.5 text-[10px] text-stone-100 backdrop-blur-sm shadow-md"
                 >
                   <span
                     className={`font-bold ${
@@ -5310,9 +5381,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     {m.senderName}:
                   </span>{' '}
                   {m.kind === 'voice' ? (
-                    <span className="font-semibold text-emerald-300">
-                      🎙️ Voisnot ({formatVoiceDuration(m.durationMs)})
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (m.audioBase64) {
+                          playVoiceNoteAudio(
+                            m.id,
+                            m.audioBase64,
+                            m.mimeType,
+                            settingsRef.current.volume
+                          );
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-300 hover:text-emerald-200"
+                    >
+                      <span>🎙️ VN ({formatVoiceDuration(m.durationMs)})</span>
+                      <Play className="h-2 w-2 fill-current" />
+                    </button>
                   ) : (
                     <span>{m.text}</span>
                   )}
@@ -5389,7 +5474,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       {/* Top Right HUD: Essential Controls Only (Comms in MP + Buy + Pause) + Killfeed */}
       <div className="pointer-events-none fixed right-2.5 top-2.5 z-30 flex flex-col items-end gap-1.5 sm:right-3.5 sm:top-3.5">
         <div className="pointer-events-auto flex items-center gap-1.5">
-          {isMpMatch && isVoiceNoteSupported() && (
+          {isVoiceNoteSupported() && (
             <button
               type="button"
               onClick={async () => {
@@ -5400,15 +5485,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   setQuickVoiceRecording(false);
                   setQuickVoiceElapsedMs(0);
                   if (note) {
-                    mpClient.send({
-                      type: 'mp:chat_send',
-                      clientMsgId: `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                    const vnId = `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                    const voiceMsg: MpChatMessage = {
+                      id: vnId,
+                      clientMsgId: vnId,
+                      senderId: mpClient.clientId || 'local_player',
+                      senderName: matchConfig.playerName || 'Player',
+                      senderTeam: matchConfig.team || 'CT',
+                      scope: 'all',
                       kind: 'voice',
                       audioBase64: note.audioBase64,
                       mimeType: note.mimeType,
                       durationMs: note.durationMs,
-                      scope: 'all',
-                    });
+                      timestamp: Date.now(),
+                    };
+                    handleSendChatMessage(voiceMsg);
                   }
                   return;
                 }
@@ -5424,15 +5515,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                       setQuickVoiceRecording(false);
                       setQuickVoiceElapsedMs(0);
                       if (note) {
-                        mpClient.send({
-                          type: 'mp:chat_send',
-                          clientMsgId: `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                        const vnId = `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                        const voiceMsg: MpChatMessage = {
+                          id: vnId,
+                          clientMsgId: vnId,
+                          senderId: mpClient.clientId || 'local_player',
+                          senderName: matchConfig.playerName || 'Player',
+                          senderTeam: matchConfig.team || 'CT',
+                          scope: 'all',
                           kind: 'voice',
                           audioBase64: note.audioBase64,
                           mimeType: note.mimeType,
                           durationMs: note.durationMs,
-                          scope: 'all',
-                        });
+                          timestamp: Date.now(),
+                        };
+                        handleSendChatMessage(voiceMsg);
                       }
                     },
                   });
@@ -5466,28 +5563,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             </button>
           )}
 
-          {isMpMatch && (
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                setShowMpChat((v) => !v);
-              }}
-              className={`relative flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold backdrop-blur-md transition ${
-                showMpChat
-                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
-                  : 'border-white/20 bg-slate-950/75 text-stone-100 hover:bg-slate-900/90'
-              }`}
-              title="Chat & Voisnot (Y / Enter)"
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playUiClick();
+              setShowMpChat((v) => !v);
+            }}
+            className={`relative flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold backdrop-blur-md transition ${
+              showMpChat
+                ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
+                : 'border-white/20 bg-slate-950/75 text-stone-100 hover:bg-slate-900/90'
+            }`}
+            title="Chat & Voisnot (Y / Enter)"
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
               {unreadChatCount > 0 && (
                 <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
                   {unreadChatCount}
                 </span>
               )}
             </button>
-          )}
 
           <button
             type="button"
@@ -6283,12 +6378,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         </div>
       )}
 
-      {/* Multiplayer In-Match Chat & Voice Note Drawer */}
-      {isMpMatch && showMpChat && (
+      {/* In-Match Tactical Chat & Voice Note Drawer */}
+      {showMpChat && (
         <div className="pointer-events-auto fixed bottom-16 right-3 z-40 h-72 w-[min(92vw,360px)] sm:bottom-20 sm:right-4">
           <MultiplayerChatPanel
             messages={mpChatMessages}
             myClientId={mpClient.clientId}
+            senderName={matchConfig.playerName}
+            senderTeam={matchConfig.team}
+            onSendMessage={handleSendChatMessage}
             volume={settings.volume}
             autoPlayVoice={autoPlayVoice}
             onToggleAutoPlayVoice={() => setAutoPlayVoice((v) => !v)}
@@ -6296,7 +6394,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               mpChatInputFocusedRef.current = focused;
             }}
             compact
-            title="Radio Tim & Voisnot"
+            title={isMpMatch ? 'Radio Tim & Voisnot MP' : 'Radio Tim & Voisnot'}
             onClose={() => {
               mpChatInputFocusedRef.current = false;
               setShowMpChat(false);
