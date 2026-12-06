@@ -219,6 +219,104 @@ function buildGrenadeGeometryParts(
       0
     );
     addPart(new THREE.TorusGeometry(0.013, 0.0022, 8, 16), brightSteelMat, -0.022, 0.074, -0.02);
+  } else if (id === 'incendiary') {
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: 0x3b424c,
+      roughness: 0.42,
+      metalness: 0.65,
+      clearcoat: 0.2,
+    });
+    const thermalBandMat = new THREE.MeshStandardMaterial({
+      color: 0xea580c,
+      emissive: 0x9a3412,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+      metalness: 0.25,
+    });
+    materials.push(bodyMat, thermalBandMat);
+
+    const incCan = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.001, -0.068),
+        new THREE.Vector2(0.031, -0.068),
+        new THREE.Vector2(0.034, -0.06),
+        new THREE.Vector2(0.034, 0.056),
+        new THREE.Vector2(0.029, 0.066),
+        new THREE.Vector2(0.014, 0.07),
+        new THREE.Vector2(0.014, 0.086),
+        new THREE.Vector2(0.001, 0.088),
+      ],
+      18
+    );
+    addPart(incCan, bodyMat, 0, -0.004, -0.02);
+    addPart(new THREE.CylinderGeometry(0.0346, 0.0346, 0.024, 18), thermalBandMat, 0, 0.016, -0.02);
+    addPart(new THREE.CylinderGeometry(0.0346, 0.0346, 0.012, 18), thermalBandMat, 0, -0.036, -0.02);
+    addPart(
+      makeTube(
+        [
+          [0.008, 0.082, -0.02],
+          [0.034, 0.072, -0.02],
+          [0.04, 0.014, -0.02],
+          [0.038, -0.04, -0.02],
+        ],
+        0.0042,
+        12,
+        6
+      ),
+      darkSteelMat,
+      0,
+      0,
+      0
+    );
+    addPart(new THREE.TorusGeometry(0.013, 0.0022, 8, 16), brightSteelMat, -0.021, 0.074, -0.02);
+  } else if (id === 'decoy') {
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: 0x334155,
+      roughness: 0.36,
+      metalness: 0.72,
+      clearcoat: 0.25,
+    });
+    const pulseMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+    });
+    materials.push(bodyMat, pulseMat);
+
+    const decCan = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.001, -0.062),
+        new THREE.Vector2(0.025, -0.062),
+        new THREE.Vector2(0.029, -0.055),
+        new THREE.Vector2(0.029, 0.05),
+        new THREE.Vector2(0.024, 0.059),
+        new THREE.Vector2(0.013, 0.064),
+        new THREE.Vector2(0.013, 0.08),
+        new THREE.Vector2(0.001, 0.082),
+      ],
+      18
+    );
+    addPart(decCan, bodyMat, 0, -0.004, -0.02);
+    addPart(new THREE.CylinderGeometry(0.0295, 0.0295, 0.014, 18), pulseMat, 0, 0.014, -0.02);
+    addPart(
+      makeTube(
+        [
+          [0.007, 0.076, -0.02],
+          [0.031, 0.066, -0.02],
+          [0.035, 0.01, -0.02],
+          [0.033, -0.038, -0.02],
+        ],
+        0.004,
+        12,
+        6
+      ),
+      darkSteelMat,
+      0,
+      0,
+      0
+    );
+    addPart(new THREE.TorusGeometry(0.012, 0.002, 8, 16), brightSteelMat, -0.02, 0.07, -0.02);
   } else {
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0x713f12,
@@ -1203,9 +1301,479 @@ export function buildWeaponModel(
     weaponId === 'hegrenade' ||
     weaponId === 'flashbang' ||
     weaponId === 'smoke' ||
-    weaponId === 'molotov'
+    weaponId === 'molotov' ||
+    weaponId === 'incendiary' ||
+    weaponId === 'decoy'
   ) {
     buildGrenadeGeometryParts(weaponId, addPart, materials, darkSteelMat, brightSteelMat);
+  } else if (weaponId === 'zeus') {
+    const taserYellowMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.42,
+      metalness: 0.12,
+    });
+    const arcGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    materials.push(taserYellowMat, arcGlowMat);
+
+    // Compact Polymer Stun Pistol Housing
+    addPart(new THREE.BoxGeometry(0.034, 0.044, 0.165), gripMat, 0, 0.02, -0.065);
+    addPart(new THREE.BoxGeometry(0.036, 0.014, 0.125), taserYellowMat, 0, 0.039, -0.062);
+    // Ergonomic Grip + Safety Switch + Trigger
+    addPart(
+      makeProfileGeo(
+        [
+          [-0.034, -0.002],
+          [0.014, -0.002],
+          [-0.008, -0.102],
+          [-0.056, -0.102],
+        ],
+        0.028,
+        0.002
+      ),
+      gripMat,
+      0,
+      0,
+      0
+    );
+    addPart(new THREE.BoxGeometry(0.005, 0.016, 0.006), taserYellowMat, 0, -0.018, -0.025, 0.25);
+    // Front Cartridge & Dual Electrodes + Plasma Glow
+    addPart(new THREE.BoxGeometry(0.032, 0.036, 0.036), taserYellowMat, 0, 0.02, -0.162);
+    addPart(new THREE.CylinderGeometry(0.003, 0.003, 0.024, 8), brightSteelMat, -0.008, 0.028, -0.188, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.003, 0.003, 0.024, 8), brightSteelMat, 0.008, 0.014, -0.188, Math.PI / 2);
+    addPart(new THREE.SphereGeometry(0.005, 8, 8), arcGlowMat, 0, 0.021, -0.194);
+    flashZ = -0.21;
+    flashY = 0.021;
+  } else if (
+    weaponId === 'usps' ||
+    weaponId === 'glock18' ||
+    weaponId === 'p250' ||
+    weaponId === 'dual_berettas' ||
+    weaponId === 'fiveseven' ||
+    weaponId === 'tec9' ||
+    weaponId === 'cz75' ||
+    weaponId === 'r8'
+  ) {
+    if (weaponId === 'dual_berettas') {
+      // Twin Beretta 92FS Pistols (Left & Right Hand View!)
+      [-0.22, 0].forEach((ox) => {
+        // Frame & Open Slide
+        addPart(new THREE.BoxGeometry(0.026, 0.022, 0.19), darkSteelMat, ox, 0.005, -0.075);
+        addBoltPart(new THREE.BoxGeometry(0.028, 0.024, 0.185), skinMat, ox, 0.026, -0.075);
+        addPart(new THREE.CylinderGeometry(0.007, 0.007, 0.21, 12), brightSteelMat, ox, 0.028, -0.095, Math.PI / 2);
+        // Grip
+        addPart(
+          makeProfileGeo(
+            [
+              [-0.028, -0.005],
+              [0.015, -0.005],
+              [-0.006, -0.098],
+              [-0.048, -0.098],
+            ],
+            0.024,
+            0.002
+          ),
+          gripMat,
+          ox,
+          0,
+          0
+        );
+        addMagPart(new THREE.BoxGeometry(0.018, 0.078, 0.032), brightSteelMat, ox, -0.056, 0.012, -0.22);
+        addBoltPart(new THREE.BoxGeometry(0.004, 0.008, 0.01), brightSteelMat, ox, 0.042, -0.155);
+      });
+      flashZ = -0.21;
+      flashY = 0.028;
+    } else if (weaponId === 'r8') {
+      // Heavy Brushed-Steel R8 Revolver + Fluted 8-Shot Cylinder + Walnut Grip
+      const woodGripMat = new THREE.MeshStandardMaterial({ color: 0x5c341a, roughness: 0.56, metalness: 0.06 });
+      materials.push(woodGripMat);
+
+      addPart(new THREE.BoxGeometry(0.024, 0.036, 0.12), skinMat, 0, 0.018, -0.025);
+      // Heavy ventilated-rib barrel
+      addPart(new THREE.BoxGeometry(0.022, 0.032, 0.175), skinMat, 0, 0.032, -0.165);
+      addPart(new THREE.BoxGeometry(0.016, 0.008, 0.16), darkSteelMat, 0, 0.05, -0.16);
+      addPart(new THREE.CircleGeometry(0.0055, 10), boreVoidMat, 0, 0.035, -0.254, 0, Math.PI, 0);
+      // Swinging 8-shot cylinder
+      addMagPart(new THREE.CylinderGeometry(0.022, 0.022, 0.048, 14), brightSteelMat, 0, 0.024, -0.055, Math.PI / 2);
+      // Exposed hammer + trigger guard + contoured wood grip
+      addBoltPart(new THREE.BoxGeometry(0.006, 0.016, 0.018), darkSteelMat, 0, 0.038, 0.035, -0.45);
+      addPart(
+        makeProfileGeo(
+          [
+            [-0.022, -0.002],
+            [0.012, -0.002],
+            [-0.018, -0.105],
+            [-0.055, -0.095],
+          ],
+          0.024,
+          0.0025
+        ),
+        woodGripMat,
+        0,
+        0,
+        0
+      );
+      addPart(new THREE.TorusGeometry(0.014, 0.0028, 8, 14), darkSteelMat, 0, -0.015, -0.035);
+      flashZ = -0.27;
+      flashY = 0.035;
+    } else if (weaponId === 'tec9') {
+      // Tec-9 Tubular Upper + Perforated Barrel Shroud + Forward Stick Mag
+      addPart(new THREE.CylinderGeometry(0.018, 0.018, 0.19, 14), skinMat, 0, 0.024, -0.045, Math.PI / 2);
+      addPart(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 14), darkSteelMat, 0, 0.024, -0.195, Math.PI / 2);
+      addPart(new THREE.BoxGeometry(0.026, 0.022, 0.165), gripMat, 0, 0.004, -0.055);
+      addPart(new THREE.CircleGeometry(0.005, 10), boreVoidMat, 0, 0.024, -0.266, 0, Math.PI, 0);
+      // Forward 18-rd magazine ahead of trigger
+      addMagPart(new THREE.BoxGeometry(0.02, 0.135, 0.032), darkSteelMat, 0, -0.072, -0.105, -0.08);
+      addPart(
+        makeProfileGeo(
+          [
+            [-0.026, -0.006],
+            [0.018, -0.006],
+            [0.0, -0.102],
+            [-0.046, -0.102],
+          ],
+          0.026,
+          0.002
+        ),
+        gripMat,
+        0,
+        0,
+        0
+      );
+      addBoltPart(new THREE.CylinderGeometry(0.004, 0.004, 0.022, 8), brightSteelMat, -0.02, 0.026, -0.02, 0, 0, Math.PI / 2);
+      flashZ = -0.28;
+      flashY = 0.024;
+    } else {
+      // USP-S / Glock-18 / P250 / Five-SeveN / CZ75-Auto
+      const hasSup = weaponId === 'usps';
+      const hasFrontSpareMag = weaponId === 'cz75';
+      const slideLen = weaponId === 'fiveseven' ? 0.21 : 0.19;
+      addPart(new THREE.BoxGeometry(0.027, 0.022, slideLen), gripMat, 0, 0.004, -0.072);
+      addBoltPart(new THREE.BoxGeometry(0.028, 0.025, slideLen + 0.006), skinMat, 0, 0.027, -0.074);
+      // Tall tactical sights
+      addBoltPart(new THREE.BoxGeometry(0.018, 0.008, 0.008), darkSteelMat, 0, 0.042, 0.012);
+      addBoltPart(new THREE.BoxGeometry(0.004, 0.008, 0.008), brightSteelMat, 0, 0.042, -0.158);
+      // Grip + Trigger Guard
+      addPart(
+        makeProfileGeo(
+          [
+            [-0.028, -0.005],
+            [0.016, -0.005],
+            [-0.006, -0.106],
+            [-0.052, -0.106],
+          ],
+          0.026,
+          0.002
+        ),
+        gripMat,
+        0,
+        0,
+        0
+      );
+      addPart(
+        makeTube(
+          [
+            [0, -0.006, -0.01],
+            [0, -0.032, -0.022],
+            [0, -0.032, -0.058],
+            [0, -0.006, -0.062],
+          ],
+          0.0028,
+          8,
+          6
+        ),
+        gripMat,
+        0,
+        0,
+        0
+      );
+      addMagPart(new THREE.BoxGeometry(0.019, 0.09, 0.034), darkSteelMat, 0, -0.064, 0.012, -0.22);
+      if (hasFrontSpareMag) {
+        addMagPart(new THREE.BoxGeometry(0.018, 0.085, 0.028), accentMat, 0, -0.05, -0.132, 0.14);
+      }
+      if (hasSup) {
+        // Cylindrical OSP / KAC Suppressor on USP-S
+        addPart(new THREE.CylinderGeometry(0.0145, 0.0145, 0.165, 16), darkSteelMat, 0, 0.026, -0.255, Math.PI / 2);
+        addPart(new THREE.CircleGeometry(0.005, 10), boreVoidMat, 0, 0.026, -0.339, 0, Math.PI, 0);
+        flashZ = -0.35;
+        flashY = 0.026;
+      } else {
+        addPart(new THREE.CircleGeometry(0.0048, 10), boreVoidMat, 0, 0.027, -0.174, 0, Math.PI, 0);
+        flashZ = -0.19;
+        flashY = 0.027;
+      }
+    }
+  } else if (
+    weaponId === 'ump45' ||
+    weaponId === 'mp9' ||
+    weaponId === 'mac10' ||
+    weaponId === 'ppbizon' ||
+    weaponId === 'mp7' ||
+    weaponId === 'mp5sd' ||
+    weaponId === 'p90'
+  ) {
+    if (weaponId === 'p90') {
+      // FN P90 Bullpup + Top Horizontal 50-rd Magazine + Reflex Bridge
+      addPart(
+        makeProfileGeo(
+          [
+            [-0.22, -0.038],
+            [0.24, -0.032],
+            [0.27, 0.012],
+            [0.18, 0.036],
+            [-0.22, 0.028],
+          ],
+          0.038,
+          0.0025
+        ),
+        skinMat,
+        0,
+        0,
+        0
+      );
+      // Top horizontal translucent-tint 50-rd magazine
+      addMagPart(new THREE.BoxGeometry(0.032, 0.022, 0.24), accentMat, 0, 0.044, -0.06);
+      // Elevated reflex sight bridge + red dot
+      addPart(new THREE.BoxGeometry(0.024, 0.028, 0.075), darkSteelMat, 0, 0.068, -0.18);
+      addPart(new THREE.BoxGeometry(0.018, 0.018, 0.003), glassOpticMat, 0, 0.072, -0.18);
+      addPart(new THREE.SphereGeometry(0.0018, 6, 6), redDotMat, 0, 0.072, -0.178);
+      // Compact front barrel + muzzle brake
+      addPart(new THREE.CylinderGeometry(0.0095, 0.0095, 0.1, 12), darkSteelMat, 0, 0.01, -0.31, Math.PI / 2);
+      addPart(new THREE.CircleGeometry(0.0055, 10), boreVoidMat, 0, 0.01, -0.361, 0, Math.PI, 0);
+      addBoltPart(new THREE.BoxGeometry(0.016, 0.01, 0.022), brightSteelMat, 0.022, 0.022, -0.15);
+      flashZ = -0.38;
+      flashY = 0.01;
+    } else if (weaponId === 'ppbizon') {
+      // PP-Bizon: Compact AK Receiver + Helical 64-rd Under-Barrel Drum!
+      addPart(new THREE.BoxGeometry(0.032, 0.046, 0.26), skinMat, 0, 0.004, -0.02);
+      addPart(new THREE.BoxGeometry(0.028, 0.018, 0.22), darkSteelMat, 0, 0.028, -0.22);
+      // Signature Helical Cylinder Drum Magazine
+      addMagPart(new THREE.CylinderGeometry(0.027, 0.027, 0.25, 16), accentMat, 0, -0.024, -0.22, Math.PI / 2);
+      addPart(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 12), darkSteelMat, 0, 0.012, -0.38, Math.PI / 2);
+      addPart(new THREE.CircleGeometry(0.005, 10), boreVoidMat, 0, 0.012, -0.461, 0, Math.PI, 0);
+      // Skeleton Stock + Grip
+      addPart(new THREE.BoxGeometry(0.012, 0.012, 0.21), darkSteelMat, 0, 0.01, 0.2);
+      addPart(new THREE.BoxGeometry(0.012, 0.075, 0.016), darkSteelMat, 0, -0.024, 0.305);
+      addPart(new THREE.BoxGeometry(0.024, 0.088, 0.032), gripMat, 0, -0.054, 0.06, 0.25);
+      addBoltPart(new THREE.BoxGeometry(0.012, 0.01, 0.04), brightSteelMat, 0.02, 0.018, -0.04);
+      flashZ = -0.48;
+      flashY = 0.012;
+    } else if (weaponId === 'mp5sd') {
+      // MP5-SD: Iconic Integral Ribbed Suppressor + Curved 30-rd Mag + HK Drum Sights
+      addPart(new THREE.BoxGeometry(0.032, 0.048, 0.25), skinMat, 0, 0.004, -0.02);
+      addPart(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 14), darkSteelMat, 0, 0.028, -0.14, Math.PI / 2);
+      // Ribbed integral suppressor
+      addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.27, 18), gripMat, 0, 0.006, -0.29, Math.PI / 2);
+      addPart(new THREE.CircleGeometry(0.0055, 10), boreVoidMat, 0, 0.006, -0.426, 0, Math.PI, 0);
+      // Curved MP5 magazine
+      addMagPart(
+        makeProfileGeo(
+          [
+            [0.05, -0.02],
+            [0.095, -0.02],
+            [0.125, -0.175],
+            [0.08, -0.185],
+          ],
+          0.022,
+          0.0015
+        ),
+        darkSteelMat,
+        0,
+        0,
+        0
+      );
+      addPart(new THREE.BoxGeometry(0.026, 0.088, 0.032), gripMat, 0, -0.052, 0.05, 0.25);
+      addPart(new THREE.BoxGeometry(0.028, 0.055, 0.18), darkSteelMat, 0, 0.0, 0.19);
+      addBoltPart(new THREE.CylinderGeometry(0.005, 0.005, 0.028, 8), brightSteelMat, -0.022, 0.028, -0.22, 0, 0, Math.PI / 2);
+      flashZ = -0.44;
+      flashY = 0.006;
+    } else {
+      // UMP-45 / MP9 / MAC-10 / MP7
+      const isCompactGripMag = weaponId === 'mp9' || weaponId === 'mac10' || weaponId === 'mp7';
+      const bodyLen = weaponId === 'ump45' ? 0.29 : weaponId === 'mac10' ? 0.18 : 0.23;
+      addPart(new THREE.BoxGeometry(0.034, 0.054, bodyLen), skinMat, 0, 0.008, -0.05);
+      addPart(new THREE.BoxGeometry(0.02, 0.008, bodyLen + 0.02), darkSteelMat, 0, 0.038, -0.05);
+      // Barrel & muzzle
+      const barrelLen = weaponId === 'ump45' ? 0.16 : 0.11;
+      addPart(new THREE.CylinderGeometry(0.009, 0.009, barrelLen, 12), darkSteelMat, 0, 0.012, -0.05 - bodyLen * 0.5 - barrelLen * 0.5, Math.PI / 2);
+      const muzzleZ = -0.05 - bodyLen * 0.5 - barrelLen;
+      addPart(new THREE.CircleGeometry(0.005, 10), boreVoidMat, 0, 0.012, muzzleZ - 0.002, 0, Math.PI, 0);
+      // Stock
+      if (weaponId !== 'mac10') {
+        addPart(new THREE.BoxGeometry(0.018, 0.052, 0.19), gripMat, 0, 0.002, 0.18);
+      } else {
+        addPart(new THREE.BoxGeometry(0.022, 0.012, 0.11), brightSteelMat, 0, 0.012, 0.09);
+      }
+      // Magazine + Grip
+      if (isCompactGripMag) {
+        addPart(new THREE.BoxGeometry(0.026, 0.09, 0.036), gripMat, 0, -0.052, -0.02, 0.15);
+        addMagPart(new THREE.BoxGeometry(0.02, 0.12, 0.03), accentMat, 0, -0.1, -0.03, 0.15);
+        if (weaponId === 'mp9' || weaponId === 'mp7') {
+          addPart(new THREE.CylinderGeometry(0.011, 0.012, 0.065, 10), gripMat, 0, -0.048, -0.14);
+        }
+      } else {
+        addPart(new THREE.BoxGeometry(0.026, 0.088, 0.034), gripMat, 0, -0.052, 0.04, 0.25);
+        addMagPart(new THREE.BoxGeometry(0.022, 0.165, 0.032), darkSteelMat, 0, -0.095, -0.11, -0.1);
+      }
+      addBoltPart(new THREE.BoxGeometry(0.014, 0.01, 0.045), brightSteelMat, 0.018, 0.018, -0.06);
+      flashZ = muzzleZ - 0.02;
+      flashY = 0.012;
+    }
+  } else if (
+    weaponId === 'nova' ||
+    weaponId === 'mag7' ||
+    weaponId === 'sawedoff' ||
+    weaponId === 'xm1014'
+  ) {
+    // Shotguns (Nova, MAG-7, Sawed-Off, XM1014)
+    const isWood = weaponId === 'sawedoff';
+    const isMagFed = weaponId === 'mag7';
+    const barrelLen = weaponId === 'sawedoff' ? 0.32 : weaponId === 'mag7' ? 0.28 : 0.46;
+    const stockMat = isWood ? secondaryMat : gripMat;
+
+    // Receiver
+    addPart(new THREE.BoxGeometry(0.036, 0.054, 0.23), skinMat, 0, 0.008, -0.02);
+    // Top barrel & under-barrel magazine tube
+    addPart(new THREE.CylinderGeometry(0.0115, 0.0115, barrelLen, 14), darkSteelMat, 0, 0.02, -0.135 - barrelLen * 0.5, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.0105, 0.0105, barrelLen * 0.88, 14), darkSteelMat, 0, -0.004, -0.135 - barrelLen * 0.44, Math.PI / 2);
+    addPart(new THREE.CircleGeometry(0.008, 10), boreVoidMat, 0, 0.02, -0.135 - barrelLen - 0.002, 0, Math.PI, 0);
+
+    // Pump / Handguard (slides on boltGroup for pumps!)
+    if (weaponId === 'xm1014') {
+      addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.22, 12), gripMat, 0, 0.006, -0.25, Math.PI / 2);
+      addPart(new THREE.BoxGeometry(0.02, 0.008, 0.22), darkSteelMat, 0, 0.038, -0.04);
+      addPart(new THREE.BoxGeometry(0.03, 0.088, 0.038), gripMat, 0, -0.045, 0.06, 0.25);
+    } else if (isMagFed) {
+      addBoltPart(new THREE.BoxGeometry(0.038, 0.038, 0.16), accentMat, 0, -0.006, -0.26);
+      addPart(new THREE.BoxGeometry(0.028, 0.095, 0.044), gripMat, 0, -0.052, 0.02, 0.18);
+      addMagPart(new THREE.BoxGeometry(0.022, 0.1, 0.038), darkSteelMat, 0, -0.082, 0.025, 0.18);
+    } else {
+      addBoltPart(new THREE.CylinderGeometry(0.021, 0.021, 0.19, 12), stockMat, 0, -0.004, -0.27, Math.PI / 2);
+      addMagPart(new THREE.CylinderGeometry(0.008, 0.008, 0.055, 10), accentMat, 0, -0.032, -0.04, Math.PI / 2);
+    }
+
+    // Stock
+    if (weaponId !== 'mag7') {
+      addPart(
+        makeProfileGeo(
+          [
+            [-0.32, isWood ? -0.11 : -0.075],
+            [-0.12, -0.018],
+            [-0.12, 0.022],
+            [-0.32, isWood ? -0.045 : 0.004],
+          ],
+          0.03,
+          0.0025
+        ),
+        stockMat,
+        0,
+        0,
+        0
+      );
+    }
+    flashZ = -0.15 - barrelLen;
+    flashY = 0.02;
+  } else if (weaponId === 'negev' || weaponId === 'm249') {
+    // Squad Automatic LMGs (Negev & M249) + Box Mag + Brass Ammo Belt + Bipod
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a024, metalness: 0.85, roughness: 0.24 });
+    materials.push(brassMat);
+
+    // Chunky LMG Receiver + Top Feed Tray Cover
+    addPart(new THREE.BoxGeometry(0.048, 0.074, 0.34), skinMat, 0, 0.012, -0.04);
+    addPart(new THREE.BoxGeometry(0.044, 0.016, 0.22), darkSteelMat, 0, 0.056, -0.01);
+    // Ventilated Heat Shield Barrel Shroud + Heavy Fluted Barrel + Carry Handle
+    addPart(new THREE.BoxGeometry(0.042, 0.044, 0.26), darkSteelMat, 0, 0.012, -0.34);
+    addPart(new THREE.CylinderGeometry(0.011, 0.012, 0.24, 14), darkSteelMat, 0, 0.018, -0.56, Math.PI / 2);
+    addPart(new THREE.CircleGeometry(0.006, 10), boreVoidMat, 0, 0.018, -0.682, 0, Math.PI, 0);
+    // Folded Twin Bipod Legs
+    [-0.026, 0.026].forEach((bx) => {
+      addPart(new THREE.CylinderGeometry(0.006, 0.006, 0.19, 8), darkSteelMat, bx, -0.028, -0.36, Math.PI / 2 + 0.08);
+    });
+    // Stock & Grip
+    addPart(new THREE.BoxGeometry(0.036, 0.078, 0.22), gripMat, 0, -0.005, 0.23);
+    addPart(new THREE.BoxGeometry(0.028, 0.095, 0.036), gripMat, 0, -0.06, 0.05, 0.25);
+    // Massive 100/150-rd Ammo Box + Visible Brass Belt Feeding into Receiver!
+    addMagPart(new THREE.BoxGeometry(0.092, 0.115, 0.125), accentMat, -0.03, -0.082, -0.095);
+    for (let bi = 0; bi < 6; bi++) {
+      addMagPart(
+        new THREE.CylinderGeometry(0.0042, 0.0042, 0.032, 8),
+        brassMat,
+        -0.042 + bi * 0.004,
+        -0.02 + bi * 0.009,
+        -0.095,
+        Math.PI / 2
+      );
+    }
+    addBoltPart(new THREE.CylinderGeometry(0.006, 0.006, 0.036, 8), brightSteelMat, 0.032, 0.024, -0.05, 0, 0, Math.PI / 2);
+    flashZ = -0.7;
+    flashY = 0.018;
+  } else if (
+    weaponId === 'ssg08' ||
+    weaponId === 'scar20' ||
+    weaponId === 'g3sg1' ||
+    weaponId === 'aug' ||
+    weaponId === 'sg553' ||
+    weaponId === 'famas' ||
+    weaponId === 'galil' ||
+    weaponId === 'm4a4'
+  ) {
+    // New Rifles & Scoped Snipers
+    const hasOptic = weaponId === 'ssg08' || weaponId === 'scar20' || weaponId === 'g3sg1' || weaponId === 'aug' || weaponId === 'sg553';
+    const isLongSniper = weaponId === 'ssg08' || weaponId === 'scar20' || weaponId === 'g3sg1';
+    const isBullpup = weaponId === 'famas' || weaponId === 'aug';
+
+    // Receiver
+    addPart(new THREE.BoxGeometry(0.034, 0.052, isBullpup ? 0.44 : 0.29), skinMat, 0, 0.006, isBullpup ? 0.02 : -0.02);
+    // Handguard & Barrel
+    const handLen = isLongSniper ? 0.28 : 0.21;
+    addPart(new THREE.BoxGeometry(0.036, 0.038, handLen), secondaryMat, 0, 0.01, -0.25);
+    const barLen = isLongSniper ? 0.42 : 0.25;
+    const barZ = -0.25 - handLen * 0.5 - barLen * 0.5;
+    addPart(new THREE.CylinderGeometry(0.01, 0.011, barLen, 14), darkSteelMat, 0, 0.014, barZ, Math.PI / 2);
+    const muzZ = -0.25 - handLen * 0.5 - barLen;
+    addPart(new THREE.CylinderGeometry(0.013, 0.013, 0.036, 12), darkSteelMat, 0, 0.014, muzZ + 0.015, Math.PI / 2);
+    addPart(new THREE.CircleGeometry(0.006, 10), boreVoidMat, 0, 0.014, muzZ - 0.004, 0, Math.PI, 0);
+
+    // Stock (for non-bullpups)
+    if (!isBullpup) {
+      addPart(new THREE.BoxGeometry(0.032, 0.072, 0.22), secondaryMat, 0, -0.008, 0.23);
+    }
+
+    // Iconic FAMAS Carry Handle OR Top Optic OR Iron Sights
+    if (weaponId === 'famas') {
+      addPart(new THREE.BoxGeometry(0.024, 0.032, 0.29), darkSteelMat, 0, 0.052, -0.03);
+      addPart(new THREE.BoxGeometry(0.02, 0.016, 0.25), boreVoidMat, 0, 0.044, -0.03);
+    } else if (hasOptic) {
+      const scopeLen = isLongSniper ? 0.27 : 0.16;
+      addPart(new THREE.CylinderGeometry(0.018, 0.021, scopeLen, 16), darkSteelMat, 0, 0.068, -0.03, Math.PI / 2);
+      addPart(new THREE.CircleGeometry(0.016, 14), glassOpticMat, 0, 0.068, -0.03 + scopeLen * 0.5 + 0.001);
+      addPart(new THREE.CircleGeometry(0.018, 14), glassOpticMat, 0, 0.068, -0.03 - scopeLen * 0.5 - 0.001, 0, Math.PI, 0);
+      addPart(new THREE.BoxGeometry(0.02, 0.026, 0.06), darkSteelMat, 0, 0.044, -0.03);
+    } else if (weaponId === 'm4a4') {
+      // M4A4 A-Frame front sight + Picatinny top rail
+      addPart(new THREE.BoxGeometry(0.02, 0.008, 0.4), darkSteelMat, 0, 0.034, -0.08);
+      addPart(new THREE.BoxGeometry(0.012, 0.034, 0.024), darkSteelMat, 0, 0.036, -0.39);
+      addPart(new THREE.CylinderGeometry(0.012, 0.013, 0.085, 10), gripMat, 0, -0.05, -0.25);
+    }
+
+    // Pistol Grip
+    addPart(new THREE.BoxGeometry(0.025, 0.092, 0.034), gripMat, 0, -0.05, isBullpup ? -0.1 : 0.06, 0.25);
+
+    // Magazine
+    const magZ = isBullpup ? 0.14 : -0.11;
+    addMagPart(
+      new THREE.BoxGeometry(0.023, isLongSniper ? 0.095 : 0.155, 0.056),
+      accentMat,
+      0,
+      -0.085,
+      magZ,
+      weaponId === 'galil' || weaponId === 'sg553' ? 0.24 : 0.08
+    );
+
+    // Bolt / Charging Handle
+    addBoltPart(new THREE.BoxGeometry(0.012, 0.012, 0.08), brightSteelMat, 0.02, 0.018, -0.03);
+
+    flashZ = muzZ - 0.02;
+    flashY = 0.014;
   } else {
     // =========================================================================
     // TRUE-TO-LIFE M9 COMBAT BAYONET (Slim 3.5mm Bowie Blade + Fuller + Sawback)
@@ -1407,6 +1975,19 @@ export function buildWeaponModel(
       return;
     }
 
+    const isPistolSlide =
+      weaponId === 'deagle' ||
+      weaponId === 'usps' ||
+      weaponId === 'glock18' ||
+      weaponId === 'p250' ||
+      weaponId === 'dual_berettas' ||
+      weaponId === 'fiveseven' ||
+      weaponId === 'tec9' ||
+      weaponId === 'cz75';
+    const isBoltSniper = weaponId === 'awp' || weaponId === 'ssg08';
+    const isSwingCylinder = weaponId === 'r8';
+    const isRockOutMag = weaponId === 'ak47' || weaponId === 'galil' || weaponId === 'sg553';
+
     if (progress < 0.1) {
       magGroup.visible = true;
       magGroup.position.set(0, 0, 0);
@@ -1415,24 +1996,34 @@ export function buildWeaponModel(
       const t = (progress - 0.1) / 0.24;
       const ease = t * t;
       magGroup.visible = true;
-      magGroup.position.set(
-        0,
-        -0.34 * ease,
-        weaponId === 'deagle' ? 0.085 * ease : weaponId === 'ak47' ? -0.05 * ease : 0
-      );
-      magGroup.rotation.set(weaponId === 'ak47' ? 0.42 * t : 0, 0, 0);
+      if (isSwingCylinder) {
+        magGroup.position.set(-0.045 * ease, 0, 0);
+        magGroup.rotation.set(0, 0, -0.85 * ease);
+      } else {
+        magGroup.position.set(
+          0,
+          -0.34 * ease,
+          isPistolSlide ? 0.085 * ease : isRockOutMag ? -0.05 * ease : 0
+        );
+        magGroup.rotation.set(isRockOutMag ? 0.42 * t : 0, 0, 0);
+      }
     } else if (progress < 0.42) {
-      magGroup.visible = false;
+      magGroup.visible = isSwingCylinder;
     } else if (progress < 0.62) {
       const t = (progress - 0.42) / 0.2;
       const rem = (1 - t) * (1 - t);
       magGroup.visible = true;
-      magGroup.position.set(
-        0,
-        -0.34 * rem,
-        weaponId === 'deagle' ? 0.085 * rem : weaponId === 'ak47' ? -0.05 * rem : 0
-      );
-      magGroup.rotation.set(weaponId === 'ak47' ? 0.38 * rem : 0, 0, 0);
+      if (isSwingCylinder) {
+        magGroup.position.set(-0.045 * rem, 0, 0);
+        magGroup.rotation.set(0, 0, -0.85 * rem);
+      } else {
+        magGroup.position.set(
+          0,
+          -0.34 * rem,
+          isPistolSlide ? 0.085 * rem : isRockOutMag ? -0.05 * rem : 0
+        );
+        magGroup.rotation.set(isRockOutMag ? 0.38 * rem : 0, 0, 0);
+      }
     } else {
       magGroup.visible = true;
       magGroup.position.set(0, 0, 0);
@@ -1448,8 +2039,8 @@ export function buildWeaponModel(
       boltPull = 1 - t * t;
     }
 
-    boltGroup.position.set(0, 0, boltPull * (weaponId === 'deagle' ? 0.068 : 0.105));
-    boltGroup.rotation.set(0, 0, weaponId === 'awp' ? boltPull * 0.65 : 0);
+    boltGroup.position.set(0, 0, boltPull * (isPistolSlide ? 0.068 : 0.105));
+    boltGroup.rotation.set(0, 0, isBoltSniper ? boltPull * 0.65 : 0);
   };
 
   return {

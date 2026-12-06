@@ -5,13 +5,13 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   return {
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
-        disable: process.env.NODE_ENV !== 'production' || process.env.DISABLE_HMR === 'true',
+        disable: command !== 'build' || process.env.DISABLE_HMR === 'true',
         registerType: 'autoUpdate',
         injectRegister: null,
         useCredentials: true,

@@ -1,27 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { GameCanvas } from './components/GameCanvas';
 import { InstallPortal } from './components/InstallPortal';
 import { LobbyScreen } from './components/LobbyScreen';
-import { WinterOpsEventPage } from './components/WinterOpsComponents';
 import {
   CONTROL_LAYOUT_PRESETS,
   DEFAULT_MATCH_CONFIG,
   DEFAULT_SETTINGS,
   DEFAULT_SKINS,
   resolveMapId,
-  WEAPON_SKINS,
 } from './data/gameData';
 import {
+  DEFAULT_WINTER_OPS_STATE,
   loadWinterOpsState,
   saveWinterOpsState,
-  WINTER_DAILY_MISSIONS,
-  WINTER_LOGIN_REWARDS,
+  WINTER_OPS_STORAGE_KEY,
 } from './data/winterOpsData';
 import { mpClient } from './network/multiplayerClient';
 import type {
-  ChristmasAvatarId,
-  ChristmasBannerId,
   EquippedSkins,
   GameSettings,
   MatchConfig,
@@ -29,17 +25,37 @@ import type {
   WinterOpsProgressState,
 } from './types/game';
 import type { RoomStateSnapshot } from './types/multiplayer';
+import {
+  CAREER_PROGRESS_KEY,
+  DEFAULT_CAREER_PROGRESS,
+  hydrateObjectFromPersistentBackups,
+  loadStoredSync,
+  recordCareerProgressDelta,
+  saveStoredPersistent,
+} from './utils/persistentStorage';
 
 type AppView = 'portal' | 'lobby' | 'game';
 
-function loadStored<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return { ...fallback, ...JSON.parse(raw) };
-  } catch {
-    return fallback;
-  }
+function normalizeSettings(raw: GameSettings): GameSettings {
+  const baseLayout = raw.controlLayout?.elements
+    ? {
+        preset: raw.controlLayout.preset || '2finger',
+        elements: {
+          ...CONTROL_LAYOUT_PRESETS['2finger'].elements,
+          ...raw.controlLayout.elements,
+        },
+      }
+    : CONTROL_LAYOUT_PRESETS['2finger'];
+
+  return {
+    ...DEFAULT_SETTINGS,
+    ...raw,
+    snowEnabled: raw.snowEnabled ?? false,
+    christmasMusicEnabled: raw.christmasMusicEnabled ?? false,
+    lobbyMusicEnabled: raw.lobbyMusicEnabled ?? true,
+    graphicsQuality: raw.graphicsQuality || 'auto',
+    controlLayout: baseLayout,
+  };
 }
 
 function getInviteRoomFromUrl(): string | null {
@@ -67,39 +83,55 @@ export default function App() {
   });
 
   const [matchConfig, setMatchConfig] = useState<MatchConfig>(() => {
-    const stored = loadStored('strike16_match', DEFAULT_MATCH_CONFIG);
+    const stored = loadStoredSync('strike16_match', DEFAULT_MATCH_CONFIG);
     return { ...stored, mapId: resolveMapId(stored.mapId) };
   });
   const [equippedSkins, setEquippedSkins] = useState<EquippedSkins>(() =>
-    loadStored('strike16_skins', DEFAULT_SKINS)
+    loadStoredSync('strike16_skins', DEFAULT_SKINS)
   );
-  const [settings, setSettings] = useState<GameSettings>(() => {
-    const stored = loadStored('strike16_settings', DEFAULT_SETTINGS);
-    if (!stored.controlLayout?.elements) {
-      return { ...stored, controlLayout: CONTROL_LAYOUT_PRESETS['2finger'] };
-    }
-    return {
-      ...stored,
-      snowEnabled: stored.snowEnabled ?? true,
-      christmasMusicEnabled: stored.christmasMusicEnabled ?? true,
-      controlLayout: {
-        preset: stored.controlLayout.preset || '2finger',
-        elements: {
-          ...CONTROL_LAYOUT_PRESETS['2finger'].elements,
-          ...stored.controlLayout.elements,
-        },
-      },
-    };
-  });
+  const [settings, setSettings] = useState<GameSettings>(() =>
+    normalizeSettings(loadStoredSync('strike16_settings', DEFAULT_SETTINGS))
+  );
 
   const [winterOpsState, setWinterOpsState] = useState<WinterOpsProgressState>(() =>
     loadWinterOpsState()
   );
-  const [showWinterOps, setShowWinterOps] = useState(false);
+
+  const userEditedRef = useRef({ match: false, skins: false, settings: false, progress: false });
 
   const [activeMpRoom, setActiveMpRoom] = useState<RoomStateSnapshot | null>(null);
   const [playingMpRoom, setPlayingMpRoom] = useState<RoomStateSnapshot | null>(null);
-  const [showBleachersModal, setShowBleachersModal] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [mRes, sRes, stRes, wRes] = await Promise.all([
+        hydrateObjectFromPersistentBackups('strike16_match', DEFAULT_MATCH_CONFIG),
+        hydrateObjectFromPersistentBackups('strike16_skins', DEFAULT_SKINS),
+        hydrateObjectFromPersistentBackups('strike16_settings', DEFAULT_SETTINGS),
+        hydrateObjectFromPersistentBackups(WINTER_OPS_STORAGE_KEY, DEFAULT_WINTER_OPS_STATE),
+      ]);
+      await hydrateObjectFromPersistentBackups(CAREER_PROGRESS_KEY, DEFAULT_CAREER_PROGRESS);
+      if (!active) return;
+
+      if (mRes.restored && !userEditedRef.current.match) {
+        setMatchConfig({ ...mRes.value, mapId: resolveMapId(mRes.value.mapId) });
+      }
+      if (sRes.restored && !userEditedRef.current.skins) {
+        setEquippedSkins(sRes.value);
+      }
+      if (stRes.restored && !userEditedRef.current.settings) {
+        setSettings(normalizeSettings(stRes.value));
+      }
+      if (wRes.restored && !userEditedRef.current.progress) {
+        setWinterOpsState(loadWinterOpsState());
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     mpClient.connect();
@@ -120,125 +152,73 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('strike16_match', JSON.stringify(matchConfig));
-    } catch {
-      // ignore storage quota errors
-    }
+    saveStoredPersistent('strike16_match', matchConfig);
   }, [matchConfig]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('strike16_skins', JSON.stringify(equippedSkins));
-    } catch {
-      // ignore
-    }
+    saveStoredPersistent('strike16_skins', equippedSkins);
   }, [equippedSkins]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('strike16_settings', JSON.stringify(settings));
-    } catch {
-      // ignore
-    }
+    saveStoredPersistent('strike16_settings', settings);
   }, [settings]);
 
   useEffect(() => {
     saveWinterOpsState(winterOpsState);
   }, [winterOpsState]);
 
-  // Winter Ops 2026 — Procedural Christmas Music in Main Menu & Lobby (pauses during active combat)
   useEffect(() => {
     soundEngine.setVolume(settings.volume);
-    soundEngine.setChristmasMusicEnabled(settings.christmasMusicEnabled);
-    if (view === 'game' || !settings.christmasMusicEnabled) {
-      soundEngine.stopChristmasMusic();
-      return;
-    }
+    soundEngine.setChristmasMusicEnabled(false);
+    soundEngine.stopChristmasMusic();
+    soundEngine.setLobbyMusicEnabled(settings.lobbyMusicEnabled !== false);
+  }, [settings.volume, settings.lobbyMusicEnabled]);
 
-    soundEngine.startChristmasMusic();
-    const resumeOnGesture = () => {
-      if (settings.christmasMusicEnabled) {
-        soundEngine.startChristmasMusic();
-      }
-    };
-    window.addEventListener('pointerdown', resumeOnGesture, { once: true });
-    window.addEventListener('keydown', resumeOnGesture, { once: true });
+  useEffect(() => {
+    if (view === 'lobby') {
+      soundEngine.startLobbyMusic();
+    } else {
+      soundEngine.stopLobbyMusic();
+    }
     return () => {
-      window.removeEventListener('pointerdown', resumeOnGesture);
-      window.removeEventListener('keydown', resumeOnGesture);
+      soundEngine.stopLobbyMusic();
     };
-  }, [view, settings.christmasMusicEnabled, settings.volume]);
+  }, [view]);
+
+  const updateMatchConfig = useCallback((next: MatchConfig) => {
+    userEditedRef.current.match = true;
+    setMatchConfig(next);
+  }, []);
+
+  const updateSettings = useCallback((next: GameSettings) => {
+    userEditedRef.current.settings = true;
+    setSettings(next);
+  }, []);
 
   const handleEquipSkin = (weaponId: WeaponId, skinId: string) => {
+    userEditedRef.current.skins = true;
     setEquippedSkins((prev) => ({ ...prev, [weaponId]: skinId }));
-  };
-
-  const handleClaimLoginDay = (day: number) => {
-    const reward = WINTER_LOGIN_REWARDS.find((r) => r.day === day);
-    if (!reward) return;
-    setWinterOpsState((prev) => {
-      if (day > prev.unlockedLoginDays || prev.claimedLoginDays.includes(day)) return prev;
-      const unlockedAvatars = reward.unlockAvatarId
-        ? Array.from(new Set<ChristmasAvatarId>([...prev.unlockedAvatars, reward.unlockAvatarId]))
-        : prev.unlockedAvatars;
-      const unlockedBanners = reward.unlockBannerId
-        ? Array.from(new Set<ChristmasBannerId>([...prev.unlockedBanners, reward.unlockBannerId]))
-        : prev.unlockedBanners;
-      return {
-        ...prev,
-        claimedLoginDays: [...prev.claimedLoginDays, day],
-        unlockedAvatars,
-        unlockedBanners,
-        equippedAvatarId: reward.unlockAvatarId || prev.equippedAvatarId,
-        equippedBannerId: reward.unlockBannerId || prev.equippedBannerId,
-        eventPoints: prev.eventPoints + reward.rewardPoints,
-      };
-    });
-    if (reward.unlockSkinId) {
-      const skinMeta = WEAPON_SKINS.find((s) => s.id === reward.unlockSkinId);
-      if (skinMeta) {
-        handleEquipSkin(skinMeta.weaponId, skinMeta.id);
-      }
-    }
-  };
-
-  const handleClaimMission = (missionId: string) => {
-    const mission = WINTER_DAILY_MISSIONS.find((m) => m.id === missionId);
-    if (!mission) return;
-    setWinterOpsState((prev) => {
-      if (
-        prev.claimedMissionIds.includes(missionId) ||
-        (prev.missionCounters[mission.metric] || 0) < mission.target
-      ) {
-        return prev;
-      }
-      const unlockedAvatars = mission.unlockAvatarId
-        ? Array.from(new Set<ChristmasAvatarId>([...prev.unlockedAvatars, mission.unlockAvatarId]))
-        : prev.unlockedAvatars;
-      const unlockedBanners = mission.unlockBannerId
-        ? Array.from(new Set<ChristmasBannerId>([...prev.unlockedBanners, mission.unlockBannerId]))
-        : prev.unlockedBanners;
-      return {
-        ...prev,
-        claimedMissionIds: [...prev.claimedMissionIds, missionId],
-        unlockedAvatars,
-        unlockedBanners,
-        equippedAvatarId: mission.unlockAvatarId || prev.equippedAvatarId,
-        equippedBannerId: mission.unlockBannerId || prev.equippedBannerId,
-        eventPoints: prev.eventPoints + mission.rewardPoints,
-      };
-    });
   };
 
   const handleWinterOpsProgress = useCallback(
     (delta: {
       kills?: number;
+      deaths?: number;
       headshots?: number;
       c4Actions?: number;
       matchesWon?: number;
       mapsPlayed?: number;
     }) => {
+      userEditedRef.current.progress = true;
+      recordCareerProgressDelta({
+        totalKills: delta.kills || 0,
+        totalDeaths: delta.deaths || 0,
+        totalHeadshots: delta.headshots || 0,
+        c4Plants: delta.c4Actions || 0,
+        matchesWon: delta.matchesWon || 0,
+        matchesPlayed: delta.mapsPlayed || 0,
+        lastPlayedMap: matchConfig.mapId,
+      });
       setWinterOpsState((prev) => ({
         ...prev,
         missionCounters: {
@@ -250,20 +230,10 @@ export default function App() {
         },
       }));
     },
-    []
+    [matchConfig.mapId]
   );
 
-  const claimableEventCount =
-    WINTER_LOGIN_REWARDS.filter(
-      (r) =>
-        r.day <= winterOpsState.unlockedLoginDays &&
-        !winterOpsState.claimedLoginDays.includes(r.day)
-    ).length +
-    WINTER_DAILY_MISSIONS.filter(
-      (m) =>
-        (winterOpsState.missionCounters[m.metric] || 0) >= m.target &&
-        !winterOpsState.claimedMissionIds.includes(m.id)
-    ).length;
+  const claimableEventCount = 0;
 
   const [startInSpectator, setStartInSpectator] = useState(false);
 
@@ -297,7 +267,7 @@ export default function App() {
         equippedSkins={equippedSkins}
         equippedAvatarId={winterOpsState.equippedAvatarId}
         settings={settings}
-        onChangeSettings={setSettings}
+        onChangeSettings={updateSettings}
         onWinterOpsProgress={handleWinterOpsProgress}
         onExitToLobby={() => {
           if (playingMpRoom) {
@@ -316,11 +286,11 @@ export default function App() {
       {view === 'lobby' ? (
         <LobbyScreen
           matchConfig={matchConfig}
-          onChangeMatchConfig={setMatchConfig}
+          onChangeMatchConfig={updateMatchConfig}
           equippedSkins={equippedSkins}
           onEquipSkin={handleEquipSkin}
           settings={settings}
-          onChangeSettings={setSettings}
+          onChangeSettings={updateSettings}
           onStartMatch={(spectator) => {
             setStartInSpectator(Boolean(spectator));
             setPlayingMpRoom(null);
@@ -331,36 +301,18 @@ export default function App() {
           inviteRoomCode={inviteRoomCode}
           onStartMultiplayerMatch={handleStartMultiplayerMatch}
           winterOpsState={winterOpsState}
-          onOpenWinterOps={() => setShowWinterOps(true)}
+          onOpenWinterOps={() => {}}
           claimableEventCount={claimableEventCount}
         />
       ) : (
         <InstallPortal
           onLaunchGame={() => setView('lobby')}
           settings={settings}
-          onChangeSettings={setSettings}
-          onOpenWinterOps={() => setShowWinterOps(true)}
+          onChangeSettings={updateSettings}
+          onOpenWinterOps={() => {}}
           claimableEventCount={claimableEventCount}
         />
       )}
-
-      <WinterOpsEventPage
-        open={showWinterOps}
-        onClose={() => setShowWinterOps(false)}
-        winterOpsState={winterOpsState}
-        equippedSkins={equippedSkins}
-        settings={settings}
-        onChangeSettings={setSettings}
-        onClaimLoginDay={handleClaimLoginDay}
-        onClaimMission={handleClaimMission}
-        onEquipSkin={handleEquipSkin}
-        onEquipAvatar={(equippedAvatarId) =>
-          setWinterOpsState((prev) => ({ ...prev, equippedAvatarId }))
-        }
-        onEquipBanner={(equippedBannerId) =>
-          setWinterOpsState((prev) => ({ ...prev, equippedBannerId }))
-        }
-      />
     </>
   );
 }

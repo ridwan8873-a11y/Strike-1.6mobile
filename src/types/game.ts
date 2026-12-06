@@ -5,18 +5,70 @@ export type GameMode = 'bomb' | 'deathmatch';
 export type MapId = 'sandstorm' | 'kasbah' | 'jade_ruins' | 'frostbite' | 'terminal' | 'hangar_nexus';
 
 export type WeaponId =
-  | 'ak47'
-  | 'm4a1'
-  | 'awp'
+  // Equipment / Special
+  | 'zeus'
+  // Pistols (Secondary)
+  | 'usps'
+  | 'glock18'
+  | 'p250'
+  | 'dual_berettas'
+  | 'fiveseven'
+  | 'tec9'
+  | 'cz75'
+  | 'r8'
   | 'deagle'
+  // SMGs
+  | 'ump45'
+  | 'mp9'
+  | 'mac10'
+  | 'ppbizon'
+  | 'mp7'
+  | 'mp5sd'
+  | 'p90'
+  // Mid-Tier (Shotguns, Scout & LMGs)
+  | 'nova'
+  | 'mag7'
+  | 'sawedoff'
+  | 'xm1014'
+  | 'ssg08'
+  | 'negev'
+  | 'm249'
+  // Rifles & Snipers
+  | 'famas'
+  | 'galil'
+  | 'm4a1'
+  | 'm4a4'
+  | 'ak47'
+  | 'aug'
+  | 'sg553'
+  | 'awp'
+  | 'scar20'
+  | 'g3sg1'
+  // Melee, Bomb & Grenades
   | 'knife'
   | 'c4'
   | 'hegrenade'
   | 'flashbang'
   | 'smoke'
-  | 'molotov';
+  | 'molotov'
+  | 'incendiary'
+  | 'decoy';
 
-export type UtilityWeaponId = 'hegrenade' | 'flashbang' | 'smoke' | 'molotov';
+export type UtilityWeaponId =
+  | 'hegrenade'
+  | 'flashbang'
+  | 'smoke'
+  | 'molotov'
+  | 'incendiary'
+  | 'decoy';
+
+export type BuyCategoryId =
+  | 'equipment'
+  | 'pistols'
+  | 'smgs'
+  | 'mid_tier'
+  | 'rifles'
+  | 'grenades';
 
 export type BotDifficulty = 'easy' | 'normal' | 'hard';
 
@@ -82,6 +134,7 @@ export interface WeaponConfig {
   name: string;
   shortName: string;
   slot: 'primary' | 'secondary' | 'melee' | 'bomb' | 'utility';
+  category?: BuyCategoryId;
   damage: number;
   headshotMultiplier: number;
   fireRateMs: number;
@@ -94,6 +147,10 @@ export interface WeaponConfig {
   range: number;
   automatic: boolean;
   hasScope?: boolean;
+  scopeFov?: number;
+  pellets?: number;
+  suppressed?: boolean;
+  moveSpeed?: number;
 }
 
 export interface MapInfo {
@@ -117,6 +174,8 @@ export interface MatchConfig {
   targetRounds: number;
 }
 
+export type GraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
+
 export interface GameSettings {
   sensitivity: number;
   volume: number;
@@ -124,7 +183,21 @@ export interface GameSettings {
   autoShootOnTarget: boolean;
   snowEnabled: boolean;
   christmasMusicEnabled: boolean;
+  lobbyMusicEnabled?: boolean;
+  graphicsQuality?: GraphicsQuality;
   controlLayout: ControlLayoutConfig;
+}
+
+export interface PlayerCareerProgress {
+  totalKills: number;
+  totalDeaths: number;
+  totalHeadshots: number;
+  matchesPlayed: number;
+  matchesWon: number;
+  c4Plants: number;
+  c4Defuses: number;
+  lastPlayedMap: MapId;
+  updatedAt: number;
 }
 
 export type ChristmasAvatarId =
@@ -218,8 +291,13 @@ export interface HudSnapshot {
   freezeTimeSec: number;
   hp: number;
   armor: number;
+  hasHelmet: boolean;
+  hasDefuseKit: boolean;
+  hasZeus: boolean;
   cash: number;
   weaponId: WeaponId;
+  primaryId: WeaponId;
+  secondaryId: WeaponId;
   hasC4: boolean;
   skinName: string;
   ammoInMag: number;

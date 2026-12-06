@@ -51,6 +51,21 @@ export interface RoomMember {
   pitch: number;
 }
 
+export interface MpChatMessage {
+  id: string;
+  clientMsgId: string;
+  senderId: string;
+  senderName: string;
+  senderTeam: TeamId;
+  kind: 'text' | 'voice';
+  text?: string;
+  audioBase64?: string;
+  mimeType?: string;
+  durationMs?: number;
+  scope?: 'all' | 'team';
+  timestamp: number;
+}
+
 export interface RoomStateSnapshot {
   code: string;
   name: string;
@@ -65,6 +80,7 @@ export interface RoomStateSnapshot {
   targetKills: number;
   status: RoomStatus;
   members: RoomMember[];
+  recentChat?: MpChatMessage[];
   roundNumber: number;
   ctScore: number;
   tScore: number;
@@ -84,7 +100,7 @@ export interface RemoteBotState {
   id: string;
   name: string;
   team: TeamId;
-  weaponId: 'ak47' | 'm4a1' | 'awp';
+  weaponId: WeaponId;
   hp: number;
   alive: boolean;
   x: number;
@@ -141,7 +157,7 @@ export interface MpHitBotEvent {
 }
 
 export type ClientToServerMessage =
-  | { type: 'mp:ping' }
+  | { type: 'mp:ping'; ts?: number }
   | { type: 'room:list' }
   | {
       type: 'room:create';
@@ -185,6 +201,16 @@ export type ClientToServerMessage =
     }
   | { type: 'room:start' }
   | {
+      type: 'mp:chat_send';
+      clientMsgId: string;
+      kind: 'text' | 'voice';
+      text?: string;
+      audioBase64?: string;
+      mimeType?: string;
+      durationMs?: number;
+      scope?: 'all' | 'team';
+    }
+  | {
       type: 'mp:player_update';
       x: number;
       y: number;
@@ -205,6 +231,7 @@ export type ClientToServerMessage =
       targetId: string;
       weaponId: WeaponId;
       part: 'head' | 'body';
+      pelletCount?: number;
     }
   | {
       type: 'mp:take_damage';
@@ -245,7 +272,7 @@ export type ClientToServerMessage =
   | { type: 'mp:bot_round_check'; aliveCTBots: number; aliveTBots: number };
 
 export type ServerToClientMessage =
-  | { type: 'mp:pong' }
+  | { type: 'mp:pong'; ts?: number; serverTime?: number }
   | { type: 'welcome'; clientId: string }
   | { type: 'error'; message: string }
   | { type: 'room:list'; rooms: RoomSummary[] }
@@ -253,6 +280,7 @@ export type ServerToClientMessage =
   | { type: 'room:state'; room: RoomStateSnapshot }
   | { type: 'room:left' }
   | { type: 'room:resume_failed'; code: string }
+  | { type: 'mp:chat_message'; message: MpChatMessage }
   | { type: 'mp:match_started'; room: RoomStateSnapshot }
   | { type: 'mp:round_start'; room: RoomStateSnapshot; tRoundSite: 'A' | 'B' }
   | { type: 'mp:round_go' }

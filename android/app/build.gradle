@@ -1,5 +1,19 @@
 apply plugin: 'com.android.application'
 
+def resolvedVersionCode = project.hasProperty('versionCode')
+    ? project.property('versionCode').toString().toInteger()
+    : (System.getenv('ANDROID_VERSION_CODE')?.trim() ? System.getenv('ANDROID_VERSION_CODE').toInteger() : 4)
+
+def resolvedVersionName = project.hasProperty('versionName')
+    ? project.property('versionName').toString()
+    : (System.getenv('ANDROID_VERSION_NAME')?.trim() ?: "1.2.0")
+
+def releaseStoreFilePath = System.getenv('RELEASE_STORE_FILE')?.trim() ?: (project.findProperty('RELEASE_STORE_FILE') ?: 'release.keystore')
+def releaseStorePassword = System.getenv('RELEASE_STORE_PASSWORD') ?: (project.findProperty('RELEASE_STORE_PASSWORD') ?: '')
+def releaseKeyAlias = System.getenv('RELEASE_KEY_ALIAS') ?: (project.findProperty('RELEASE_KEY_ALIAS') ?: '')
+def releaseKeyPassword = System.getenv('RELEASE_KEY_PASSWORD') ?: (project.findProperty('RELEASE_KEY_PASSWORD') ?: '')
+def hasReleaseKeystore = file(releaseStoreFilePath).exists() && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
 android {
     namespace "com.prafka.strike16mobile"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +21,8 @@ android {
         applicationId "com.prafka.strike16mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.2"
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -18,11 +32,24 @@ android {
     }
     signingConfigs {
         debug {
-            storeFile file('debug.keystore')
-            storeType 'PKCS12'
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+            if (file('debug.keystore').exists()) {
+                storeFile file('debug.keystore')
+                storeType 'PKCS12'
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+        release {
+            if (hasReleaseKeystore) {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
         }
     }
     buildTypes {
@@ -31,13 +58,15 @@ android {
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
     applicationVariants.all { variant ->
         variant.outputs.all {
-            outputFileName = "Strike-1.6-Mobile-v1.2.apk"
+            outputFileName = "Strike-1.6-Mobile-v${variant.versionName}-${variant.buildType.name}.apk"
         }
     }
 }

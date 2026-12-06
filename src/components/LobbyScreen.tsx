@@ -5,14 +5,11 @@ import {
   ChevronRight,
   Crosshair,
   Eye,
-  Gift,
   Maximize2,
-  Music,
   Play,
   RotateCw,
   Settings,
   Shield,
-  Snowflake,
   Sparkles,
   Users,
   Volume2,
@@ -117,6 +114,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   const handleStart = async (startAsSpectator = false) => {
     soundEngine.playUiClick();
+    soundEngine.stopLobbyMusic();
     await requestLandscapeFullscreen();
     onStartMatch(startAsSpectator);
   };
@@ -135,7 +133,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <LandscapeGuard>
-      <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b111b] text-slate-100">
+      <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[#0b111b] text-slate-100">
         {/* Full-screen 3D Operative + Tactical Hangar Stage */}
         <div className="absolute inset-0 z-0">
           <LobbyCharacter3D
@@ -150,8 +148,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-[#070b12]/60 via-transparent to-[#070b12]/60" />
         <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-[#070b12]/55 via-transparent to-[#070b12]/65" />
 
-        {/* Clean Single-Row Navigation Header */}
-        <header className="relative z-20 flex h-13 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#090e17]/80 px-3 backdrop-blur-md sm:px-5">
+        {/* Clean Single-Row Navigation Header with safe top clearance from phone status bar */}
+        <header className="relative z-20 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#090e17]/90 pt-[max(env(safe-area-inset-top,0px),22px)] pr-[max(env(safe-area-inset-right,0px),14px)] pb-2 pl-[max(env(safe-area-inset-left,0px),14px)] sm:pr-5 sm:pl-5">
           {/* Left: Back + Operative Profile */}
           <div className="flex items-center gap-2.5">
             <button
@@ -166,25 +164,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <span className="hidden sm:inline">Menu</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                onOpenWinterOps();
-              }}
-              className="flex h-9 items-center gap-2 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 text-left transition hover:border-amber-400/40 whitespace-nowrap"
-              title="Profil & Event Winter Ops"
+            <div
+              className="flex h-9 items-center gap-2 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 text-left whitespace-nowrap"
+              title="Profil Operative"
             >
               <ChristmasAvatarBadge avatarId={winterOpsState.equippedAvatarId} size="sm" />
               <div className="leading-tight">
                 <div className="font-display text-xs font-bold text-white">
                   {matchConfig.playerName}
                 </div>
-                <div className={`text-[10px] font-medium tabular-nums ${equippedBanner.accentTextClass}`}>
-                  {winterOpsState.eventPoints} PTS
+                <div className="text-[10px] font-medium text-amber-300">
+                  {matchConfig.team === 'CT' ? 'Counter-Terrorist' : 'Terrorist'}
                 </div>
               </div>
-            </button>
+            </div>
           </div>
 
           {/* Center: Clean Segmented Primary Navigation */}
@@ -223,7 +216,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             })}
           </nav>
 
-          {/* Right: Version Badge, MP3 Music Toggle, Winter Event & Fullscreen */}
+          {/* Right: Version Badge & Fullscreen */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -239,45 +232,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                onChangeSettings({
-                  ...settings,
-                  christmasMusicEnabled: !settings.christmasMusicEnabled,
-                });
-              }}
-              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition whitespace-nowrap ${
-                settings.christmasMusicEnabled
-                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-white/12 bg-white/5 text-slate-400'
-              }`}
-              title="Putar / Jeda Lagu MP3 Bleachers"
-            >
-              <Music className={`h-3.5 w-3.5 ${settings.christmasMusicEnabled ? 'animate-pulse text-emerald-400' : ''}`} />
-              <span className="hidden lg:inline text-[11px]">
-                {settings.christmasMusicEnabled ? 'Bleachers MP3: ON' : 'Musik: OFF'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                onOpenWinterOps();
-              }}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20 whitespace-nowrap"
-            >
-              <Gift className="h-3.5 w-3.5 text-amber-300" />
-              <span className="hidden md:inline">Event</span>
-              {claimableEventCount > 0 && (
-                <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950 tabular-nums">
-                  {claimableEventCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
               onClick={requestLandscapeFullscreen}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white"
               aria-label="Layar Penuh"
@@ -289,11 +243,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </header>
 
         {/* Main Content Area: Clean Left Panel, Open Center, Anchored Right Action Stack */}
-        <main className="pointer-events-none relative z-20 flex-1 overflow-hidden px-3 py-3 sm:px-5 sm:py-4">
+        <main className="pointer-events-none relative z-20 flex-1 overflow-hidden pt-2.5 pr-[max(env(safe-area-inset-right,0px),14px)] pb-[max(env(safe-area-inset-bottom,0px),10px)] pl-[max(env(safe-area-inset-left,0px),14px)] sm:px-5 sm:py-3.5">
           {tab === 'match' && (
             <div className="flex h-full items-stretch justify-between gap-3">
               {/* Left Tactical Panel (Single Cohesive Card — Zero Stacked Box Soup) */}
-              <aside className="pointer-events-auto flex w-52 flex-col justify-between rounded-xl border border-white/12 bg-[#0a1019]/82 p-3 shadow-2xl backdrop-blur-md sm:w-60">
+              <aside className="pointer-events-auto flex w-52 flex-col justify-between overflow-y-auto rounded-xl border border-white/12 bg-[#0a1019]/88 p-2.5 shadow-2xl sm:w-60 sm:p-3">
                 {/* Match & Team Controls */}
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between">
@@ -431,14 +385,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
 
               {/* Right Action Dock: Map Card + Primary Play CTA + Secondary Spectator */}
-              <div className="pointer-events-auto flex w-56 flex-col justify-end gap-2.5 sm:w-64">
+              <div className="pointer-events-auto flex w-56 flex-col justify-end gap-2 sm:w-64 sm:gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playUiClick();
                     setShowMapModal(true);
                   }}
-                  className="group flex w-full items-center justify-between rounded-xl border border-white/12 bg-[#0a1019]/84 p-2.5 shadow-2xl backdrop-blur-md transition hover:border-amber-400/50"
+                  className="group flex w-full items-center justify-between rounded-xl border border-white/12 bg-[#0a1019]/88 p-2.5 shadow-2xl transition hover:border-amber-400/50"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
                     <img
@@ -462,16 +416,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => handleStart(false)}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#facc15] font-display text-base font-black tracking-wide text-slate-950 shadow-2xl transition hover:bg-[#eab308] active:scale-[0.98] whitespace-nowrap"
+                  className="flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-[#facc15] px-4 font-display text-base font-black tracking-wider text-slate-950 shadow-2xl transition hover:bg-[#eab308] active:scale-[0.98] whitespace-nowrap sm:h-12"
                 >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>MAIN · {activeMap.name}</span>
+                  <Play className="h-4 w-4 shrink-0 fill-current" />
+                  <span>MAIN</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleStart(true)}
-                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#0a1019]/75 text-xs font-semibold text-slate-300 backdrop-blur-md transition hover:border-white/25 hover:text-white active:scale-[0.98] whitespace-nowrap"
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-[#0a1019]/84 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:text-white active:scale-[0.98] whitespace-nowrap"
                 >
                   <Eye className="h-3.5 w-3.5 text-slate-400" />
                   <span>Mode Spectator (Free-Fly)</span>
@@ -590,42 +544,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <div className="pointer-events-auto mx-auto max-h-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/95 p-5 shadow-2xl backdrop-blur-md">
               <div className="mb-4 border-b border-white/10 pb-4">
                 <div className="font-display text-sm font-bold text-white">
-                  Suasana & Audio Lobi
-                </div>
-                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onChangeSettings({ ...settings, snowEnabled: !settings.snowEnabled });
-                    }}
-                    className={`flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-bold transition ${
-                      settings.snowEnabled
-                        ? 'border-sky-400/60 bg-sky-500/20 text-white'
-                        : 'border-white/15 bg-black/30 text-slate-300'
-                    }`}
-                  >
-                    <Snowflake className="h-4 w-4" />
-                    <span>Efek Salju 3D: {settings.snowEnabled ? 'AKTIF' : 'NONAKTIF'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onChangeSettings({
-                        ...settings,
-                        christmasMusicEnabled: !settings.christmasMusicEnabled,
-                      });
-                    }}
-                    className={`flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-bold transition ${
-                      settings.christmasMusicEnabled
-                        ? 'border-emerald-400/60 bg-emerald-600/25 text-white'
-                        : 'border-white/15 bg-black/30 text-slate-300'
-                    }`}
-                  >
-                    <Music className="h-4 w-4" />
-                    <span>Musik Lobi: {settings.christmasMusicEnabled ? 'AKTIF' : 'NONAKTIF'}</span>
-                  </button>
+                  Kontrol &amp; Audio Game
                 </div>
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -700,23 +619,71 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onChangeSettings({
-                        ...settings,
-                        autoShootOnTarget: !settings.autoShootOnTarget,
-                      });
-                    }}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                      settings.autoShootOnTarget
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                        : 'border-white/15 bg-white/5 text-slate-300'
-                    }`}
-                  >
-                    Auto-Fire: {settings.autoShootOnTarget ? 'AKTIF' : 'NONAKTIF'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/30 px-2 py-1">
+                      <span className="text-[11px] font-semibold text-slate-300">Grafis:</span>
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['low', 'Rendah'],
+                          ['medium', 'Sedang'],
+                          ['high', 'Tinggi'],
+                        ] as const
+                      ).map(([qVal, qLabel]) => (
+                        <button
+                          key={qVal}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            onChangeSettings({ ...settings, graphicsQuality: qVal });
+                          }}
+                          className={`rounded px-2 py-0.5 text-[11px] font-bold transition ${
+                            (settings.graphicsQuality || 'auto') === qVal
+                              ? 'bg-sky-400 text-slate-950'
+                              : 'text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          {qLabel}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onChangeSettings({
+                          ...settings,
+                          autoShootOnTarget: !settings.autoShootOnTarget,
+                        });
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                        settings.autoShootOnTarget
+                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                          : 'border-white/15 bg-white/5 text-slate-300'
+                      }`}
+                    >
+                      Auto-Fire: {settings.autoShootOnTarget ? 'AKTIF' : 'NONAKTIF'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onChangeSettings({
+                          ...settings,
+                          lobbyMusicEnabled: !(settings.lobbyMusicEnabled ?? true),
+                        });
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                        (settings.lobbyMusicEnabled ?? true)
+                          ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                          : 'border-white/15 bg-white/5 text-slate-300'
+                      }`}
+                    >
+                      Musik Lobi: {(settings.lobbyMusicEnabled ?? true) ? 'AKTIF' : 'NONAKTIF'}
+                    </button>
+                  </div>
                 </div>
               </div>
               <ControlLayoutEditor
@@ -938,6 +905,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           onClose={() => setShowMpModal(false)}
           onMatchStarted={async (room) => {
             setShowMpModal(false);
+            soundEngine.stopLobbyMusic();
             await requestLandscapeFullscreen();
             onStartMultiplayerMatch(room);
           }}

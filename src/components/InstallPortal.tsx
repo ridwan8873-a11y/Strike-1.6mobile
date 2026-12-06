@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  Crosshair,
   Download,
   ExternalLink,
-  Gift,
   MoreVertical,
-  Music,
   Play,
   Share,
-  Snowflake,
   WifiOff,
 } from 'lucide-react';
 import { APP_ICON_URL, APP_VERSION, HERO_IMAGE_URL, MAPS, WEAPON_SKINS } from '../data/gameData';
@@ -70,19 +68,19 @@ export const InstallPortal: React.FC<InstallPortalProps> = ({
   };
 
   const featuredSkins = WEAPON_SKINS.filter((s) =>
-    ['ak_candy_cane', 'm4_winter_frost', 'awp_north_pole', 'knife_icicle'].includes(s.id)
+    ['ak_redline', 'm4_asiimov', 'awp_dragon_lore', 'knife_fade'].includes(s.id)
   );
 
   return (
     <div className="min-h-screen bg-[#0e1513] text-[#f1f5f2]">
-      {/* Strict 3-Zone Top Bar with Winter Ops 2026 Trim */}
-      <header className="sticky top-0 z-30 border-b border-amber-400/25 bg-gradient-to-r from-[#3f1114] via-[#10291b] to-[#11191d] px-5 py-3.5 sm:px-8">
+      {/* Strict 3-Zone Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#101613]/95 px-5 py-3.5 backdrop-blur-md sm:px-8">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 sm:gap-8">
           <a
             href="#top"
             className="flex items-center gap-2 font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            <Snowflake className="h-4 w-4 text-amber-300" />
+            <Crosshair className="h-4 w-4 text-amber-400" />
             <span>Strike 1.6 Mobile</span>
             <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-hud text-[10px] font-bold text-sky-300">
               v{APP_VERSION}
@@ -97,25 +95,11 @@ export const InstallPortal: React.FC<InstallPortalProps> = ({
               Cara Pasang
             </a>
             <a href="#map" className="hover:text-amber-300 transition-colors whitespace-nowrap shrink-0">
-              Map & Skin Natal
+              Map &amp; Armory
             </a>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenWinterOps}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-300/60 bg-red-800/80 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-700 whitespace-nowrap shrink-0"
-            >
-              <Gift className="h-3.5 w-3.5 text-amber-300" />
-              <span>WINTER OPS 2026</span>
-              {claimableEventCount > 0 && (
-                <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950 tabular-nums">
-                  {claimableEventCount}
-                </span>
-              )}
-            </button>
-
             <button
               type="button"
               onClick={onLaunchGame}
@@ -126,46 +110,6 @@ export const InstallPortal: React.FC<InstallPortalProps> = ({
           </div>
         </div>
       </header>
-
-      {/* Seasonal Winter Ops 2026 Strip */}
-      <div className="border-b border-emerald-500/25 bg-gradient-to-r from-red-950/75 via-emerald-950/75 to-[#101815] px-5 py-2 sm:px-8">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="font-semibold text-amber-200">
-            WINTER OPS 2026 — CHRISTMAS EVENT · Dekorasi Natal di Sandstorm, Kasbah, Jade Ruins &amp; Frostbite
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onChangeSettings({ ...settings, snowEnabled: !settings.snowEnabled })}
-              className={`flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold transition whitespace-nowrap ${
-                settings.snowEnabled
-                  ? 'border-sky-300/60 bg-sky-500/20 text-white'
-                  : 'border-white/15 bg-black/30 text-stone-300'
-              }`}
-            >
-              <Snowflake className="h-3 w-3" />
-              <span>Salju: {settings.snowEnabled ? 'Aktif' : 'Mati'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeSettings({
-                  ...settings,
-                  christmasMusicEnabled: !settings.christmasMusicEnabled,
-                })
-              }
-              className={`flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold transition whitespace-nowrap ${
-                settings.christmasMusicEnabled
-                  ? 'border-emerald-300/60 bg-emerald-600/30 text-white'
-                  : 'border-white/15 bg-black/30 text-stone-300'
-              }`}
-            >
-              <Music className="h-3 w-3" />
-              <span>Musik Natal: {settings.christmasMusicEnabled ? 'Aktif' : 'Mati'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
 
       {!isOnline && (
         <div className="border-b border-amber-500/30 bg-amber-500/15 px-4 py-2 text-center text-xs font-medium text-amber-200">
@@ -323,26 +267,19 @@ export const InstallPortal: React.FC<InstallPortalProps> = ({
         </div>
       </section>
 
-      {/* Section: Map Klasik & Skin Senjata Natal */}
+      {/* Section: Map Klasik & Armory Senjata */}
       <section id="map" className="border-t border-white/10 py-12">
         <div className="mx-auto max-w-6xl px-5 sm:px-8">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
             <div>
               <h2 className="font-display text-2xl font-bold text-white">
-                Map Klasik Winter Ops & Skin Natal
+                Map Klasik &amp; Armory Senjata
               </h2>
               <p className="mt-1 text-sm text-stone-300">
-                Empat arena klasik dengan dekorasi Natal tematik dan skin senjata edisi Winter Ops 2026.
+                Arena tempur taktis klasik dengan audio senjata realistis dan skin koleksi.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenWinterOps}
-                className="min-h-[40px] rounded-lg border border-red-400/50 bg-red-900/60 px-4 py-2 text-xs font-bold text-amber-200 hover:bg-red-800/80 whitespace-nowrap"
-              >
-                Buka Event Natal →
-              </button>
               <button
                 type="button"
                 onClick={onLaunchGame}

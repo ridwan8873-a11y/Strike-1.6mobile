@@ -1,8 +1,9 @@
-name: Build Android APK
+name: Build Android Release APK
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -15,76 +16,131 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - name: Checkout Code
-      uses: actions/checkout@v4
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: 20
-        cache: 'npm'
+      - name: Validate Release Signing Secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && echo "::error::Missing GitHub Secret: ANDROID_KEYSTORE_BASE64" && missing=1
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && echo "::error::Missing GitHub Secret: ANDROID_KEYSTORE_PASSWORD" && missing=1
+          [ -z "$ANDROID_KEY_ALIAS" ] && echo "::error::Missing GitHub Secret: ANDROID_KEY_ALIAS" && missing=1
+          [ -z "$ANDROID_KEY_PASSWORD" ] && echo "::error::Missing GitHub Secret: ANDROID_KEY_PASSWORD" && missing=1
+          if [ "$missing" -eq 1 ]; then
+            echo "Build dibatalkan untuk mencegah APK ditandatangani dengan keystore berbeda/debug."
+            echo "Tambahkan 4 Secrets di Repository Settings -> Secrets and variables -> Actions:"
+            echo "  1. ANDROID_KEYSTORE_BASE64"
+            echo "  2. ANDROID_KEYSTORE_PASSWORD"
+            echo "  3. ANDROID_KEY_ALIAS"
+            echo "  4. ANDROID_KEY_PASSWORD"
+            exit 1
+          fi
 
-    - name: Install Dependencies
-      run: npm install --legacy-peer-deps
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
 
-    - name: Build Web App
-      run: npm run build
+      - name: Install Dependencies
+        run: npm install --legacy-peer-deps
 
-    - name: Sync Capacitor Android
-      run: |
-        npx cap add android || true
-        npx cap sync android
+      - name: Resolve App Version & Monotonic versionCode
+        id: version
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION_NAME="${PKG_VERSION}"
+          fi
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
 
-    - name: Set up JDK 21
-      uses: actions/setup-java@v4
-      with:
-        distribution: 'temurin'
-        java-version: '21'
-        cache: 'gradle'
+      - name: Build Web App
+        run: npm run build
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x android/gradlew
+      - name: Sync Capacitor Android
+        run: npx cap sync android
 
-    - name: Ensure Fixed Deterministic Keystore
-      run: |
-        if [ ! -f android/app/debug.keystore ]; then
-          echo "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" | base64 -d > android/app/debug.keystore
-        fi
-        keytool -list -keystore android/app/debug.keystore -storetype PKCS12 -storepass android
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
 
-    - name: Build Android APK
-      working-directory: ./android
-      run: ./gradlew assembleDebug --no-daemon
+      - name: Grant execute permission for gradlew
+        run: chmod +x android/gradlew
 
-    - name: Prepare Named APK File
-      run: |
-        mkdir -p release-apk
-        find android/app/build/outputs/apk/ -name "*.apk" -exec cp {} release-apk/Strike-1.6-Mobile-v1.2.apk \;
-        echo "APK File Ready:"
-        ls -la release-apk/
+      - name: Decode Permanent Release Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > android/app/release.keystore
+          keytool -list -keystore android/app/release.keystore -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS"
 
-    - name: Upload APK Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: Strike-1.6-Mobile-v1.2
-        path: release-apk/Strike-1.6-Mobile-v1.2.apk
+      - name: Build Signed Release APK
+        working-directory: ./android
+        env:
+          ANDROID_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          ANDROID_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          RELEASE_STORE_FILE: release.keystore
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon -PversionCode="${ANDROID_VERSION_CODE}" -PversionName="${ANDROID_VERSION_NAME}"
 
-    - name: Publish Direct APK to GitHub Releases
-      if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: v1.2.0
-        name: Strike 1.6 Mobile v1.2.0 (Bleachers Collab Update)
-        draft: false
-        prerelease: false
-        generate_release_notes: false
-        body: |
-          ### Strike 1.6 Mobile — Update v1.2.0 (Bleachers Collab)
-          **Kolaborasi Spesial:** Bleachers — *"Merry Christmas Please Don't Call"*
-          
-          - **Download APK Langsung**: Unduh file `Strike-1.6-Mobile-v1.2.apk` di bawah (tanpa perlu ekstrak zip).
-          - **Catatan Update**: Jika sebelumnya di HP terpasang versi lama yang bentrok karena kunci acak lama, uninstall versi lama sekali saja. Mulai versi 1.2 ini, keystore sudah permanen sehingga pembaruan berikutnya akan langsung terpasang tanpa uninstall.
-        files: release-apk/Strike-1.6-Mobile-v1.2.apk
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      continue-on-error: true
+      - name: Verify Signed Release APK
+        run: |
+          mkdir -p release-apk
+          APK_SOURCE=$(find android/app/build/outputs/apk/release -maxdepth 1 -type f -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$APK_SOURCE" ]; then
+            echo "::error::Signed release APK tidak ditemukan!"
+            exit 1
+          fi
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_SOURCE"
+          fi
+          TARGET_APK="release-apk/Strike-1.6-Mobile-v${{ steps.version.outputs.version_name }}.apk"
+          cp "$APK_SOURCE" "$TARGET_APK"
+          ls -la release-apk/
+
+      - name: Cleanup Keystore from Runner
+        if: always()
+        run: rm -f android/app/release.keystore
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Strike-1.6-Mobile-v${{ steps.version.outputs.version_name }}-b${{ steps.version.outputs.version_code }}
+          path: release-apk/Strike-1.6-Mobile-v${{ steps.version.outputs.version_name }}.apk
+
+      - name: Publish Release APK to GitHub Releases
+        if: github.event_name != 'pull_request' && !contains(github.ref, '-b')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version_name }}-b${{ steps.version.outputs.version_code }}
+          name: Strike 1.6 Mobile v${{ steps.version.outputs.version_name }} (Build ${{ steps.version.outputs.version_code }})
+          draft: false
+          prerelease: false
+          make_latest: true
+          generate_release_notes: true
+          body: |
+            ### Strike 1.6 Mobile v${{ steps.version.outputs.version_name }} (versionCode ${{ steps.version.outputs.version_code }})
+            - Signed release APK resmi (`com.prafka.strike16mobile`)
+            - Dapat langsung dipasang untuk memperbarui versi sebelumnya tanpa uninstall.
+            - Progress, sensitivitas, layout kontrol, pengaturan grafis, dan skin pemain tetap tersimpan aman.
+          files: release-apk/Strike-1.6-Mobile-v${{ steps.version.outputs.version_name }}.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -23,10 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { playVoiceNoteAudio } from '../audio/voiceNote';
 import { MAPS, resolveMapId } from '../data/gameData';
 import { DEFAULT_MASTER_SERVER, mpClient } from '../network/multiplayerClient';
 import type { GameMode, MapId, MatchConfig, TeamId } from '../types/game';
-import type { RoomStateSnapshot, RoomSummary } from '../types/multiplayer';
+import type { MpChatMessage, RoomStateSnapshot, RoomSummary } from '../types/multiplayer';
+import { MultiplayerChatPanel } from './MultiplayerChatPanel';
 
 interface MultiplayerRoomModalProps {
   open: boolean;
@@ -63,10 +65,15 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
     initialRoomCode ? 'private' : 'internet'
   );
   const [wsConnected, setWsConnected] = useState(mpClient.connected);
+  const [serverLatencyMs, setServerLatencyMs] = useState<number | null>(mpClient.serverLatencyMs);
   const [rooms, setRooms] = useState<RoomSummary[]>(mpClient.rooms);
   const [selectedRoomCode, setSelectedRoomCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+  const [chatMessages, setChatMessages] = useState<MpChatMessage[]>(() => activeRoom?.recentChat || []);
+  const [autoPlayVoice, setAutoPlayVoice] = useState(true);
+  const [showCustomServerBar, setShowCustomServerBar] = useState(false);
+  const [customServerDraft, setCustomServerDraft] = useState(() => mpClient.getMasterServerUrl());
 
   // Filter state
   const [filterMap, setFilterMap] = useState<string>('all');
@@ -126,9 +133,19 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
   };
 
   useEffect(() => {
+    if (activeRoom?.recentChat) {
+      setChatMessages(activeRoom.recentChat);
+    } else if (!activeRoom) {
+      setChatMessages([]);
+    }
+  }, [activeRoom?.code]);
+
+  useEffect(() => {
     if (!open) return;
     mpClient.connect();
+    void mpClient.wakeAndCheckHealth();
     setWsConnected(mpClient.connected);
+    setServerLatencyMs(mpClient.serverLatencyMs);
     setRooms(mpClient.rooms);
     mpClient.send({ type: 'room:list' });
     fetchRoomsHttp();
@@ -147,6 +164,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
       if (c) mpClient.send({ type: 'room:list' });
     });
 
+    const offLatency = mpClient.onLatencyChange((ms) => {
+      setServerLatencyMs(ms);
+    });
+
     const offMsg = mpClient.onMessage((msg) => {
       if (msg.type === 'room:list') {
         setRooms(msg.rooms);
@@ -156,11 +177,30 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
         setErrorMsg(null);
         setPasswordPromptRoom(null);
         setPasswordInput('');
+        if (msg.room.recentChat) {
+          setChatMessages(msg.room.recentChat);
+        }
         if (msg.room.status === 'playing') {
           onMatchStarted(msg.room);
         }
-      } else if (msg.type === 'room:resume_failed') {
-        setErrorMsg('Sesi room sebelumnya sudah berakhir. Silakan buat atau gabung room lagi.');
+      } else if (msg.type === 'room:left' || msg.type === 'room:resume_failed') {
+        setChatMessages([]);
+        if (msg.type === 'room:resume_failed') {
+          setErrorMsg('Sesi room sebelumnya sudah berakhir. Silakan buat atau gabung room lagi.');
+        }
+      } else if (msg.type === 'mp:chat_message') {
+        setChatMessages((prev) => {
+          if (prev.some((m) => m.id === msg.message.id)) return prev;
+          return [...prev, msg.message].slice(-40);
+        });
+        if (
+          autoPlayVoice &&
+          msg.message.kind === 'voice' &&
+          msg.message.audioBase64 &&
+          msg.message.senderId !== mpClient.clientId
+        ) {
+          playVoiceNoteAudio(msg.message.id, msg.message.audioBase64, msg.message.mimeType, 0.85);
+        }
       } else if (msg.type === 'mp:match_started') {
         onMatchStarted(msg.room);
       }
@@ -169,9 +209,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
     return () => {
       window.clearInterval(pollId);
       offStatus();
+      offLatency();
       offMsg();
     };
-  }, [open, onMatchStarted]);
+  }, [open, onMatchStarted, autoPlayVoice]);
 
   const filteredRooms = useMemo(() => {
     return rooms.filter((r) => {
@@ -333,20 +374,18 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                   const val = e.target.value;
                   setMasterServerTarget(val);
                   if (val === 'shared') {
+                    setShowCustomServerBar(false);
                     mpClient.setMasterServer(DEFAULT_MASTER_SERVER);
+                    fetchRoomsHttp();
                   } else if (val === 'origin') {
+                    setShowCustomServerBar(false);
                     mpClient.setMasterServer(window.location.origin);
+                    fetchRoomsHttp();
                   } else {
-                    const custom = window.prompt(
-                      'Masukkan URL Server Target (mis. https://...):',
-                      mpClient.getMasterServerUrl()
-                    );
-                    if (custom && custom.trim()) {
-                      mpClient.setMasterServer(custom.trim());
-                    }
+                    setCustomServerDraft(mpClient.getMasterServerUrl());
+                    setShowCustomServerBar(true);
                   }
                   soundEngine.playUiClick();
-                  fetchRoomsHttp();
                 }}
                 className="rounded bg-transparent text-[10px] font-bold text-amber-300 outline-none cursor-pointer max-w-[130px] sm:max-w-none"
               >
@@ -365,10 +404,16 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
             <div className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#2a3025]/75 border border-[#54604d] text-[10px] text-[#9eb08d]">
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
-                  wsConnected ? 'bg-[#55e05a]' : 'bg-[#e05555]'
+                  wsConnected ? 'bg-[#55e05a]' : 'bg-[#e05555] animate-pulse'
                 }`}
               />
-              <span>{wsConnected ? 'Online' : 'Reconnecting...'}</span>
+              <span>
+                {wsConnected
+                  ? serverLatencyMs !== null
+                    ? `Online (${serverLatencyMs}ms)`
+                    : 'Online'
+                  : 'Menghubungkan...'}
+              </span>
             </div>
 
             <button
@@ -385,6 +430,43 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
           </div>
         </div>
 
+        {/* Custom Server URL Inline Bar (APK-safe without window.prompt) */}
+        {showCustomServerBar && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (customServerDraft.trim()) {
+                mpClient.setMasterServer(customServerDraft.trim());
+                fetchRoomsHttp();
+              }
+              setShowCustomServerBar(false);
+            }}
+            className="flex flex-wrap items-center gap-2 border-b border-[#4c5a42] bg-[#1e2419] px-3 py-2 text-[11px]"
+          >
+            <span className="font-bold text-amber-300">URL Server:</span>
+            <input
+              type="url"
+              value={customServerDraft}
+              onChange={(e) => setCustomServerDraft(e.target.value)}
+              placeholder="https://... atau http://192.168.x.x:3000"
+              className="min-w-[180px] flex-1 rounded border border-[#525f48] bg-[#10140d] px-2.5 py-1 text-xs text-white outline-none focus:border-amber-400"
+            />
+            <button
+              type="submit"
+              className="rounded bg-amber-400 px-3 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+            >
+              Simpan & Sambungkan
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCustomServerBar(false)}
+              className="rounded border border-white/15 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+            >
+              Tutup
+            </button>
+          </form>
+        )}
+
         {/* Server Cross-Play Informational Sub-Banner */}
         {masterServerTarget === 'shared' && !activeRoom && (
           <div className="flex items-center justify-between border-b border-[#2b3324] bg-[#22281c] px-3 py-1 text-[10px] text-[#9eb08e]">
@@ -395,7 +477,11 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
               </span>
             </div>
             <span className="text-amber-300 font-mono text-[9px] shrink-0 hidden sm:inline ml-2">
-              Cloud Hub
+              {wsConnected
+                ? serverLatencyMs !== null
+                  ? `Hub Aktif · ${serverLatencyMs}ms`
+                  : 'Cloud Hub'
+                : 'Menyambungkan...'}
             </span>
           </div>
         )}
@@ -1227,6 +1313,16 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* Real-Time Chat & Voice Note Panel in Waiting Room */}
+            <div className="mt-3">
+              <MultiplayerChatPanel
+                messages={chatMessages}
+                myClientId={mpClient.clientId}
+                autoPlayVoice={autoPlayVoice}
+                onToggleAutoPlayVoice={() => setAutoPlayVoice((v) => !v)}
+              />
             </div>
 
             {/* Bottom Actions Bar */}

@@ -5,21 +5,31 @@ import {
   ArrowDown,
   ArrowUp,
   Crosshair,
-  DollarSign,
   Eye,
   EyeOff,
   Gauge,
   LogOut,
+  MessageSquare,
+  Mic,
   Pause,
   RotateCcw,
   RotateCw,
   Shield,
   ShoppingBag,
-  Snowflake,
+  Square,
   Trophy,
   Users,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  formatVoiceDuration,
+  isVoiceNoteSupported,
+  playVoiceNoteAudio,
+  startVoiceNoteRecording,
+  stopVoiceNotePlayback,
+  type RecordedVoiceNote,
+  type VoiceRecorderSession,
+} from '../audio/voiceNote';
 import { CONTROL_LAYOUT_PRESETS, getSkinById, MAPS, resolveMapId, WEAPONS } from '../data/gameData';
 import { buildBotModel, type BuiltBotModel } from '../engine/botModels';
 import { buildMap, type AABB, type BuiltMap, type NavNode } from '../engine/mapBuilder';
@@ -52,7 +62,9 @@ import type {
   UtilityWeaponId,
   WeaponId,
 } from '../types/game';
-import type { RemoteBotState, RoomStateSnapshot } from '../types/multiplayer';
+import type { MpChatMessage, RemoteBotState, RoomStateSnapshot } from '../types/multiplayer';
+import { BuyMenuModal, type BuyRequest } from './BuyMenuModal';
+import { MultiplayerChatPanel } from './MultiplayerChatPanel';
 import { TeamProfileAvatar } from './TeamProfileAvatar';
 import { WeaponIcon } from './WeaponIcon';
 
@@ -66,6 +78,7 @@ interface GameCanvasProps {
   onChangeSettings?: (s: GameSettings) => void;
   onWinterOpsProgress?: (delta: {
     kills?: number;
+    deaths?: number;
     headshots?: number;
     c4Actions?: number;
     matchesWon?: number;
@@ -91,7 +104,7 @@ interface BotActor {
   name: string;
   team: TeamId;
   role: BotRole;
-  weaponId: 'ak47' | 'm4a1' | 'awp';
+  weaponId: WeaponId;
   state: BotState;
   hp: number;
   alive: boolean;
@@ -175,6 +188,7 @@ interface MolotovZone {
   radius: number;
   life: number;
   maxLife: number;
+  weaponId: 'molotov' | 'incendiary';
   ownerName: string;
   ownerTeam: TeamId;
   ownerIsPlayer: boolean;
@@ -182,6 +196,14 @@ interface MolotovZone {
   flames: THREE.Object3D[];
   fireLight?: THREE.PointLight;
   dispose: () => void;
+}
+
+interface DecoyZone {
+  pos: THREE.Vector3;
+  life: number;
+  pulseTimer: number;
+  fakeWeaponId: WeaponId;
+  mesh: { group: THREE.Group; dispose: () => void };
 }
 
 interface FlashBurst {
@@ -350,20 +372,51 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const [showPauseMenu, setShowPauseMenu] = useState(false);
   const [buyFeedback, setBuyFeedback] = useState<string | null>(null);
 
+  const isMpMatch = Boolean(multiplayerRoom);
+  const [showMpChat, setShowMpChat] = useState(false);
+  const [mpChatMessages, setMpChatMessages] = useState<MpChatMessage[]>(
+    () => multiplayerRoom?.recentChat || []
+  );
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [autoPlayVoice, setAutoPlayVoice] = useState(true);
+  const [quickVoiceRecording, setQuickVoiceRecording] = useState(false);
+  const [quickVoiceElapsedMs, setQuickVoiceElapsedMs] = useState(0);
+  const [quickVoiceError, setQuickVoiceError] = useState<string | null>(null);
+  const [liveFeedCutoffTs, setLiveFeedCutoffTs] = useState(0);
+  const mpChatInputFocusedRef = useRef(false);
+  const showMpChatRef = useRef(false);
+  showMpChatRef.current = showMpChat;
+  const quickRecorderRef = useRef<VoiceRecorderSession | null>(null);
+  const autoPlayVoiceRef = useRef(true);
+  autoPlayVoiceRef.current = autoPlayVoice;
+
   const initialPrimary: WeaponId = matchConfig.team === 'T' ? 'ak47' : 'm4a1';
+  const initialSecondary: WeaponId = matchConfig.team === 'CT' ? 'usps' : 'glock18';
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     gameMode: matchConfig.gameMode,
     roundNumber: 1,
     freezeTimeSec: 8,
     hp: 100,
     armor: 100,
+    hasHelmet: false,
+    hasDefuseKit: false,
+    hasZeus: false,
     cash: 3600,
     weaponId: initialPrimary,
+    primaryId: initialPrimary,
+    secondaryId: initialSecondary,
     hasC4: matchConfig.gameMode === 'bomb' && matchConfig.team === 'T',
     skinName: getSkinById(initialPrimary, equippedSkins[initialPrimary as keyof EquippedSkins]).name,
     ammoInMag: WEAPONS[initialPrimary].magSize,
     ammoReserve: WEAPONS[initialPrimary].reserveAmmo,
-    utilityCounts: { hegrenade: 0, flashbang: 0, smoke: 0, molotov: 0 },
+    utilityCounts: {
+      hegrenade: 0,
+      flashbang: 0,
+      smoke: 0,
+      molotov: 0,
+      incendiary: 0,
+      decoy: 0,
+    },
     isReloading: false,
     isScoped: false,
     ctScore: 0,
@@ -406,7 +459,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   pauseRef.current = showPauseMenu;
 
   const overlayOpenRef = useRef(false);
-  overlayOpenRef.current = showPauseMenu || showBuyMenu;
+  overlayOpenRef.current = showPauseMenu || showBuyMenu || showMpChat;
 
   const inputRef = useRef({
     keys: {} as Record<string, boolean>,
@@ -423,10 +476,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       | 'primary'
       | 'secondary'
       | 'melee'
+      | 'zeus'
       | 'bomb'
       | UtilityWeaponId
       | null,
-    buyRequest: null as WeaponId | 'armor' | null,
+    buyRequest: null as BuyRequest | null,
     skipFreezeQueued: false,
     restartMatchQueued: false,
     toggleSpectatorQueued: false,
@@ -452,10 +506,53 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   }, [settings.volume]);
 
   useEffect(() => {
-    if ((showBuyMenu || showPauseMenu) && document.pointerLockElement) {
+    if ((showBuyMenu || showPauseMenu || showMpChat) && document.pointerLockElement) {
       document.exitPointerLock?.();
     }
-  }, [showBuyMenu, showPauseMenu]);
+    if (showMpChat) {
+      setUnreadChatCount(0);
+    }
+  }, [showBuyMenu, showPauseMenu, showMpChat]);
+
+  useEffect(() => {
+    if (!isMpMatch) return;
+    const offChat = mpClient.onMessage((msg) => {
+      if (msg.type === 'mp:chat_message') {
+        setMpChatMessages((prev) => {
+          if (prev.some((m) => m.id === msg.message.id)) return prev;
+          return [...prev, msg.message].slice(-40);
+        });
+        setLiveFeedCutoffTs(Date.now());
+        if (!showMpChatRef.current && msg.message.senderId !== mpClient.clientId) {
+          setUnreadChatCount((c) => c + 1);
+        }
+        if (
+          autoPlayVoiceRef.current &&
+          msg.message.kind === 'voice' &&
+          msg.message.audioBase64 &&
+          msg.message.senderId !== mpClient.clientId
+        ) {
+          playVoiceNoteAudio(
+            msg.message.id,
+            msg.message.audioBase64,
+            msg.message.mimeType,
+            settingsRef.current.volume
+          );
+        }
+      } else if (msg.type === 'room:joined' && msg.room.recentChat) {
+        setMpChatMessages(msg.room.recentChat);
+      }
+    });
+    const timer = window.setInterval(() => {
+      setLiveFeedCutoffTs(Date.now());
+    }, 1500);
+    return () => {
+      offChat();
+      window.clearInterval(timer);
+      quickRecorderRef.current?.cancel();
+      stopVoiceNotePlayback();
+    };
+  }, [isMpMatch]);
 
   const prevWinnerRef = useRef<TeamId | null>(null);
   useEffect(() => {
@@ -501,9 +598,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             : normalizedMapId === 'sandstorm' || normalizedMapId === 'frostbite'
               ? 1.12
               : 1.10;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
+    const gQuality = settingsRef.current.graphicsQuality || 'auto';
+    const useShadows = !isSoftwareGl && gQuality !== 'low';
+    const usePostFx = !isSoftwareGl && (gQuality === 'auto' || gQuality === 'high');
+    const targetPr =
+      isSoftwareGl || gQuality === 'low'
+        ? 1
+        : gQuality === 'medium'
+          ? Math.min(window.devicePixelRatio, 1.25)
+          : gQuality === 'high'
+            ? Math.min(window.devicePixelRatio, 2)
+            : Math.min(window.devicePixelRatio, 1.75);
+    renderer.setPixelRatio(targetPr);
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = useShadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -562,9 +670,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     } else {
       sunLight.position.set(28, 48, 22);
     }
-    sunLight.castShadow = !isSoftwareGl;
+    sunLight.castShadow = useShadows;
     if (sunLight.castShadow) {
-      const shadowSize = 2048;
+      const shadowSize = gQuality === 'medium' ? 1024 : 2048;
       sunLight.shadow.mapSize.set(shadowSize, shadowSize);
       sunLight.shadow.camera.near = isHangarNexus ? 25 : isTerminal ? 8 : 5;
       sunLight.shadow.camera.far = isHangarNexus ? 310 : isTerminal ? 220 : 175;
@@ -632,7 +740,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let composerTarget: THREE.WebGLRenderTarget | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let gradePass: ShaderPass | null = null;
-    if (!isSoftwareGl) {
+    if (usePostFx) {
       const pr = renderer.getPixelRatio();
       composerTarget = new THREE.WebGLRenderTarget(
         Math.max(1, Math.floor(width * pr)),
@@ -685,47 +793,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       composer.addPass(gradePass);
     }
 
-    // Winter Ops 2026 — Optimized Toggleable 3D Snowfall (zero per-frame allocations)
-    const snowCanvas = document.createElement('canvas');
-    snowCanvas.width = 48;
-    snowCanvas.height = 48;
-    const sCtx = snowCanvas.getContext('2d')!;
-    const sGrad = sCtx.createRadialGradient(24, 24, 1, 24, 24, 22);
-    sGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-    sGrad.addColorStop(0.55, 'rgba(226, 232, 240, 0.72)');
-    sGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    sCtx.fillStyle = sGrad;
-    sCtx.fillRect(0, 0, 48, 48);
-    const snowTex = new THREE.CanvasTexture(snowCanvas);
-    snowTex.colorSpace = THREE.SRGBColorSpace;
-
-    const snowCount = isSoftwareGl ? 240 : 460;
-    const snowRadius = 26;
-    const snowHeight = 18;
-    const snowPositions = new Float32Array(snowCount * 3);
-    const snowSpeeds = new Float32Array(snowCount);
-    for (let i = 0; i < snowCount; i++) {
-      snowPositions[i * 3] = (Math.random() - 0.5) * snowRadius * 2;
-      snowPositions[i * 3 + 1] = Math.random() * snowHeight;
-      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * snowRadius * 2;
-      snowSpeeds[i] = 2.6 + (i % 7) * 0.45;
-    }
-    const snowGeo = new THREE.BufferGeometry();
-    const snowPosAttr = new THREE.BufferAttribute(snowPositions, 3);
-    snowGeo.setAttribute('position', snowPosAttr);
-    const snowMat = new THREE.PointsMaterial({
-      map: snowTex,
-      color: 0xf8fafc,
-      size: 0.22,
-      transparent: true,
-      opacity: 0.82,
-      depthWrite: false,
-    });
-    const snowPoints = new THREE.Points(snowGeo, snowMat);
-    snowPoints.frustumCulled = false;
-    snowPoints.visible = settingsRef.current.snowEnabled;
-    scene.add(snowPoints);
-
     // Planted & Dropped C4 3D meshes
     const plantedC4 = buildPlantedC4Mesh();
     plantedC4.group.visible = false;
@@ -744,6 +811,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let currentWeaponModel: BuiltWeaponModel | null = null;
 
     const defaultPrimary: WeaponId = matchConfig.team === 'T' ? 'ak47' : 'm4a1';
+    const defaultSecondary: WeaponId = matchConfig.team === 'CT' ? 'usps' : 'glock18';
+    const initialAmmoMag = {} as Record<WeaponId, number>;
+    const initialAmmoRes = {} as Record<WeaponId, number>;
+    (Object.keys(WEAPONS) as WeaponId[]).forEach((wId) => {
+      initialAmmoMag[wId] = WEAPONS[wId].magSize;
+      initialAmmoRes[wId] = WEAPONS[wId].reserveAmmo;
+    });
+
     const playerState = {
       pos: new THREE.Vector3(),
       velY: 0,
@@ -752,6 +827,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       pitch: 0,
       hp: 100,
       armor: 100,
+      hasHelmet: false,
+      hasDefuseKit: false,
+      hasZeus: false,
       cash: 3600,
       alive: true,
       respawnTimer: 0,
@@ -759,37 +837,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       deaths: 0,
       hasC4: false,
       primaryId: defaultPrimary as WeaponId,
+      secondaryId: defaultSecondary as WeaponId,
       activeWeaponId: defaultPrimary as WeaponId,
-      ammoMag: {
-        ak47: WEAPONS.ak47.magSize,
-        m4a1: WEAPONS.m4a1.magSize,
-        awp: WEAPONS.awp.magSize,
-        deagle: WEAPONS.deagle.magSize,
-        knife: 1,
-        c4: 1,
-        hegrenade: 1,
-        flashbang: 1,
-        smoke: 1,
-        molotov: 1,
-      } as Record<WeaponId, number>,
-      ammoRes: {
-        ak47: WEAPONS.ak47.reserveAmmo,
-        m4a1: WEAPONS.m4a1.reserveAmmo,
-        awp: WEAPONS.awp.reserveAmmo,
-        deagle: WEAPONS.deagle.reserveAmmo,
-        knife: 0,
-        c4: 0,
-        hegrenade: 0,
-        flashbang: 0,
-        smoke: 0,
-        molotov: 0,
-      } as Record<WeaponId, number>,
+      ammoMag: initialAmmoMag,
+      ammoRes: initialAmmoRes,
       utilityCounts: {
         hegrenade: 0,
         flashbang: 0,
         smoke: 0,
         molotov: 0,
+        incendiary: 0,
+        decoy: 0,
       } as Record<UtilityWeaponId, number>,
+      previousBuys: {
+        primary: undefined as WeaponId | undefined,
+        secondary: undefined as WeaponId | undefined,
+        hadHelmet: false,
+        hadVest: false,
+        hadKit: false,
+        hadZeus: false,
+      },
       fireCooldown: 0,
       reloading: false,
       reloadTimer: 0,
@@ -831,21 +898,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       );
       playerState.inspectTimer = 0;
       const built = buildWeaponModel(weaponId, skin, maxAniso);
+      const wSlot = WEAPONS[weaponId].slot;
       if (weaponId === 'knife') {
         built.group.position.set(0.22, -0.22, -0.34);
         built.group.rotation.set(0.1, -0.25, 0.15);
         built.group.scale.setScalar(1.1);
-      } else if (weaponId === 'deagle') {
+      } else if (wSlot === 'secondary' || weaponId === 'zeus') {
         built.group.position.set(0.22, -0.2, -0.36);
         built.group.scale.setScalar(1.12);
       } else if (weaponId === 'c4') {
         built.group.position.set(0.16, -0.25, -0.38);
-      } else if (
-        weaponId === 'hegrenade' ||
-        weaponId === 'flashbang' ||
-        weaponId === 'smoke' ||
-        weaponId === 'molotov'
-      ) {
+      } else if (wSlot === 'utility') {
         built.group.position.set(0.22, -0.23, -0.36);
         built.group.rotation.set(0.1, -0.15, 0.08);
         built.group.scale.setScalar(1.08);
@@ -944,12 +1007,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ? ['anchor', 'anchor', 'support', 'lurker', 'entry']
           : ['entry', 'support', 'lurker', 'entry', 'support'];
       const role = roles[idx % roles.length];
-      const weaponId: 'ak47' | 'm4a1' | 'awp' =
+      const ctPool: WeaponId[] = ['m4a4', 'm4a1', 'famas', 'aug', 'mp9'];
+      const tPool: WeaponId[] = ['ak47', 'ak47', 'galil', 'sg553', 'mac10'];
+      const weaponId: WeaponId =
         role === 'lurker' && matchConfig.difficulty !== 'easy' && idx === 2
           ? 'awp'
           : team === 'CT'
-            ? 'm4a1'
-            : 'ak47';
+            ? ctPool[idx % ctPool.length]
+            : tPool[idx % tPool.length];
       const targetSiteChoice: 'A' | 'B' = idx % 2 === 0 ? 'A' : 'B';
       const goalNode =
         matchConfig.gameMode === 'bomb'
@@ -1117,6 +1182,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const thrownGrenades: ThrownGrenade[] = [];
     const smokeClouds: SmokeCloud[] = [];
     const molotovZones: MolotovZone[] = [];
+    const decoyZones: DecoyZone[] = [];
     const flashBursts: FlashBurst[] = [];
 
     const clearUtilities = () => {
@@ -1135,6 +1201,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         m.dispose();
       });
       molotovZones.length = 0;
+      decoyZones.forEach((d) => {
+        scene.remove(d.mesh.group);
+        d.mesh.dispose();
+      });
+      decoyZones.length = 0;
       flashBursts.forEach((f) => {
         scene.remove(f.mesh);
         f.mesh.geometry.dispose();
@@ -1216,7 +1287,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         equipWeaponModel(playerState.activeWeaponId);
       }
       playerState.ammoMag[playerState.primaryId] = WEAPONS[playerState.primaryId].magSize;
-      playerState.ammoMag.deagle = WEAPONS.deagle.magSize;
+      playerState.ammoMag[playerState.secondaryId] = WEAPONS[playerState.secondaryId].magSize;
+      if (playerState.hasZeus) playerState.ammoMag.zeus = 1;
       spawnPlayer();
       preSpectatorPos.copy(playerState.pos);
       hasPreSpectatorPos = true;
@@ -1316,9 +1388,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       playerState.deaths = 0;
       playerState.cash = 3600;
       playerState.armor = 100;
-      playerState.utilityCounts = { hegrenade: 0, flashbang: 0, smoke: 0, molotov: 0 };
+      playerState.hasHelmet = false;
+      playerState.hasDefuseKit = false;
+      playerState.hasZeus = false;
+      playerState.primaryId = defaultPrimary;
+      playerState.secondaryId = defaultSecondary;
+      playerState.activeWeaponId = defaultPrimary;
+      equipWeaponModel(defaultPrimary);
+      playerState.utilityCounts = {
+        hegrenade: 0,
+        flashbang: 0,
+        smoke: 0,
+        molotov: 0,
+        incendiary: 0,
+        decoy: 0,
+      };
       playerState.ammoRes[playerState.primaryId] = WEAPONS[playerState.primaryId].reserveAmmo;
-      playerState.ammoRes.deagle = WEAPONS.deagle.reserveAmmo;
+      playerState.ammoRes[playerState.secondaryId] = WEAPONS[playerState.secondaryId].reserveAmmo;
       bots.forEach((b) => {
         b.kills = 0;
         b.deaths = 0;
@@ -1395,7 +1481,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const mesh = buildThrownGrenadeMesh(id);
       mesh.group.position.copy(origin);
       scene.add(mesh.group);
-      const speed = id === 'molotov' ? 18.5 : 19.5;
+      const isFire = id === 'molotov' || id === 'incendiary';
+      const speed = isFire ? 18.5 : 19.5;
       const vel = dir.clone().multiplyScalar(speed);
       vel.y += 3.8;
       thrownGrenades.push({
@@ -1405,7 +1492,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         throwerIsPlayer,
         pos: origin.clone(),
         vel,
-        fuse: id === 'molotov' ? 2.4 : id === 'flashbang' ? 1.15 : id === 'smoke' ? 1.25 : 1.4,
+        fuse: isFire
+          ? 2.4
+          : id === 'flashbang'
+            ? 1.15
+            : id === 'smoke'
+              ? 1.25
+              : id === 'decoy'
+                ? 1.65
+                : 1.4,
         mesh,
       });
     };
@@ -1549,7 +1644,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         });
         return;
       }
-      const absorbed = Math.min(playerState.armor, Math.round(dmg * 0.35));
+      const absorbed =
+        isHeadshot && !playerState.hasHelmet
+          ? 0
+          : Math.min(playerState.armor, Math.round(dmg * 0.35));
       playerState.armor -= absorbed;
       playerState.hp -= dmg - absorbed;
       playerState.damageFlashAt = performance.now();
@@ -1558,6 +1656,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         playerState.alive = false;
         playerState.respawnTimer = 3.2;
         playerState.deaths += 1;
+        winterOpsProgressRef.current?.({ deaths: 1 });
         if (playerState.hasC4 && bombState === 'carried') {
           dropBombAt(playerState.pos);
         }
@@ -1772,7 +1871,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             mats.forEach((mat) => mat.dispose());
           },
         });
-      } else if (g.id === 'molotov') {
+      } else if (g.id === 'molotov' || g.id === 'incendiary') {
         soundEngine.playMolotov(distScale);
         const group = new THREE.Group();
         const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z);
@@ -1799,7 +1898,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const poolGeo = new THREE.CircleGeometry(3.85, 24);
         const poolMat = new THREE.MeshBasicMaterial({
           map: vfxFireTex,
-          color: 0xff6b1a,
+          color: g.id === 'incendiary' ? 0xf97316 : 0xff6b1a,
           transparent: true,
           opacity: 0.82,
           blending: THREE.AdditiveBlending,
@@ -1848,6 +1947,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           radius: 4.2,
           life: 6.5,
           maxLife: 6.5,
+          weaponId: g.id,
           ownerName: g.throwerName,
           ownerTeam: g.throwerTeam,
           ownerIsPlayer: g.throwerIsPlayer,
@@ -1859,11 +1959,50 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             mats.forEach((mat) => mat.dispose());
           },
         });
+      } else if (g.id === 'decoy') {
+        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z);
+        const decoyPos = new THREE.Vector3(g.pos.x, fh + 0.08, g.pos.z);
+        const decoyMesh = buildThrownGrenadeMesh('decoy');
+        decoyMesh.group.position.copy(decoyPos);
+        scene.add(decoyMesh.group);
+        soundEngine.playGrenadeBounce(distScale);
+        decoyZones.push({
+          pos: decoyPos,
+          life: 9.5,
+          pulseTimer: 0.25,
+          fakeWeaponId:
+            WEAPONS[playerState.primaryId]?.slot === 'primary'
+              ? playerState.primaryId
+              : playerState.secondaryId,
+          mesh: decoyMesh,
+        });
       }
     };
 
     // Desktop mouse & keyboard listeners (PointerLock + fallback Drag-to-Aim!)
     const onKeyDown = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const isTyping =
+        mpChatInputFocusedRef.current ||
+        (targetEl &&
+          (targetEl.tagName === 'INPUT' ||
+            targetEl.tagName === 'TEXTAREA' ||
+            targetEl.isContentEditable));
+      if (isTyping) {
+        if (e.code === 'Escape') {
+          setShowMpChat(false);
+          mpChatInputFocusedRef.current = false;
+          targetEl?.blur();
+        }
+        return;
+      }
+
+      if (isMp && (e.code === 'KeyY' || e.code === 'Enter')) {
+        e.preventDefault();
+        setShowMpChat((prev) => !prev);
+        return;
+      }
+
       inputRef.current.keys[e.code] = true;
       if (e.code === 'KeyR') inputRef.current.reloadQueued = true;
       if (e.code === 'KeyT') inputRef.current.inspectQueued = true;
@@ -1876,7 +2015,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (e.code === 'Digit5') inputRef.current.switchSlotQueued = 'flashbang';
       if (e.code === 'Digit6') inputRef.current.switchSlotQueued = 'smoke';
       if (e.code === 'Digit7') inputRef.current.switchSlotQueued = 'molotov';
-      if (e.code === 'Digit8' || e.code === 'KeyF') inputRef.current.switchSlotQueued = 'bomb';
+      if (e.code === 'Digit8') inputRef.current.switchSlotQueued = 'incendiary';
+      if (e.code === 'Digit9') inputRef.current.switchSlotQueued = 'decoy';
+      if (e.code === 'Digit0' || e.code === 'KeyF') inputRef.current.switchSlotQueued = 'bomb';
       if (e.code === 'KeyV') {
         inputRef.current.toggleSpectatorQueued = true;
       }
@@ -1886,7 +2027,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         setShowScoreboard(true);
       }
       if (e.code === 'Escape') {
-        setShowPauseMenu((prev) => !prev);
+        if (showMpChatRef.current) {
+          setShowMpChat(false);
+        } else {
+          setShowPauseMenu((prev) => !prev);
+        }
       }
     };
 
@@ -2067,6 +2212,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               if (msg.hp <= 0) {
                 playerState.alive = false;
                 playerState.respawnTimer = 3.2;
+                winterOpsProgressRef.current?.({ deaths: 1 });
               }
             } else {
               const rp = remotePlayers.get(msg.targetId);
@@ -2148,7 +2294,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     ? `${ev.throwerName}: Flashbang out!`
                     : ev.grenadeId === 'smoke'
                       ? `${ev.throwerName}: Throwing smoke!`
-                      : `${ev.throwerName}: Throwing Molotov!`
+                      : ev.grenadeId === 'decoy'
+                        ? `${ev.throwerName}: Decoy out!`
+                        : ev.grenadeId === 'incendiary'
+                          ? `${ev.throwerName}: Throwing Incendiary!`
+                          : `${ev.throwerName}: Throwing Molotov!`
               );
             }
           } else if (msg.type === 'mp:bomb_dropped') {
@@ -2320,15 +2470,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               ? `${matchConfig.playerName}: Flashbang out!`
               : uId === 'smoke'
                 ? `${matchConfig.playerName}: Throwing smoke!`
-                : `${matchConfig.playerName}: Throwing Molotov!`
+                : uId === 'decoy'
+                  ? `${matchConfig.playerName}: Decoy out!`
+                  : uId === 'incendiary'
+                    ? `${matchConfig.playerName}: Throwing Incendiary!`
+                    : `${matchConfig.playerName}: Throwing Molotov!`
         );
         playerState.activeWeaponId = playerState.primaryId;
         equipWeaponModel(playerState.activeWeaponId);
         return;
       }
 
-      if (weapon.slot !== 'melee') {
+      const isZeus = weapon.id === 'zeus';
+      if (weapon.slot !== 'melee' && !isZeus) {
         if (playerState.ammoMag[weapon.id] <= 0) {
+          soundEngine.playEmptyClick();
+          playerState.fireCooldown = 0.22;
           inputRef.current.reloadQueued = true;
           return;
         }
@@ -2343,7 +2500,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       if (isGun) {
         if (crouch) {
-          // Jongkok: recoil stabil & mudah dikontrol, akurasi sangat presisi
           const pitchKick = weapon.recoil * (0.26 + heat * 0.14);
           const yawKick = (Math.random() - 0.5) * weapon.recoil * 0.08;
           playerState.recoilKick = Math.min(0.12, playerState.recoilKick + weapon.recoil * 0.55);
@@ -2351,7 +2507,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           playerState.yaw += yawKick;
           playerState.sprayHeat = Math.min(1.4, heat + (weapon.automatic ? 0.12 : 0.16));
         } else {
-          // Tidak jongkok: recoil berat & liar ke atas/samping, tembakan melebar
           const pitchKick = weapon.recoil * (1.05 + heat * 1.35);
           const yawKick = (Math.random() - 0.5) * weapon.recoil * (0.75 + heat * 1.65);
           playerState.recoilKick = Math.min(0.22, playerState.recoilKick + weapon.recoil * 1.65);
@@ -2381,20 +2536,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           spreadAmount = baseStandSpread + moveSpread + sprayBloom + airPenalty;
         }
       }
-      const sx = (Math.random() - 0.5) * spreadAmount;
-      const sy = (Math.random() - 0.5) * spreadAmount;
-
-      camera.getWorldPosition(_v1);
-      camera.getWorldDirection(_dir);
-      _dir.x += sx;
-      _dir.y += sy;
-      _dir.normalize();
-
-      raycaster.set(_v1, _dir);
-      raycaster.far = weapon.range;
-
-      const wallHits = raycaster.intersectObjects(builtMap.occluders, false);
-      const wallDist = wallHits.length > 0 ? wallHits[0].distance : weapon.range;
 
       const enemyBotHitboxes = bots
         .filter((b) => b.alive && b.team !== matchConfig.team)
@@ -2406,86 +2547,145 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           enemyRemoteHitboxes.push(rp.model.headHitbox, rp.model.bodyHitbox);
         }
       });
+      const allEnemyHitboxes = [...enemyBotHitboxes, ...enemyRemoteHitboxes];
 
-      const enemyHits = raycaster.intersectObjects([...enemyBotHitboxes, ...enemyRemoteHitboxes], false);
+      const pellets = weapon.pellets ?? 1;
+      const botDmgMap = new Map<string, { bot: BotActor; dmg: number; headshot: boolean }>();
+      const remoteDmgMap = new Map<string, { pellets: number; headshot: boolean }>();
+      let meleeWallHit = false;
+      let meleeHitEnemy = false;
 
-      let endPoint = _v2.copy(_v1).addScaledVector(_dir, wallDist);
+      camera.getWorldPosition(_v1);
+      const baseCamDir = new THREE.Vector3();
+      camera.getWorldDirection(baseCamDir);
 
-      if (enemyHits.length > 0 && enemyHits[0].distance < wallDist) {
-        const hit = enemyHits[0];
-        endPoint = hit.point;
-        const ud = hit.object.userData as {
-          botId?: string;
-          remotePlayerId?: string;
-          part: 'head' | 'body';
-        };
-        const isHeadshot = ud.part === 'head';
+      for (let p = 0; p < pellets; p++) {
+        const sx = (Math.random() - 0.5) * spreadAmount;
+        const sy = (Math.random() - 0.5) * spreadAmount;
+        _dir.copy(baseCamDir);
+        _dir.x += sx;
+        _dir.y += sy;
+        _dir.normalize();
 
-        if (ud.remotePlayerId) {
-          playerState.hitMarkerAt = performance.now();
-          if (isHeadshot) playerState.headshotAt = performance.now();
-          soundEngine.playHitmarker(isHeadshot);
-          mpClient.send({
-            type: 'mp:hit_player',
-            targetId: ud.remotePlayerId,
-            weaponId: weapon.id,
-            part: ud.part,
-          });
-        } else if (ud.botId) {
-          const bot = bots.find((b) => b.id === ud.botId);
-          if (bot && bot.alive) {
-            const dmg = Math.round(weapon.damage * (isHeadshot ? weapon.headshotMultiplier : 1));
-            if (isMp && !isMpHost) {
-              playerState.hitMarkerAt = performance.now();
-              if (isHeadshot) playerState.headshotAt = performance.now();
-              soundEngine.playHitmarker(isHeadshot);
-              mpClient.send({
-                type: 'mp:hit_bot',
-                botId: bot.id,
-                weaponId: weapon.id,
-                dmg,
-                headshot: isHeadshot,
-              });
-            } else {
-              applyDamageToBot(
+        raycaster.set(_v1, _dir);
+        raycaster.far = weapon.range;
+
+        const wallHits = raycaster.intersectObjects(builtMap.occluders, false);
+        const wallDist = wallHits.length > 0 ? wallHits[0].distance : weapon.range;
+        const enemyHits = raycaster.intersectObjects(allEnemyHitboxes, false);
+
+        let endPoint = _v2.copy(_v1).addScaledVector(_dir, wallDist);
+
+        if (enemyHits.length > 0 && enemyHits[0].distance < wallDist) {
+          const hit = enemyHits[0];
+          endPoint = hit.point;
+          meleeHitEnemy = true;
+          const ud = hit.object.userData as {
+            botId?: string;
+            remotePlayerId?: string;
+            part: 'head' | 'body';
+          };
+          const isHeadshot = ud.part === 'head';
+
+          if (ud.remotePlayerId) {
+            const prev = remoteDmgMap.get(ud.remotePlayerId);
+            remoteDmgMap.set(ud.remotePlayerId, {
+              pellets: (prev?.pellets || 0) + 1,
+              headshot: Boolean(prev?.headshot || isHeadshot),
+            });
+          } else if (ud.botId) {
+            const bot = bots.find((b) => b.id === ud.botId);
+            if (bot && bot.alive) {
+              const pelletDmg = Math.round(weapon.damage * (isHeadshot ? weapon.headshotMultiplier : 1));
+              const prev = botDmgMap.get(bot.id);
+              botDmgMap.set(bot.id, {
                 bot,
-                dmg,
-                matchConfig.playerName,
-                matchConfig.team,
-                true,
-                weapon.id,
-                isHeadshot,
-                myMpId
-              );
-              if (bot.alive) {
-                bot.lastKnownEnemyPos.copy(playerState.pos);
-                bot.enemyMemoryTimer = 4.2;
-              }
-              bots.forEach((ally) => {
-                if (ally.alive && ally.team === bot.team && ally.id !== bot.id) {
-                  if (ally.pos.distanceTo(bot.pos) < 28) {
-                    ally.lastKnownEnemyPos.copy(playerState.pos);
-                    ally.enemyMemoryTimer = 4.0;
-                  }
-                }
+                dmg: (prev?.dmg || 0) + pelletDmg,
+                headshot: Boolean(prev?.headshot || isHeadshot),
               });
             }
+          }
+        } else if (wallHits.length > 0) {
+          meleeWallHit = true;
+        }
+
+        if (weapon.slot !== 'melee' || isZeus) {
+          _v3.copy(_v1).addScaledVector(_dir, 0.5);
+          _v3.y -= 0.14;
+          addTracer(_v3, endPoint, isZeus ? 0x38bdf8 : 0xfde047);
+          if (isMp && p === 0) {
+            mpClient.send({
+              type: 'mp:fire',
+              weaponId: weapon.id,
+              origin: [_v3.x, _v3.y, _v3.z],
+              endPoint: [endPoint.x, endPoint.y, endPoint.z],
+            });
           }
         }
       }
 
-      if (weapon.slot !== 'melee') {
-        _v3.copy(_v1).addScaledVector(_dir, 0.5);
-        _v3.y -= 0.14;
-        addTracer(_v3, endPoint, 0xfde047);
-        if (isMp) {
+      if (weapon.slot === 'melee' && !isZeus) {
+        if (meleeHitEnemy) soundEngine.playKnifeHit(true);
+        else if (meleeWallHit) soundEngine.playKnifeHit(false);
+      }
+
+      remoteDmgMap.forEach((info, targetId) => {
+        playerState.hitMarkerAt = performance.now();
+        if (info.headshot) playerState.headshotAt = performance.now();
+        soundEngine.playHitmarker(info.headshot);
+        mpClient.send({
+          type: 'mp:hit_player',
+          targetId,
+          weaponId: weapon.id,
+          part: info.headshot ? 'head' : 'body',
+          pelletCount: info.pellets,
+        });
+      });
+
+      botDmgMap.forEach(({ bot, dmg, headshot }) => {
+        if (!bot.alive) return;
+        if (isMp && !isMpHost) {
+          playerState.hitMarkerAt = performance.now();
+          if (headshot) playerState.headshotAt = performance.now();
+          soundEngine.playHitmarker(headshot);
           mpClient.send({
-            type: 'mp:fire',
+            type: 'mp:hit_bot',
+            botId: bot.id,
             weaponId: weapon.id,
-            origin: [_v3.x, _v3.y, _v3.z],
-            endPoint: [endPoint.x, endPoint.y, endPoint.z],
+            dmg,
+            headshot,
+          });
+        } else {
+          applyDamageToBot(
+            bot,
+            dmg,
+            matchConfig.playerName,
+            matchConfig.team,
+            true,
+            weapon.id,
+            headshot,
+            myMpId
+          );
+          if (bot.alive) {
+            bot.lastKnownEnemyPos.copy(playerState.pos);
+            bot.enemyMemoryTimer = 4.2;
+          }
+          bots.forEach((ally) => {
+            if (ally.alive && ally.team === bot.team && ally.id !== bot.id) {
+              if (ally.pos.distanceTo(bot.pos) < 28) {
+                ally.lastKnownEnemyPos.copy(playerState.pos);
+                ally.enemyMemoryTimer = 4.0;
+              }
+            }
           });
         }
+      });
+
+      if (isZeus) {
+        playerState.hasZeus = false;
+        playerState.ammoMag.zeus = 0;
+        playerState.activeWeaponId = playerState.primaryId;
+        equipWeaponModel(playerState.activeWeaponId);
       }
     };
 
@@ -2642,37 +2842,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const dt = Math.min(0.05, clock.getDelta());
       builtMap.update?.(clock.elapsedTime, dt);
 
-      // Winter Ops 2026 — Toggleable 3D Snowfall wrapped cleanly around active camera/player position
-      const showSnow =
-        normalizedMapId !== 'terminal' &&
-        normalizedMapId !== 'hangar_nexus' &&
-        settingsRef.current.snowEnabled;
-      snowPoints.visible = showSnow;
-      if (showSnow && !pauseRef.current) {
-        const sArr = snowPosAttr.array as Float32Array;
-        const snowAnchor = spectatorActive ? spectatorPos : playerState.pos;
-        const px = snowAnchor.x;
-        const pz = snowAnchor.z;
-        const minY = Math.max(-1, snowAnchor.y - 2);
-        const maxY = minY + snowHeight;
-        const tSec = performance.now() * 0.0012;
-        for (let i = 0; i < snowCount; i++) {
-          const i3 = i * 3;
-          sArr[i3 + 1] -= snowSpeeds[i] * dt;
-          sArr[i3] += Math.sin(tSec + i * 0.37) * 0.42 * dt;
-          if (sArr[i3 + 1] < minY) {
-            sArr[i3 + 1] = maxY;
-            sArr[i3] = px + (Math.random() - 0.5) * snowRadius * 2;
-            sArr[i3 + 2] = pz + (Math.random() - 0.5) * snowRadius * 2;
-          } else {
-            if (sArr[i3] - px > snowRadius) sArr[i3] -= snowRadius * 2;
-            else if (px - sArr[i3] > snowRadius) sArr[i3] += snowRadius * 2;
-            if (sArr[i3 + 2] - pz > snowRadius) sArr[i3 + 2] -= snowRadius * 2;
-            else if (pz - sArr[i3 + 2] > snowRadius) sArr[i3 + 2] += snowRadius * 2;
-          }
-        }
-        snowPosAttr.needsUpdate = true;
-      }
 
       if (inputRef.current.toggleSpectatorQueued) {
         inputRef.current.toggleSpectatorQueued = false;
@@ -2750,54 +2919,159 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (inputRef.current.buyRequest) {
         const req = inputRef.current.buyRequest;
         inputRef.current.buyRequest = null;
-        if (req === 'armor') {
-          if (playerState.cash >= 650 && playerState.armor < 100) {
-            playerState.cash -= 650;
-            playerState.armor = 100;
-            soundEngine.playBuyPurchase();
-            setBuyFeedback('Kevlar Armor + Helm dibeli!');
-          } else {
-            setBuyFeedback(
-              playerState.armor >= 100 ? 'Armor sudah penuh' : 'Uang tidak cukup ($650)'
-            );
+
+        const buyWeapon = (wId: WeaponId): { ok: boolean; msg: string } => {
+          if (wId === 'c4' || wId === 'knife') {
+            return { ok: false, msg: 'Item tidak tersedia untuk dibeli' };
           }
-        } else if (req !== 'c4') {
-          const wCfg = WEAPONS[req];
+          const wCfg = WEAPONS[wId];
           if (wCfg.slot === 'utility') {
-            const uId = req as UtilityWeaponId;
+            const uId = wId as UtilityWeaponId;
             const totalUtil =
               playerState.utilityCounts.hegrenade +
               playerState.utilityCounts.flashbang +
               playerState.utilityCounts.smoke +
-              playerState.utilityCounts.molotov;
+              playerState.utilityCounts.molotov +
+              playerState.utilityCounts.incendiary +
+              playerState.utilityCounts.decoy;
             if (playerState.utilityCounts[uId] >= 2 || totalUtil >= 4) {
-              setBuyFeedback('Slot granat sudah penuh (maks 4 total / 2 per jenis)');
-            } else if (playerState.cash >= wCfg.price) {
-              playerState.cash -= wCfg.price;
-              playerState.utilityCounts[uId] += 1;
-              soundEngine.playBuyPurchase();
-              setBuyFeedback(
-                `${wCfg.name} dibeli (Stok: ${playerState.utilityCounts[uId]})`
-              );
-            } else {
-              setBuyFeedback(`Uang kurang ($${wCfg.price})`);
+              return { ok: false, msg: 'Slot granat sudah penuh (maks 4 total / 2 per jenis)' };
             }
-          } else if (playerState.cash >= wCfg.price) {
+            if (playerState.cash < wCfg.price) {
+              return { ok: false, msg: `Uang kurang ($${wCfg.price})` };
+            }
             playerState.cash -= wCfg.price;
-            if (wCfg.slot === 'primary') {
-              playerState.primaryId = req;
-            }
-            playerState.ammoMag[req] = wCfg.magSize;
-            playerState.ammoRes[req] = wCfg.reserveAmmo;
-            playerState.activeWeaponId = req;
-            playerState.scoped = false;
-            playerState.reloading = false;
-            equipWeaponModel(req);
-            soundEngine.playBuyPurchase();
-            setBuyFeedback(`${wCfg.name} siap digunakan!`);
-          } else {
-            setBuyFeedback(`Uang kurang ($${wCfg.price})`);
+            playerState.utilityCounts[uId] += 1;
+            return { ok: true, msg: `${wCfg.name} dibeli (Stok: ${playerState.utilityCounts[uId]})` };
           }
+
+          if (wId === 'zeus' && playerState.hasZeus) {
+            playerState.activeWeaponId = 'zeus';
+            equipWeaponModel('zeus');
+            return { ok: true, msg: 'Zeus x27 siap digunakan!' };
+          }
+          if (playerState.cash < wCfg.price) {
+            return { ok: false, msg: `Uang kurang ($${wCfg.price})` };
+          }
+          playerState.cash -= wCfg.price;
+          if (wCfg.slot === 'primary') {
+            playerState.primaryId = wId;
+            playerState.previousBuys.primary = wId;
+          } else if (wCfg.slot === 'secondary') {
+            playerState.secondaryId = wId;
+            playerState.previousBuys.secondary = wId;
+          } else if (wId === 'zeus') {
+            playerState.hasZeus = true;
+            playerState.previousBuys.hadZeus = true;
+          }
+          playerState.ammoMag[wId] = wCfg.magSize;
+          playerState.ammoRes[wId] = wCfg.reserveAmmo;
+          playerState.activeWeaponId = wId;
+          playerState.scoped = false;
+          playerState.reloading = false;
+          equipWeaponModel(wId);
+          return { ok: true, msg: `${wCfg.name} siap digunakan!` };
+        };
+
+        const buyVest = (): { ok: boolean; msg: string } => {
+          if (playerState.armor >= 100) return { ok: false, msg: 'Kevlar Vest sudah penuh' };
+          if (playerState.cash < 650) return { ok: false, msg: 'Uang tidak cukup ($650)' };
+          playerState.cash -= 650;
+          playerState.armor = 100;
+          playerState.previousBuys.hadVest = true;
+          return { ok: true, msg: 'Kevlar Vest (100 Armor) dibeli!' };
+        };
+
+        const buyVestHelmet = (): { ok: boolean; msg: string } => {
+          if (playerState.hasHelmet && playerState.armor >= 100) {
+            return { ok: false, msg: 'Kevlar + Helmet sudah lengkap!' };
+          }
+          const cost = playerState.hasHelmet ? 650 : playerState.armor >= 100 ? 350 : 1000;
+          if (playerState.cash < cost) return { ok: false, msg: `Uang tidak cukup ($${cost})` };
+          playerState.cash -= cost;
+          playerState.armor = 100;
+          playerState.hasHelmet = true;
+          playerState.previousBuys.hadHelmet = true;
+          return { ok: true, msg: `Kevlar + Helmet dibeli ($${cost})!` };
+        };
+
+        const buyDefuseKit = (): { ok: boolean; msg: string } => {
+          if (matchConfig.team !== 'CT') {
+            return { ok: false, msg: 'Defuse Kit hanya untuk tim CT' };
+          }
+          if (playerState.hasDefuseKit) return { ok: false, msg: 'Defuse Kit sudah dimiliki' };
+          if (playerState.cash < 400) return { ok: false, msg: 'Uang tidak cukup ($400)' };
+          playerState.cash -= 400;
+          playerState.hasDefuseKit = true;
+          playerState.previousBuys.hadKit = true;
+          return { ok: true, msg: 'Defuse Kit dibeli (Defuse 2x lebih cepat)!' };
+        };
+
+        if (req === 'armor_vest') {
+          const res = buyVest();
+          if (res.ok) soundEngine.playBuyPurchase();
+          setBuyFeedback(res.msg);
+        } else if (req === 'armor_helmet') {
+          const res = buyVestHelmet();
+          if (res.ok) soundEngine.playBuyPurchase();
+          setBuyFeedback(res.msg);
+        } else if (req === 'defuse_kit') {
+          const res = buyDefuseKit();
+          if (res.ok) soundEngine.playBuyPurchase();
+          setBuyFeedback(res.msg);
+        } else if (req === 'rebuy') {
+          const prev = playerState.previousBuys;
+          const bought: string[] = [];
+          if (prev.hadHelmet && (!playerState.hasHelmet || playerState.armor < 100)) {
+            if (buyVestHelmet().ok) bought.push('Kevlar+Helm');
+          } else if (prev.hadVest && playerState.armor < 100) {
+            if (buyVest().ok) bought.push('Kevlar');
+          }
+          if (prev.hadKit && matchConfig.team === 'CT' && !playerState.hasDefuseKit) {
+            if (buyDefuseKit().ok) bought.push('Kit');
+          }
+          if (prev.primary && buyWeapon(prev.primary).ok) bought.push(WEAPONS[prev.primary].shortName);
+          if (prev.secondary && buyWeapon(prev.secondary).ok) bought.push(WEAPONS[prev.secondary].shortName);
+          if (prev.hadZeus && !playerState.hasZeus && buyWeapon('zeus').ok) bought.push('Zeus');
+          if (bought.length > 0) {
+            soundEngine.playBuyPurchase();
+            setBuyFeedback(`Beli Ulang: ${bought.join(', ')}`);
+          } else {
+            setBuyFeedback('Belum ada perlengkapan baru untuk dibeli ulang');
+          }
+        } else if (req === 'autobuy') {
+          const bought: string[] = [];
+          const priCandidates: WeaponId[] =
+            matchConfig.team === 'CT'
+              ? ['m4a4', 'm4a1', 'famas', 'ump45', 'mp9']
+              : ['ak47', 'galil', 'ump45', 'mac10'];
+          const pickedPrimary = priCandidates.find((id) => playerState.cash >= WEAPONS[id].price);
+          if (pickedPrimary && buyWeapon(pickedPrimary).ok) {
+            bought.push(WEAPONS[pickedPrimary].shortName);
+          }
+          if ((!playerState.hasHelmet || playerState.armor < 100) && buyVestHelmet().ok) {
+            bought.push('Kevlar+Helm');
+          } else if (playerState.armor < 100 && buyVest().ok) {
+            bought.push('Kevlar');
+          }
+          if (matchConfig.team === 'CT' && !playerState.hasDefuseKit && buyDefuseKit().ok) {
+            bought.push('Kit');
+          }
+          if (playerState.cash >= 700 && playerState.secondaryId !== 'deagle' && buyWeapon('deagle').ok) {
+            bought.push('Deagle');
+          }
+          if (playerState.cash >= 300 && buyWeapon('smoke').ok) bought.push('Smoke');
+          if (playerState.cash >= 200 && buyWeapon('flashbang').ok) bought.push('Flash');
+          if (bought.length > 0) {
+            soundEngine.playBuyPurchase();
+            setBuyFeedback(`Auto Beli: ${bought.join(', ')}`);
+          } else {
+            setBuyFeedback('Uang tidak cukup untuk Auto Beli');
+          }
+        } else {
+          const res = buyWeapon(req);
+          if (res.ok) soundEngine.playBuyPurchase();
+          setBuyFeedback(res.msg);
         }
       }
 
@@ -2959,9 +3233,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           inputRef.current.scopeToggleQueued = false;
           if (WEAPONS[playerState.activeWeaponId].hasScope && playerState.alive) {
             playerState.scoped = !playerState.scoped;
+            soundEngine.playScopeZoom(playerState.scoped);
           }
         }
-        const targetFov = playerState.scoped ? 26 : 72;
+        const targetFov = playerState.scoped
+          ? (WEAPONS[playerState.activeWeaponId].scopeFov ?? 26)
+          : 72;
         if (Math.abs(camera.fov - targetFov) > 0.2) {
           camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 14, dt);
           camera.updateProjectionMatrix();
@@ -2973,14 +3250,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           inputRef.current.switchSlotQueued = null;
           let nextId: WeaponId | null = null;
           if (slot === 'primary') nextId = playerState.primaryId;
-          else if (slot === 'secondary') nextId = 'deagle';
-          else if (slot === 'melee') nextId = 'knife';
-          else if (slot === 'bomb' && playerState.hasC4) nextId = 'c4';
+          else if (slot === 'secondary') nextId = playerState.secondaryId;
+          else if (slot === 'melee') {
+            nextId =
+              playerState.hasZeus && playerState.activeWeaponId === 'knife' ? 'zeus' : 'knife';
+          } else if (slot === 'zeus' && playerState.hasZeus) {
+            nextId = 'zeus';
+          } else if (slot === 'bomb' && playerState.hasC4) nextId = 'c4';
           else if (
             (slot === 'hegrenade' ||
               slot === 'flashbang' ||
               slot === 'smoke' ||
-              slot === 'molotov') &&
+              slot === 'molotov' ||
+              slot === 'incendiary' ||
+              slot === 'decoy') &&
             playerState.utilityCounts[slot] > 0
           ) {
             nextId = slot;
@@ -2991,7 +3274,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.scoped = false;
             playerState.reloading = false;
             equipWeaponModel(nextId);
-            soundEngine.playUiClick();
+            soundEngine.playWeaponDraw(nextId);
           }
         }
 
@@ -3013,7 +3296,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (playerState.defuseProgress === 0) {
             soundEngine.playBombDefuseStart();
           }
-          playerState.defuseProgress += dt / 3.2;
+          playerState.defuseProgress += dt / (playerState.hasDefuseKit ? 1.6 : 3.2);
           if (playerState.defuseProgress >= 1) {
             playerState.defuseProgress = 0;
             winterOpsProgressRef.current?.({ c4Actions: 1 });
@@ -3063,7 +3346,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.inspectTimer = 0;
             playerState.scoped = false;
             playerState.reloadTimer = w.reloadMs / 1000;
-            soundEngine.playReload(w.reloadMs / 1000);
+            soundEngine.playReload(w.reloadMs / 1000, w.id);
           }
         }
 
@@ -3135,9 +3418,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               ? 0
               : crouch
                 ? 3.6
-                : playerState.activeWeaponId === 'knife'
-                  ? 7.5
-                  : 6.2;
+                : (WEAPONS[playerState.activeWeaponId].moveSpeed ?? 6.2);
 
           let forward =
             freezeTimeSec > 0
@@ -3345,7 +3626,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               playerState.weaponFlashTimer -= dt;
               currentWeaponModel.muzzleFlash.visible = true;
               currentWeaponModel.muzzleFlash.rotation.z += 0.8;
-              muzzleLight.intensity = playerState.activeWeaponId === 'm4a1' ? 1.6 : 4.2;
+              muzzleLight.intensity = weaponCfg.suppressed ? 1.6 : 4.2;
             } else {
               currentWeaponModel.muzzleFlash.visible = false;
               muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 65);
@@ -3820,8 +4101,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const strafeSpeed = bot.crouching ? 1.5 : 2.9;
               const perpX = Math.cos(bot.targetYaw) * bot.strafeDir;
               const perpZ = -Math.sin(bot.targetYaw) * bot.strafeDir;
+              const botCfg = WEAPONS[bot.weaponId];
+              const botIsSniper = Boolean(botCfg.hasScope && (bot.weaponId === 'awp' || bot.weaponId === 'ssg08'));
               let approachFactor = 0;
-              if (bot.weaponId !== 'awp' && bestDist > 14) approachFactor = 0.65;
+              if (!botIsSniper && bestDist > 14) approachFactor = 0.65;
               else if (bestDist < 5.5) approachFactor = -0.5;
 
               const vx = (perpX + Math.sin(bot.targetYaw) * approachFactor) * strafeSpeed * dt;
@@ -3874,8 +4157,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   bot.ammoInMag -= 1;
                   bot.burstShotsLeft -= 1;
 
-                  if (bot.weaponId === 'awp') {
-                    bot.fireCooldown = 1.2 + diffBurstDelay;
+                  if (botIsSniper) {
+                    bot.fireCooldown = (bot.weaponId === 'awp' ? 1.2 : 1.0) + diffBurstDelay;
                   } else if (bot.burstShotsLeft <= 0) {
                     bot.burstShotsLeft = 3 + Math.floor(Math.random() * 2);
                     bot.fireCooldown = diffBurstDelay + Math.random() * 0.24;
@@ -3919,14 +4202,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
                   const hitChance = Math.max(
                     0.1,
-                    (bot.weaponId === 'awp' ? 0.78 : 0.68) -
+                    (botIsSniper ? 0.78 : 0.68) -
                       bestDist * 0.01 -
                       spreadScale * 1.45
                   );
                   if (Math.random() < hitChance) {
                     const isHs = Math.random() < (matchConfig.difficulty === 'hard' ? 0.24 : 0.1);
                     const baseDmg =
-                      bot.weaponId === 'awp' ? 76 : 12 + Math.floor(Math.random() * 10);
+                      bot.weaponId === 'awp'
+                        ? 76
+                        : bot.weaponId === 'ssg08'
+                          ? 52
+                          : 12 + Math.floor(Math.random() * 10);
                     const dmg = isHs ? Math.round(baseDmg * 1.85) : baseDmg;
 
                     if (nearestIsPlayer && playerState.alive) {
@@ -4022,7 +4309,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 }
               }
             } else if (bot.state === 'hold_angle') {
-              bot.crouching = matchConfig.difficulty !== 'easy' && bot.weaponId === 'awp';
+              bot.crouching =
+                matchConfig.difficulty !== 'easy' &&
+                (bot.weaponId === 'awp' || bot.weaponId === 'ssg08');
               bot.holdTimer -= dt;
               bot.yaw += Math.sin(performance.now() * 0.0018 + idx) * 0.45 * dt;
             } else if (bot.state === 'investigate') {
@@ -4318,7 +4607,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           g.mesh.group.rotation.x += dt * 7;
           g.mesh.group.rotation.z += dt * 5;
 
-          if (g.fuse <= 0 || (g.id === 'molotov' && hitFloor)) {
+          if (g.fuse <= 0 || ((g.id === 'molotov' || g.id === 'incendiary') && hitFloor)) {
             detonateGrenade(g);
             scene.remove(g.mesh.group);
             g.mesh.dispose();
@@ -4349,7 +4638,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         }
 
-        // Update Active Molotov Fire Zones (20 DPS)
+        // Update Active Molotov / Incendiary Fire Zones (20 DPS)
         for (let i = molotovZones.length - 1; i >= 0; i--) {
           const m = molotovZones[i];
           m.life -= dt;
@@ -4371,7 +4660,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             !spectatorActive &&
             Math.hypot(playerState.pos.x - m.pos.x, playerState.pos.z - m.pos.z) <= m.radius
           ) {
-            applyDamageToPlayer(burnDmg, m.ownerName, m.ownerTeam, 'molotov', false);
+            applyDamageToPlayer(burnDmg, m.ownerName, m.ownerTeam, m.weaponId, false);
           }
           bots.forEach((b) => {
             if (
@@ -4384,7 +4673,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 m.ownerName,
                 m.ownerTeam,
                 m.ownerIsPlayer,
-                'molotov',
+                m.weaponId,
                 false
               );
             }
@@ -4394,6 +4683,29 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             scene.remove(m.group);
             m.dispose();
             molotovZones.splice(i, 1);
+          }
+        }
+
+        // Update Active Decoy Grenades (Fake Gunfire Audio + Spark)
+        for (let i = decoyZones.length - 1; i >= 0; i--) {
+          const d = decoyZones[i];
+          d.life -= dt;
+          d.pulseTimer -= dt;
+          if (d.pulseTimer <= 0 && d.life > 0) {
+            d.pulseTimer = 0.35 + Math.random() * 0.82;
+            const dist = d.pos.distanceTo(playerState.pos);
+            soundEngine.playGunshot(d.fakeWeaponId, Math.max(0.08, 1 - dist / 46));
+            const randAng = Math.random() * Math.PI * 2;
+            addTracer(
+              d.pos.clone().add(new THREE.Vector3(0, 0.14, 0)),
+              d.pos.clone().add(new THREE.Vector3(Math.cos(randAng) * 2.2, 0.85, Math.sin(randAng) * 2.2)),
+              0xfde047
+            );
+          }
+          if (d.life <= 0) {
+            scene.remove(d.mesh.group);
+            d.mesh.dispose();
+            decoyZones.splice(i, 1);
           }
         }
 
@@ -4499,8 +4811,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           freezeTimeSec: Math.ceil(freezeTimeSec),
           hp: Math.max(0, Math.round(playerState.hp)),
           armor: Math.max(0, Math.round(playerState.armor)),
+          hasHelmet: playerState.hasHelmet,
+          hasDefuseKit: playerState.hasDefuseKit,
+          hasZeus: playerState.hasZeus,
           cash: playerState.cash,
           weaponId: playerState.activeWeaponId,
+          primaryId: playerState.primaryId,
+          secondaryId: playerState.secondaryId,
           hasC4: playerState.hasC4,
           skinName: isSkinWeaponId(playerState.activeWeaponId)
             ? activeSkin.name
@@ -4621,9 +4938,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (currentWeaponModel) currentWeaponModel.dispose();
       plantedC4.dispose();
       droppedC4.dispose();
-      snowGeo.dispose();
-      snowMat.dispose();
-      snowTex.dispose();
       vfxSmokeTex.dispose();
       vfxFireTex.dispose();
       vfxFlareTex.dispose();
@@ -4957,22 +5271,53 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         </div>
       )}
 
-      {/* Top Left HUD: Radar + Area + Radio (independent fixed corner so center avatars never shift) */}
-      <div className="pointer-events-none fixed left-2.5 top-2.5 z-30 flex items-start gap-2 sm:left-3.5 sm:top-3.5">
-        <div className="flex flex-col items-center gap-1">
-          <canvas
-            ref={radarCanvasRef}
-            width={104}
-            height={104}
-            className="h-20 w-20 rounded-full sm:h-24 sm:w-24"
-          />
-          <span className="text-[10px] font-semibold tracking-wide text-stone-200 drop-shadow">
-            {hud.nearBombSite ? `Bombsite ${hud.nearBombSite}` : currentMapDisplayName}
-          </span>
+      {/* Top Left HUD: Radar + Area + Radio + Live MP Comms Feed */}
+      <div className="pointer-events-none fixed left-2.5 top-2.5 z-30 flex flex-col items-start gap-1.5 sm:left-3.5 sm:top-3.5">
+        <div className="flex items-start gap-2">
+          <div className="flex flex-col items-center gap-1">
+            <canvas
+              ref={radarCanvasRef}
+              width={104}
+              height={104}
+              className="h-20 w-20 rounded-full sm:h-24 sm:w-24"
+            />
+            <span className="text-[10px] font-semibold tracking-wide text-stone-200 drop-shadow">
+              {hud.nearBombSite ? `Bombsite ${hud.nearBombSite}` : currentMapDisplayName}
+            </span>
+          </div>
+          {hud.radioCallout && (
+            <div className="max-w-[190px] rounded-lg border border-amber-500/30 bg-[#141815]/85 px-2.5 py-1 text-[11px] font-semibold text-amber-300 backdrop-blur-sm">
+              {hud.radioCallout}
+            </div>
+          )}
         </div>
-        {hud.radioCallout && (
-          <div className="max-w-[190px] rounded-lg border border-amber-500/30 bg-[#141815]/85 px-2.5 py-1 text-[11px] font-semibold text-amber-300 backdrop-blur-sm">
-            {hud.radioCallout}
+
+        {isMpMatch && !showMpChat && (
+          <div className="flex max-w-[230px] flex-col gap-1">
+            {mpChatMessages
+              .filter((m) => (liveFeedCutoffTs || Date.now()) - m.timestamp < 7500)
+              .slice(-3)
+              .map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-md border border-white/10 bg-slate-950/75 px-2 py-0.5 text-[10px] text-stone-100 backdrop-blur-sm"
+                >
+                  <span
+                    className={`font-bold ${
+                      m.senderTeam === 'CT' ? 'text-sky-400' : 'text-amber-400'
+                    }`}
+                  >
+                    {m.senderName}:
+                  </span>{' '}
+                  {m.kind === 'voice' ? (
+                    <span className="font-semibold text-emerald-300">
+                      🎙️ Voisnot ({formatVoiceDuration(m.durationMs)})
+                    </span>
+                  ) : (
+                    <span>{m.text}</span>
+                  )}
+                </div>
+              ))}
           </div>
         )}
       </div>
@@ -5041,9 +5386,109 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         </div>
       </div>
 
-      {/* Top Right HUD: Essential Controls Only (Buy + Pause) + Killfeed */}
+      {/* Top Right HUD: Essential Controls Only (Comms in MP + Buy + Pause) + Killfeed */}
       <div className="pointer-events-none fixed right-2.5 top-2.5 z-30 flex flex-col items-end gap-1.5 sm:right-3.5 sm:top-3.5">
         <div className="pointer-events-auto flex items-center gap-1.5">
+          {isMpMatch && isVoiceNoteSupported() && (
+            <button
+              type="button"
+              onClick={async () => {
+                setQuickVoiceError(null);
+                if (quickVoiceRecording && quickRecorderRef.current) {
+                  const note = await quickRecorderRef.current.stop();
+                  quickRecorderRef.current = null;
+                  setQuickVoiceRecording(false);
+                  setQuickVoiceElapsedMs(0);
+                  if (note) {
+                    mpClient.send({
+                      type: 'mp:chat_send',
+                      clientMsgId: `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                      kind: 'voice',
+                      audioBase64: note.audioBase64,
+                      mimeType: note.mimeType,
+                      durationMs: note.durationMs,
+                      scope: 'all',
+                    });
+                  }
+                  return;
+                }
+                stopVoiceNotePlayback();
+                try {
+                  setQuickVoiceRecording(true);
+                  setQuickVoiceElapsedMs(0);
+                  const session = await startVoiceNoteRecording({
+                    maxDurationMs: 10000,
+                    onTick: (ms) => setQuickVoiceElapsedMs(ms),
+                    onAutoStop: (note: RecordedVoiceNote | null) => {
+                      quickRecorderRef.current = null;
+                      setQuickVoiceRecording(false);
+                      setQuickVoiceElapsedMs(0);
+                      if (note) {
+                        mpClient.send({
+                          type: 'mp:chat_send',
+                          clientMsgId: `vn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                          kind: 'voice',
+                          audioBase64: note.audioBase64,
+                          mimeType: note.mimeType,
+                          durationMs: note.durationMs,
+                          scope: 'all',
+                        });
+                      }
+                    },
+                  });
+                  quickRecorderRef.current = session;
+                } catch (err) {
+                  setQuickVoiceRecording(false);
+                  setQuickVoiceError(err instanceof Error ? err.message : 'Mic tidak aktif');
+                  window.setTimeout(() => setQuickVoiceError(null), 3000);
+                }
+              }}
+              className={`flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold backdrop-blur-md transition ${
+                quickVoiceRecording
+                  ? 'border-red-400 bg-red-600/90 text-white animate-pulse'
+                  : 'border-rose-400/40 bg-slate-950/75 text-rose-300 hover:bg-slate-900/90'
+              }`}
+              title="Rekam & Kirim Voisnot"
+            >
+              {quickVoiceRecording ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" />
+                  <span className="font-mono-hud tabular-nums">
+                    {formatVoiceDuration(quickVoiceElapsedMs)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">VN</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {isMpMatch && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setShowMpChat((v) => !v);
+              }}
+              className={`relative flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold backdrop-blur-md transition ${
+                showMpChat
+                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
+                  : 'border-white/20 bg-slate-950/75 text-stone-100 hover:bg-slate-900/90'
+              }`}
+              title="Chat & Voisnot (Y / Enter)"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              {unreadChatCount > 0 && (
+                <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                  {unreadChatCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -5069,6 +5514,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             <Pause className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {quickVoiceError && (
+          <div className="rounded border border-red-400/50 bg-red-950/90 px-2 py-0.5 text-[10px] font-semibold text-red-200">
+            {quickVoiceError}
+          </div>
+        )}
 
         {/* Killfeed with Weapon SVG Icons */}
         <div className="flex flex-col items-end gap-1">
@@ -5186,6 +5637,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     ['flashbang', '5'],
                     ['smoke', '6'],
                     ['molotov', '7'],
+                    ['incendiary', '8'],
+                    ['decoy', '9'],
                   ] as [UtilityWeaponId, string][]
                 ).map(([uId, keyNum]) => {
                   const cnt = hud.utilityCounts[uId] || 0;
@@ -5241,13 +5694,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 >
                   {hud.isReloading
                     ? 'RELOAD'
-                    : activeWeapon.slot === 'melee'
-                      ? 'PISAU'
-                      : activeWeapon.slot === 'bomb'
-                        ? 'C4'
-                        : activeWeapon.slot === 'utility'
-                          ? `STOK ${hud.utilityCounts[hud.weaponId as UtilityWeaponId] || 0}`
-                          : `${hud.ammoInMag} / ${hud.ammoReserve}`}
+                    : hud.weaponId === 'zeus'
+                      ? 'ZEUS · 1'
+                      : activeWeapon.slot === 'melee'
+                        ? 'PISAU'
+                        : activeWeapon.slot === 'bomb'
+                          ? 'C4'
+                          : activeWeapon.slot === 'utility'
+                            ? `STOK ${hud.utilityCounts[hud.weaponId as UtilityWeaponId] || 0}`
+                            : `${hud.ammoInMag} / ${hud.ammoReserve}`}
                 </div>
               </div>
             </button>
@@ -5516,38 +5971,56 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               >
                 {(
                   [
-                    ['primary', matchConfig.team === 'T' ? 'ak47' : 'm4a1'],
-                    ['secondary', 'deagle'],
+                    ['primary', hud.primaryId],
+                    ['secondary', hud.secondaryId],
                     ['melee', 'knife'],
+                    ...(hud.hasZeus ? [['zeus', 'zeus'] as const] : []),
                     ...(hud.hasC4 ? [['bomb', 'c4'] as const] : []),
                   ] as const
-                ).map(([slot, iconId]) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onTouchStart={(e) => {
-                      e.stopPropagation();
-                      inputRef.current.switchSlotQueued = slot;
-                    }}
-                    onClick={() => {
-                      inputRef.current.switchSlotQueued = slot;
-                    }}
-                    className={`flex h-8 items-center justify-center rounded-xl px-2 transition ${
-                      activeWeapon.slot === slot
-                        ? 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-sm'
-                        : 'text-slate-300 hover:bg-white/10'
-                    }`}
-                  >
-                    <WeaponIcon
-                      weaponId={slot === 'primary' ? (hud.weaponId === 'awp' ? 'awp' : iconId) : iconId}
-                      className="h-5 w-10"
-                      primaryColor={activeWeapon.slot === slot ? '#0f172a' : '#e2e8f0'}
-                      accentColor={activeWeapon.slot === slot ? '#78350f' : '#f59e0b'}
-                    />
-                  </button>
-                ))}
+                ).map(([slot, iconId]) => {
+                  const isActiveSlot =
+                    slot === 'zeus'
+                      ? hud.weaponId === 'zeus'
+                      : slot === 'melee'
+                        ? hud.weaponId === 'knife'
+                        : activeWeapon.slot === slot;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                        inputRef.current.switchSlotQueued = slot;
+                      }}
+                      onClick={() => {
+                        inputRef.current.switchSlotQueued = slot;
+                      }}
+                      className={`flex h-8 items-center justify-center rounded-xl px-2 transition ${
+                        isActiveSlot
+                          ? 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-sm'
+                          : 'text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <WeaponIcon
+                        weaponId={iconId}
+                        className="h-5 w-10"
+                        primaryColor={isActiveSlot ? '#0f172a' : '#e2e8f0'}
+                        accentColor={isActiveSlot ? '#78350f' : '#f59e0b'}
+                      />
+                    </button>
+                  );
+                })}
 
-                {(['hegrenade', 'flashbang', 'smoke', 'molotov'] as UtilityWeaponId[]).map((uId) => {
+                {(
+                  [
+                    'hegrenade',
+                    'flashbang',
+                    'smoke',
+                    'molotov',
+                    'incendiary',
+                    'decoy',
+                  ] as UtilityWeaponId[]
+                ).map((uId) => {
                   const cnt = hud.utilityCounts[uId] || 0;
                   if (cnt <= 0) return null;
                   const isSelected = hud.weaponId === uId;
@@ -5584,178 +6057,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         </>
       )}
 
-      {/* Modern CS2 Buy Menu Overlay (Weapons + Kevlar + 4 Tactical Grenades) */}
+      {/* CS2-Style 6-Column Buy Menu Overlay */}
       {showBuyMenu && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3">
-          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-xl border border-sky-400/35 bg-[#101621] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h3 className="font-display text-base font-extrabold tracking-wide text-white sm:text-lg">
-                    CS2 BUY MENU · RONDE {hud.roundNumber}
-                  </h3>
-                  {hud.freezeTimeSec > 0 && (
-                    <span className="rounded bg-sky-500/20 px-2 py-0.5 font-mono-hud text-xs font-bold text-sky-300">
-                      FASE BELI: {hud.freezeTimeSec}s
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-400">
-                  Pilih senjata utama, armor, dan granat taktis sebelum bertempur
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 font-mono-hud text-base font-bold text-emerald-400">
-                <DollarSign className="h-4 w-4" />
-                {hud.cash}
-              </div>
-            </div>
-
-            {buyFeedback && (
-              <div className="mt-2.5 rounded-lg border border-sky-400/30 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200">
-                {buyFeedback}
-              </div>
-            )}
-
-            <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-12">
-              {/* Weapons + Armor */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:col-span-7">
-                {(['ak47', 'm4a1', 'awp', 'deagle'] as SkinWeaponId[]).map((wId) => {
-                  const w = WEAPONS[wId];
-                  const skin = getSkinById(wId, equippedSkins[wId]);
-                  const canAfford = hud.cash >= w.price;
-                  return (
-                    <button
-                      key={wId}
-                      type="button"
-                      onClick={() => {
-                        inputRef.current.buyRequest = wId;
-                      }}
-                      className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
-                        canAfford
-                          ? 'border-white/15 bg-[#171f2d] hover:border-sky-400/70'
-                          : 'border-white/5 bg-[#0d121b] opacity-50'
-                      }`}
-                    >
-                      <WeaponIcon
-                        weaponId={wId}
-                        className="mb-1.5 h-7 w-16 text-slate-100"
-                        accentColor={skin.accentColor}
-                      />
-                      <span className="font-display text-xs font-bold text-white">{w.name}</span>
-                      <span className="text-[10px] text-slate-400">{skin.name}</span>
-                      <span className="mt-1 font-mono-hud text-xs font-bold text-amber-400">
-                        ${w.price}
-                      </span>
-                    </button>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    inputRef.current.buyRequest = 'armor';
-                  }}
-                  className="flex flex-col items-start rounded-lg border border-white/15 bg-[#171f2d] p-2.5 text-left transition hover:border-sky-400/70"
-                >
-                  <Shield className="mb-1.5 h-7 w-7 text-sky-400" />
-                  <span className="font-display text-xs font-bold text-white">
-                    Kevlar + Helmet
-                  </span>
-                  <span className="text-[10px] text-slate-400">Isi 100 Armor</span>
-                  <span className="mt-1 font-mono-hud text-xs font-bold text-sky-400">$650</span>
-                </button>
-              </div>
-
-              {/* 4 Tactical Utility Grenades */}
-              <div className="flex flex-col gap-2 rounded-lg border border-white/10 bg-[#0b1018] p-3 lg:col-span-5">
-                <div className="text-[11px] font-bold tracking-wider text-amber-400 uppercase">
-                  Granat Taktis (Maks 4)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      ['hegrenade', 'Ledakan 92 DMG', '#f59e0b'],
-                      ['flashbang', 'Butakan Musuh', '#38bdf8'],
-                      ['smoke', 'Tabir Asap 12s', '#22c55e'],
-                      ['molotov', 'Zona Api 20 DPS', '#fb923c'],
-                    ] as [UtilityWeaponId, string, string][]
-                  ).map(([uId, desc, accent]) => {
-                    const w = WEAPONS[uId];
-                    const owned = hud.utilityCounts[uId] || 0;
-                    const canAfford = hud.cash >= w.price;
-                    return (
-                      <button
-                        key={uId}
-                        type="button"
-                        onClick={() => {
-                          inputRef.current.buyRequest = uId;
-                        }}
-                        className={`flex flex-col items-start rounded-lg border p-2 text-left transition ${
-                          canAfford
-                            ? 'border-white/15 bg-[#161e2b] hover:border-amber-400/70'
-                            : 'border-white/5 bg-[#0e131d] opacity-50'
-                        }`}
-                      >
-                        <div className="flex w-full items-center justify-between">
-                          <WeaponIcon
-                            weaponId={uId}
-                            className="h-6 w-7 text-slate-100"
-                            accentColor={accent}
-                          />
-                          <span className="font-mono-hud text-[11px] font-bold text-emerald-400">
-                            {owned}/2
-                          </span>
-                        </div>
-                        <span className="mt-1 font-display text-xs font-bold text-white">
-                          {w.shortName}
-                        </span>
-                        <span className="text-[10px] text-slate-400">{desc}</span>
-                        <span className="mt-0.5 font-mono-hud text-xs font-bold text-amber-400">
-                          ${w.price}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  inputRef.current.toggleSpectatorQueued = true;
-                  setShowBuyMenu(false);
-                }}
-                className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25"
-              >
-                <Eye className="h-4 w-4 text-cyan-300" />
-                <span>{hud.isSpectating ? 'Keluar Spectator' : 'Mode Spectator (Terbang)'}</span>
-              </button>
-              {hud.freezeTimeSec > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    inputRef.current.skipFreezeQueued = true;
-                  }}
-                  className="min-h-[42px] rounded-lg bg-emerald-500 px-5 py-2 text-xs font-extrabold tracking-wide text-slate-950 hover:bg-emerald-400"
-                >
-                  SIAP · MULAI RONDE SEKARANG
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setBuyFeedback(null);
-                  setShowBuyMenu(false);
-                }}
-                className="min-h-[42px] rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-white/15"
-              >
-                Tutup (B)
-              </button>
-            </div>
-          </div>
-        </div>
+        <BuyMenuModal
+          hud={hud}
+          team={matchConfig.team}
+          equippedSkins={equippedSkins}
+          buyFeedback={buyFeedback}
+          onBuy={(req) => {
+            inputRef.current.buyRequest = req;
+          }}
+          onSkipFreeze={() => {
+            inputRef.current.skipFreezeQueued = true;
+          }}
+          onToggleSpectator={() => {
+            inputRef.current.toggleSpectatorQueued = true;
+            setShowBuyMenu(false);
+          }}
+          onClose={() => {
+            setBuyFeedback(null);
+            setShowBuyMenu(false);
+          }}
+        />
       )}
 
       {/* Scoreboard */}
@@ -5872,22 +6195,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               >
                 Mode Kontrol: {isTouchUI ? 'Layar Sentuh Android' : 'Mouse + Keyboard PC'}
               </button>
-              {onChangeSettings && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeSettings({ ...settings, snowEnabled: !settings.snowEnabled })
-                  }
-                  className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition ${
-                    settings.snowEnabled
-                      ? 'border-sky-400/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
-                      : 'border-white/15 bg-white/5 text-stone-300 hover:bg-white/10'
-                  }`}
-                >
-                  <Snowflake className="h-4 w-4" />
-                  <span>Efek Salju 3D: {settings.snowEnabled ? 'AKTIF' : 'NONAKTIF'}</span>
-                </button>
-              )}
               {isTouchUI && onChangeSettings && (
                 <div className="rounded-lg border border-white/10 bg-[#101310] p-2">
                   <div className="mb-1.5 text-[11px] font-medium text-stone-400">
@@ -5973,6 +6280,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Multiplayer In-Match Chat & Voice Note Drawer */}
+      {isMpMatch && showMpChat && (
+        <div className="pointer-events-auto fixed bottom-16 right-3 z-40 h-72 w-[min(92vw,360px)] sm:bottom-20 sm:right-4">
+          <MultiplayerChatPanel
+            messages={mpChatMessages}
+            myClientId={mpClient.clientId}
+            volume={settings.volume}
+            autoPlayVoice={autoPlayVoice}
+            onToggleAutoPlayVoice={() => setAutoPlayVoice((v) => !v)}
+            onInputFocusChange={(focused) => {
+              mpChatInputFocusedRef.current = focused;
+            }}
+            compact
+            title="Radio Tim & Voisnot"
+            onClose={() => {
+              mpChatInputFocusedRef.current = false;
+              setShowMpChat(false);
+            }}
+          />
         </div>
       )}
     </div>

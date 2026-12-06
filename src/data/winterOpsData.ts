@@ -264,10 +264,9 @@ export function loadWinterOpsState(): WinterOpsProgressState {
   }
 }
 
+import { saveStoredPersistent } from '../utils/persistentStorage';
+
 export function saveWinterOpsState(state: WinterOpsProgressState): void {
-  try {
-    localStorage.setItem(WINTER_OPS_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
+  saveStoredPersistent(WINTER_OPS_STORAGE_KEY, state);
 }
+

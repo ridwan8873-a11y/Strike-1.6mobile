@@ -7,6 +7,7 @@ import { WEAPONS } from './src/data/gameData.ts';
 import type { BombState, BotDifficulty, GameMode, MapId, TeamId, WeaponId } from './src/types/game.ts';
 import type {
   ClientToServerMessage,
+  MpChatMessage,
   RemoteBotState,
   RoomMember,
   RoomStateSnapshot,
@@ -67,6 +68,8 @@ interface InternalRoom {
   lastPruneAt: number;
   isPrivate: boolean;
   password: string | null;
+  chatHistory: MpChatMessage[];
+  seenChatIds: Set<string>;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -198,6 +201,7 @@ function toRoomSnapshot(r: InternalRoom): RoomStateSnapshot {
     matchWinner: r.matchWinner,
     isPrivate: r.isPrivate,
     hasPassword: Boolean(r.password),
+    recentChat: r.chatHistory.slice(-25),
   };
 }
 
@@ -396,7 +400,7 @@ function markDisconnectedFromRoom(client: ClientConn): void {
 }
 
 function pruneDisconnectedMembers(room: InternalRoom, now: number): boolean {
-  const graceMs = room.status === 'waiting' ? 180_000 : 45_000;
+  const graceMs = room.status === 'waiting' ? 180_000 : 60_000;
   let changed = false;
   for (let i = room.members.length - 1; i >= 0; i--) {
     const m = room.members[i];
@@ -425,7 +429,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
   if (msg.type === 'mp:ping') {
     client.isAlive = true;
     client.missedPings = 0;
-    sendMsg(client.ws, { type: 'mp:pong' });
+    sendMsg(client.ws, { type: 'mp:pong', ts: msg.ts, serverTime: Date.now() });
     return;
   }
 
@@ -506,6 +510,8 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
       lastPruneAt: 0,
       isPrivate,
       password,
+      chatHistory: [],
+      seenChatIds: new Set(),
     };
 
     rooms.set(code, room);
@@ -733,6 +739,75 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     return;
   }
 
+  if (msg.type === 'mp:chat_send') {
+    const clientMsgId = String(msg.clientMsgId || '').trim().slice(0, 64);
+    if (!clientMsgId || room.seenChatIds.has(clientMsgId)) return;
+    const scope: 'all' | 'team' = msg.scope === 'team' ? 'team' : 'all';
+
+    let chatMessage: MpChatMessage | null = null;
+    if (msg.kind === 'text') {
+      const cleanText = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+      if (!cleanText) return;
+      chatMessage = {
+        id: randomId('msg'),
+        clientMsgId,
+        senderId: member.id,
+        senderName: member.name,
+        senderTeam: member.team,
+        kind: 'text',
+        text: cleanText,
+        scope,
+        timestamp: Date.now(),
+      };
+    } else if (msg.kind === 'voice') {
+      const b64 = String(msg.audioBase64 || '').trim();
+      if (!b64 || b64.length > 340_000 || !/^[A-Za-z0-9+/=]+$/.test(b64)) {
+        sendMsg(client.ws, { type: 'error', message: 'Ukuran voice note terlalu besar atau tidak valid.' });
+        return;
+      }
+      const mime = String(msg.mimeType || 'audio/webm').trim().slice(0, 48);
+      const safeMime = mime.startsWith('audio/') ? mime : 'audio/webm';
+      const durationMs = clamp(Math.round(Number(msg.durationMs) || 1000), 200, 12000);
+      chatMessage = {
+        id: randomId('msg'),
+        clientMsgId,
+        senderId: member.id,
+        senderName: member.name,
+        senderTeam: member.team,
+        kind: 'voice',
+        audioBase64: b64,
+        mimeType: safeMime,
+        durationMs,
+        scope,
+        timestamp: Date.now(),
+      };
+    }
+
+    if (!chatMessage) return;
+    room.seenChatIds.add(clientMsgId);
+    if (room.seenChatIds.size > 160) {
+      const first = room.seenChatIds.values().next().value;
+      if (first) room.seenChatIds.delete(first);
+    }
+    room.chatHistory.push(chatMessage);
+    if (room.chatHistory.length > 30) {
+      room.chatHistory.splice(0, room.chatHistory.length - 30);
+    }
+
+    const packet = JSON.stringify({
+      type: 'mp:chat_message',
+      message: chatMessage,
+    } satisfies ServerToClientMessage);
+    for (const m of room.members) {
+      if (scope === 'team' && m.team !== member.team) continue;
+      const conn = clients.get(m.id);
+      if (conn && conn.ws.readyState === WebSocket.OPEN) {
+        conn.ws.send(packet);
+      }
+    }
+    return;
+  }
+
   if (msg.type === 'mp:player_update') {
     member.x = Number(msg.x) || 0;
     member.y = Number(msg.y) || 0;
@@ -789,7 +864,9 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     member.lastFireAt = now;
 
     const isHeadshot = msg.part === 'head';
-    const rawDmg = Math.round(wCfg.damage * (isHeadshot ? wCfg.headshotMultiplier : 1));
+    const maxPellets = wCfg.pellets || 1;
+    const pelletsHit = Math.max(1, Math.min(maxPellets, Math.round(msg.pelletCount || 1)));
+    const rawDmg = Math.round(wCfg.damage * pelletsHit * (isHeadshot ? wCfg.headshotMultiplier : 1));
     const absorbed = Math.min(target.armor, Math.round(rawDmg * 0.35));
     target.armor -= absorbed;
     target.hp = Math.max(0, target.hp - (rawDmg - absorbed));
@@ -1176,9 +1253,9 @@ async function bootstrap() {
   app.use('/assets', express.static(path.resolve(__dirname, 'public/assets')));
   app.use('/src/assets', express.static(path.resolve(__dirname, 'src/assets')));
 
-  app.get('/api/health', (_req, res) => {
+  app.get(['/api/health', '/api/ping'], (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, rooms: rooms.size, clients: clients.size });
+    res.json({ ok: true, serverTime: Date.now(), rooms: rooms.size, clients: clients.size });
   });
 
   app.get('/api/rooms', (_req, res) => {
@@ -1202,6 +1279,35 @@ async function bootstrap() {
   let servedViaVite = false;
 
   if (!isProd) {
+    // Prevent stale cached HTML/SW from triggering SendBeforeConnectError in dev mode
+    app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send('export default function registerDevSW() {}\n');
+    });
+
+    const killSwScript = `
+self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+      .then(() => self.registration.unregister())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then((windowClients) => {
+        windowClients.forEach((client) => {
+          if (client.url && 'navigate' in client) client.navigate(client.url);
+        });
+      })
+  );
+});
+`;
+    app.get(['/dev-sw.js', '/sw.js'], (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(killSwScript);
+    });
+
     try {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
@@ -1215,10 +1321,19 @@ async function bootstrap() {
                 id.includes('vite/dist/client/client.mjs') ||
                 id.endsWith('/@vite/client')
               ) {
-                return code.replace(
-                  'transport.connect(createHMRHandler(handleMessage));',
-                  '/* HMR disabled: WebSocket skipped */'
-                );
+                return code
+                  .replace(
+                    'transport.connect(createHMRHandler(handleMessage));',
+                    '/* HMR disabled: WebSocket skipped */'
+                  )
+                  .replace(
+                    'throw new SendBeforeConnectError("send was called before connect")',
+                    'return'
+                  )
+                  .replace(
+                    'throw new SendBeforeConnectError("invoke was called before connect")',
+                    'return'
+                  );
               }
             },
           },
@@ -1243,7 +1358,7 @@ async function bootstrap() {
   }
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
 
   httpServer.on('upgrade', (req, socket, head) => {
     const urlPath = (req.url || '').split('?')[0];
