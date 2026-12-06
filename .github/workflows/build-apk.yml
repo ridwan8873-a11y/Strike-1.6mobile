@@ -95,9 +95,9 @@ jobs:
           ANDROID_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           ANDROID_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           RELEASE_STORE_FILE: release.keystore
-          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEYSTORE_PASSWORD || 'strike16pass' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_ALIAS || 'strike16key' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' && secrets.ANDROID_KEY_PASSWORD || 'strike16pass' }}
         run: ./gradlew assembleRelease --no-daemon -PversionCode="${ANDROID_VERSION_CODE}" -PversionName="${ANDROID_VERSION_NAME}"
 
       - name: Verify Signed Release APK
