@@ -87,7 +87,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": "06b5240a8fe337ee9e1c268afe217133"
   }, {
     "url": "index.html",
-    "revision": "b629de6b606a1883880c2107d82998c5"
+    "revision": "d96e1fdd44b79cd70f59d4dc78942a20"
   }, {
     "url": "icon.svg",
     "revision": "378c433cca4e3362914a68f3789baa4c"
@@ -131,10 +131,10 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/map_hangar_nexus_thumb.svg",
     "revision": null
   }, {
-    "url": "assets/index-HaaMTOz4.js",
+    "url": "assets/index-Dc0aNiJN.css",
     "revision": null
   }, {
-    "url": "assets/index-Dc0aNiJN.css",
+    "url": "assets/index-Bf2rAEJi.js",
     "revision": null
   }, {
     "url": "assets/aistudio/maxresdefault_2dc8f39b.jpg",
@@ -147,6 +147,9 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/a48d412d-42d7-459e-8636-0fd684d77f52_w960_r1_948605b6.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261206-173030_11eb4a13.jpg",
     "revision": null
   }, {
     "url": "assets/aistudio/Screenshot_20261206-163352_146f7716.jpg",

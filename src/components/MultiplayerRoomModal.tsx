@@ -122,13 +122,20 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
     try {
       const base = mpClient.getMasterServerUrl();
       const res = await fetch(`${base}/api/rooms`, { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (mpClient.rooms.length > 0) setRooms(mpClient.rooms);
+        return;
+      }
       const data = (await res.json()) as { rooms?: RoomSummary[] };
-      if (Array.isArray(data.rooms)) {
+      if (Array.isArray(data.rooms) && data.rooms.length > 0) {
         setRooms(data.rooms);
+      } else if (mpClient.rooms.length > 0) {
+        setRooms(mpClient.rooms);
       }
     } catch {
-      // Ignore network hiccup
+      if (mpClient.rooms.length > 0) {
+        setRooms(mpClient.rooms);
+      }
     }
   };
 
@@ -401,7 +408,7 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
               </select>
             </div>
 
-            <div className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#2a3025]/75 border border-[#54604d] text-[10px] text-[#9eb08d]">
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#2a3025]/75 border border-[#54604d] text-[10px] text-[#9eb08d]">
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
                   wsConnected ? 'bg-[#55e05a]' : 'bg-[#e05555] animate-pulse'
