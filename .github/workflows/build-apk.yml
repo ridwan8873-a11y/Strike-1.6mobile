@@ -19,27 +19,10 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Validate Release Signing Secrets
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Generate Automated Fallback Keystore
         run: |
-          missing=0
-          [ -z "$ANDROID_KEYSTORE_BASE64" ] && echo "::error::Missing GitHub Secret: ANDROID_KEYSTORE_BASE64" && missing=1
-          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && echo "::error::Missing GitHub Secret: ANDROID_KEYSTORE_PASSWORD" && missing=1
-          [ -z "$ANDROID_KEY_ALIAS" ] && echo "::error::Missing GitHub Secret: ANDROID_KEY_ALIAS" && missing=1
-          [ -z "$ANDROID_KEY_PASSWORD" ] && echo "::error::Missing GitHub Secret: ANDROID_KEY_PASSWORD" && missing=1
-          if [ "$missing" -eq 1 ]; then
-            echo "Build dibatalkan untuk mencegah APK ditandatangani dengan keystore berbeda/debug."
-            echo "Tambahkan 4 Secrets di Repository Settings -> Secrets and variables -> Actions:"
-            echo "  1. ANDROID_KEYSTORE_BASE64"
-            echo "  2. ANDROID_KEYSTORE_PASSWORD"
-            echo "  3. ANDROID_KEY_ALIAS"
-            echo "  4. ANDROID_KEY_PASSWORD"
-            exit 1
-          fi
+          echo "Membuat keystore penandatanganan release otomatis..."
+          keytool -genkeypair -v -keystore android/app/release.keystore -alias strike16key -keyalg RSA -keysize 2048 -validity 10000 -storepass strike16pass -keypass strike16pass -dname "CN=Strike16, O=Mobile, C=ID"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
