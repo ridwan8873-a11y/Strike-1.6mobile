@@ -42,7 +42,7 @@ jobs:
           else
             VERSION_NAME="${PKG_VERSION}"
           fi
-          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_CODE=$((10000 + $(date +%s) % 80000))
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Resolved release versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
