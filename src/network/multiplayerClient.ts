@@ -1,7 +1,5 @@
 import type {
   ClientToServerMessage,
-  MpChatMessage,
-  RoomMember,
   RoomStateSnapshot,
   RoomSummary,
   ServerToClientMessage,
@@ -11,21 +9,62 @@ import {
   saveStoredPersistent,
 } from '../utils/persistentStorage';
 
+export type ServerConnectionState = 'connecting' | 'online' | 'offline';
+
 type MessageListener = (msg: ServerToClientMessage) => void;
 type StatusListener = (connected: boolean) => void;
+type ConnectionStateListener = (state: ServerConnectionState) => void;
 type LatencyListener = (latencyMs: number | null) => void;
 
-export const DEFAULT_MASTER_SERVER =
-  'https://ais-pre-yr2qlhapez76dbirtre32k-951248820981.asia-east1.run.app';
+const ENV_MASTER_SERVER = (
+  import.meta as unknown as { env?: Record<string, string | undefined> }
+).env?.VITE_MASTER_SERVER?.trim();
+
+export const DEFAULT_MASTER_SERVER = (
+  ENV_MASTER_SERVER ||
+  'https://ais-pre-yr2qlhapez76dbirtre32k-951248820981.asia-east1.run.app'
+).replace(/\/+$/, '');
 
 const SESSION_KEY = 'strike16_mp_session_id';
 const MASTER_SERVER_KEY = 'strike16_master_server';
+
+const EPHEMERAL_MESSAGE_TYPES = new Set<ClientToServerMessage['type']>([
+  'mp:ping',
+  'mp:player_update',
+  'mp:fire',
+  'mp:bots_snapshot',
+  'mp:bot_fire',
+]);
+
+export function isNativeApkRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (
+    window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }
+  ).Capacitor;
+  if (cap?.isNativePlatform?.()) return true;
+  const proto = window.location.protocol;
+  const host = window.location.hostname;
+  const port = window.location.port;
+  if (proto === 'file:' || proto === 'capacitor:' || proto === 'ionic:') return true;
+  if ((host === 'localhost' || host === '127.0.0.1') && !port) return true;
+  return false;
+}
+
+function normalizeServerUrl(raw: string): string | null {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^wss?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+  }
+  return `https://${trimmed}`;
+}
 
 function getOrCreateSessionId(): string {
   if (typeof window === 'undefined') return 'sess_ssr';
   try {
     const existing = localStorage.getItem(SESSION_KEY);
-    if (existing && existing.trim().length >= 6) return existing;
+    if (existing && existing.trim().length >= 6) return existing.trim();
     const created = `sess_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
     saveStoredPersistent(SESSION_KEY, created);
     return created;
@@ -38,6 +77,7 @@ class MultiplayerClient {
   private ws: WebSocket | null = null;
   private listeners = new Set<MessageListener>();
   private statusListeners = new Set<StatusListener>();
+  private stateListeners = new Set<ConnectionStateListener>();
   private latencyListeners = new Set<LatencyListener>();
   private reconnectTimer: number | null = null;
   private keepaliveTimer: number | null = null;
@@ -48,12 +88,12 @@ class MultiplayerClient {
   private lastPongAt = 0;
   private wakingPromise: Promise<boolean> | null = null;
   private persistedHydrated = false;
-  private localHostFallbackTimer: number | null = null;
 
   public sessionId: string = getOrCreateSessionId();
   public clientId: string | null = null;
   public connected = false;
-  public isLocalHost = false;
+  public connectionState: ServerConnectionState = 'connecting';
+  public lastError: string | null = null;
   public serverLatencyMs: number | null = null;
   public currentRoom: RoomStateSnapshot | null = null;
   public rooms: RoomSummary[] = [];
@@ -72,10 +112,17 @@ class MultiplayerClient {
         saveStoredPersistent(SESSION_KEY, this.sessionId);
       }
       if (restoredServer && restoredServer.trim()) {
-        try {
-          localStorage.setItem(MASTER_SERVER_KEY, restoredServer.trim());
-        } catch {
-          // ignore
+        const cleaned = normalizeServerUrl(restoredServer);
+        const isBrokenApkLocalhost =
+          isNativeApkRuntime() &&
+          cleaned !== null &&
+          /^https?:\/\/(localhost|127\.0\.0\.1)$/i.test(cleaned);
+        if (cleaned && !isBrokenApkLocalhost) {
+          try {
+            localStorage.setItem(MASTER_SERVER_KEY, cleaned);
+          } catch {
+            // ignore
+          }
         }
       }
     } catch {
@@ -88,19 +135,20 @@ class MultiplayerClient {
     try {
       const custom = localStorage.getItem(MASTER_SERVER_KEY);
       if (custom && custom.trim()) {
-        return custom.trim().replace(/\/+$/, '');
+        const normalized = normalizeServerUrl(custom);
+        if (normalized) {
+          const isBrokenApkLocalhost =
+            isNativeApkRuntime() &&
+            /^https?:\/\/(localhost|127\.0\.0\.1)$/i.test(normalized);
+          if (!isBrokenApkLocalhost) {
+            return normalized;
+          }
+        }
       }
     } catch {
       // ignore storage access failure
     }
-    // If running inside Capacitor / Cordova / local APK wrapper
-    const host = window.location.hostname;
-    const proto = window.location.protocol;
-    if (
-      proto === 'file:' ||
-      proto === 'capacitor:' ||
-      proto === 'ionic:'
-    ) {
+    if (isNativeApkRuntime()) {
       return DEFAULT_MASTER_SERVER;
     }
     return window.location.origin;
@@ -109,7 +157,7 @@ class MultiplayerClient {
   public getWsUrl(): string {
     const base = this.getMasterServerUrl();
     const wsProto = base.startsWith('https:') ? 'wss:' : 'ws:';
-    const cleanHost = base.replace(/^https?:\/\//, '');
+    const cleanHost = base.replace(/^https?:\/\//i, '');
     return `${wsProto}//${cleanHost}/ws`;
   }
 
@@ -123,12 +171,15 @@ class MultiplayerClient {
       }
       saveStoredPersistent(MASTER_SERVER_KEY, '');
     } else {
-      const normalized = url.trim().replace(/\/+$/, '');
-      saveStoredPersistent(MASTER_SERVER_KEY, normalized);
+      const normalized = normalizeServerUrl(url);
+      if (normalized) {
+        saveStoredPersistent(MASTER_SERVER_KEY, normalized);
+      }
     }
+    this.rooms = [];
     this.reconnectAttempts = 0;
     this.clearReconnectTimer();
-    this.forceCloseSocket();
+    this.forceCloseSocket(false);
     this.connect();
   }
 
@@ -147,6 +198,8 @@ class MultiplayerClient {
           signal: ctrl?.signal,
         });
         if (!res.ok) return false;
+        const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        if (!data?.ok) return false;
         const rtt = Math.max(1, Math.round(performance.now() - started));
         this.updateLatency(rtt);
         return true;
@@ -161,10 +214,62 @@ class MultiplayerClient {
     return this.wakingPromise;
   }
 
+  public async fetchRooms(
+    timeoutMs = 7000
+  ): Promise<{ ok: boolean; rooms: RoomSummary[]; error?: string }> {
+    if (typeof window === 'undefined') {
+      return { ok: false, rooms: [], error: 'Tidak berjalan di browser.' };
+    }
+    const base = this.getMasterServerUrl();
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = window.setTimeout(() => ctrl?.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${base}/api/rooms`, {
+        cache: 'no-store',
+        signal: ctrl?.signal,
+      });
+      if (!res.ok) {
+        return {
+          ok: false,
+          rooms: [],
+          error: `Server merespons HTTP ${res.status} saat mengambil daftar room.`,
+        };
+      }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        return {
+          ok: false,
+          rooms: [],
+          error: 'Server tidak mengembalikan JSON (kemungkinan proxy/autentikasi memblokir akses).',
+        };
+      }
+      const data = (await res.json()) as { rooms?: RoomSummary[] };
+      const list = Array.isArray(data.rooms) ? data.rooms : [];
+      this.rooms = list;
+      return { ok: true, rooms: list };
+    } catch {
+      return {
+        ok: false,
+        rooms: [],
+        error: 'SERVER OFFLINE: Gagal menghubungi endpoint /api/rooms.',
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   private updateLatency(ms: number | null): void {
     this.serverLatencyMs = ms;
     for (const l of this.latencyListeners) {
       l(ms);
+    }
+  }
+
+  private setConnectionState(next: ServerConnectionState, errorText: string | null = null): void {
+    this.connectionState = next;
+    this.lastError = errorText;
+    for (const l of this.stateListeners) {
+      l(next);
     }
   }
 
@@ -182,7 +287,22 @@ class MultiplayerClient {
     }
   }
 
-  private forceCloseSocket(): void {
+  private rejectPendingRoomActions(reason: string): void {
+    if (this.queue.length === 0) return;
+    const hadCriticalAction = this.queue.some(
+      (q) =>
+        q.type === 'room:create' ||
+        q.type === 'room:join' ||
+        q.type === 'room:start' ||
+        q.type === 'mp:chat_send'
+    );
+    this.queue = [];
+    if (hadCriticalAction) {
+      this.emitToListeners({ type: 'error', message: reason });
+    }
+  }
+
+  private forceCloseSocket(markOffline = true): void {
     this.stopKeepalive();
     this.clearConnectTimeout();
     if (this.ws) {
@@ -202,6 +322,10 @@ class MultiplayerClient {
       this.connected = false;
       this.notifyStatus(false);
     }
+    if (markOffline) {
+      this.updateLatency(null);
+      this.setConnectionState('offline', 'Koneksi server terputus.');
+    }
   }
 
   private bindMobileLifecycle(): void {
@@ -219,7 +343,6 @@ class MultiplayerClient {
         return;
       }
 
-      // Verify socket is genuinely alive (Android WebView often keeps dead sockets marked OPEN)
       const beforePingAt = this.lastPongAt;
       try {
         this.ws.send(JSON.stringify({ type: 'mp:ping', ts: Date.now() }));
@@ -235,7 +358,7 @@ class MultiplayerClient {
           this.ws.send(JSON.stringify({ type: 'room:list' }));
         }
       } catch {
-        this.forceCloseSocket();
+        this.forceCloseSocket(true);
         this.connect();
         return;
       }
@@ -247,7 +370,7 @@ class MultiplayerClient {
           this.lastPongAt === beforePingAt &&
           Date.now() - this.lastPongAt > 6000
         ) {
-          this.forceCloseSocket();
+          this.forceCloseSocket(true);
           this.connect();
         }
       }, 2800);
@@ -265,17 +388,16 @@ class MultiplayerClient {
     this.keepaliveTimer = window.setInterval(() => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
 
-      // Detect zombie mobile WebSocket when NAT/proxy silently dropped connection
-      if (Date.now() - this.lastPongAt > 18000) {
-        this.forceCloseSocket();
-        this.scheduleReconnect(200);
+      if (Date.now() - this.lastPongAt > 20000) {
+        this.forceCloseSocket(true);
+        this.scheduleReconnect(300);
         return;
       }
 
       try {
         this.ws.send(JSON.stringify({ type: 'mp:ping', ts: Date.now() }));
       } catch {
-        this.forceCloseSocket();
+        this.forceCloseSocket(true);
         this.scheduleReconnect(300);
       }
     }, 8000);
@@ -292,12 +414,11 @@ class MultiplayerClient {
     if (this.reconnectTimer !== null || typeof window === 'undefined') return;
     const delayMs =
       explicitDelayMs ??
-      Math.min(5000, 1000 * Math.pow(1.6, Math.min(this.reconnectAttempts, 4)));
+      Math.min(6000, 1200 * Math.pow(1.6, Math.min(this.reconnectAttempts, 4)));
     this.reconnectAttempts += 1;
 
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      // Wake Cloud Run instance first if previous attempts failed
       if (this.reconnectAttempts >= 2) {
         void this.wakeAndCheckHealth(5500).finally(() => {
           this.connect();
@@ -306,6 +427,15 @@ class MultiplayerClient {
         this.connect();
       }
     }, delayMs);
+  }
+
+  public retryConnection(): void {
+    this.reconnectAttempts = 0;
+    this.clearReconnectTimer();
+    this.forceCloseSocket(false);
+    void this.wakeAndCheckHealth(5500).finally(() => {
+      this.connect();
+    });
   }
 
   public connect(): void {
@@ -320,17 +450,8 @@ class MultiplayerClient {
       return;
     }
 
-    // Auto-fallback timer: if remote server is unreachable within 1.5 seconds, enable local host engine
-    if (this.localHostFallbackTimer === null) {
-      this.localHostFallbackTimer = window.setTimeout(() => {
-        this.localHostFallbackTimer = null;
-        if (!this.connected || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
-          this.enableLocalHostMode();
-        }
-      }, 1500);
-    }
+    this.setConnectionState('connecting', null);
 
-    // Proactively ping HTTP health endpoint in background so serverless/Cloud Run wakes immediately
     if (this.reconnectAttempts === 0) {
       void this.wakeAndCheckHealth(6000);
     }
@@ -343,24 +464,22 @@ class MultiplayerClient {
       this.clearConnectTimeout();
       this.connectTimeoutTimer = window.setTimeout(() => {
         if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) {
-          this.forceCloseSocket();
-          this.enableLocalHostMode();
+          this.forceCloseSocket(true);
+          this.rejectPendingRoomActions(
+            'SERVER OFFLINE: Waktu tunggu koneksi ke server habis. Periksa internet atau URL server.'
+          );
           this.scheduleReconnect();
         }
-      }, 6000);
+      }, 8000);
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
-        if (this.localHostFallbackTimer !== null) {
-          window.clearTimeout(this.localHostFallbackTimer);
-          this.localHostFallbackTimer = null;
-        }
         this.clearConnectTimeout();
         this.clearReconnectTimer();
         this.reconnectAttempts = 0;
         this.connected = true;
-        this.isLocalHost = false;
         this.lastPongAt = Date.now();
+        this.setConnectionState('online', null);
         this.notifyStatus(true);
         this.startKeepalive();
 
@@ -371,20 +490,36 @@ class MultiplayerClient {
         }
 
         if (this.currentRoom) {
-          ws.send(
-            JSON.stringify({
-              type: 'room:resume',
-              code: this.currentRoom.code,
-              sessionId: this.sessionId,
-            })
-          );
+          try {
+            ws.send(
+              JSON.stringify({
+                type: 'room:resume',
+                code: this.currentRoom.code,
+                sessionId: this.sessionId,
+              })
+            );
+          } catch {
+            // ignore
+          }
         }
 
-        while (this.queue.length > 0 && ws.readyState === WebSocket.OPEN) {
-          const item = this.queue.shift()!;
-          ws.send(JSON.stringify(item));
+        const pending = this.queue.splice(0, this.queue.length);
+        for (const item of pending) {
+          if (ws.readyState !== WebSocket.OPEN) break;
+          try {
+            ws.send(JSON.stringify(item));
+          } catch {
+            // ignore
+          }
         }
-        this.send({ type: 'room:list' });
+
+        if (!this.currentRoom && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify({ type: 'room:list' }));
+          } catch {
+            // ignore
+          }
+        }
       };
 
       ws.onmessage = (ev) => {
@@ -437,11 +572,9 @@ class MultiplayerClient {
               };
             }
           }
-          for (const listener of this.listeners) {
-            listener(msg);
-          }
+          this.emitToListeners(msg);
         } catch {
-          // Ignore malformed message
+          // Ignore malformed packet
         }
       };
 
@@ -450,421 +583,41 @@ class MultiplayerClient {
         this.clearConnectTimeout();
         this.stopKeepalive();
         this.ws = null;
-        this.enableLocalHostMode();
+        if (this.connected) {
+          this.connected = false;
+          this.notifyStatus(false);
+        }
+        this.updateLatency(null);
+        this.setConnectionState('offline', 'SERVER OFFLINE: Tidak terhubung ke server.');
+        this.rejectPendingRoomActions(
+          'SERVER OFFLINE: Server multiplayer tidak terjangkau. Periksa koneksi internet atau URL server.'
+        );
         this.scheduleReconnect();
       };
 
       ws.onerror = () => {
         if (this.ws === ws) {
-          this.enableLocalHostMode();
+          this.lastError = 'Gagal membuat koneksi WebSocket ke server.';
         }
       };
     } catch {
-      this.enableLocalHostMode();
+      this.ws = null;
+      this.connected = false;
+      this.updateLatency(null);
+      this.setConnectionState('offline', 'SERVER OFFLINE: Gagal menginisialisasi koneksi.');
+      this.notifyStatus(false);
+      this.rejectPendingRoomActions('SERVER OFFLINE: Tidak dapat terhubung ke server.');
       this.scheduleReconnect();
     }
   }
 
-  public enableLocalHostMode(): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      return;
-    }
-    this.isLocalHost = true;
-    this.connected = true;
-    if (!this.clientId) {
-      this.clientId = `host_${this.sessionId.slice(-6)}`;
-    }
-    this.serverLatencyMs = 8;
-    this.notifyStatus(true);
-    this.updateLatency(8);
-
-    if (this.rooms.length === 0) {
-      this.rooms = [
-        {
-          code: 'ID-PUB1',
-          name: 'Indo CS 1.6 [Dust II] 5v5 Publik',
-          hostId: 'bot_host_riko',
-          hostName: 'Captain_Riko',
-          mapId: 'sandstorm',
-          gameMode: 'bomb',
-          maxPlayers: 10,
-          playerCount: 4,
-          fillWithBots: true,
-          botsPerTeam: 5,
-          difficulty: 'normal',
-          targetRounds: 15,
-          targetKills: 30,
-          status: 'waiting',
-          isPrivate: false,
-          hasPassword: false,
-        },
-        {
-          code: 'ID-TAC2',
-          name: 'Mirage Mabar Bersama [Voice Note ON]',
-          hostId: 'bot_host_viper',
-          hostName: 'Viper_ID',
-          mapId: 'sandstorm',
-          gameMode: 'bomb',
-          maxPlayers: 10,
-          playerCount: 6,
-          fillWithBots: true,
-          botsPerTeam: 5,
-          difficulty: 'normal',
-          targetRounds: 15,
-          targetKills: 30,
-          status: 'waiting',
-          isPrivate: false,
-          hasPassword: false,
-        },
-        {
-          code: 'ID-INF3',
-          name: 'Inferno Bomb Defusal Arena',
-          hostId: 'bot_host_ghost',
-          hostName: 'Ghost_Sniper',
-          mapId: 'sandstorm',
-          gameMode: 'bomb',
-          maxPlayers: 10,
-          playerCount: 2,
-          fillWithBots: true,
-          botsPerTeam: 5,
-          difficulty: 'normal',
-          targetRounds: 15,
-          targetKills: 30,
-          status: 'waiting',
-          isPrivate: false,
-          hasPassword: false,
-        },
-      ];
-    }
-
-    this.broadcastToListeners({
-      type: 'welcome',
-      clientId: this.clientId,
-    });
-    this.broadcastToListeners({
-      type: 'room:list',
-      rooms: this.rooms,
-    });
-  }
-
-  private broadcastToListeners(msg: ServerToClientMessage): void {
+  private emitToListeners(msg: ServerToClientMessage): void {
     for (const l of this.listeners) {
       l(msg);
     }
   }
 
-  private handleLocalCommand(payload: ClientToServerMessage): void {
-    if (!this.clientId) {
-      this.clientId = `host_${this.sessionId.slice(-6)}`;
-    }
-
-    if (payload.type === 'room:list') {
-      this.broadcastToListeners({
-        type: 'room:list',
-        rooms: this.rooms,
-      });
-      return;
-    }
-
-    if (payload.type === 'room:create') {
-      const roomCode = `MABAR${Math.floor(100 + Math.random() * 900)}`;
-      const hostMember: RoomMember = {
-        id: this.clientId,
-        name: payload.playerName || 'Player',
-        team: payload.team || 'CT',
-        isHost: true,
-        ready: true,
-        connected: true,
-        kills: 0,
-        deaths: 0,
-        alive: true,
-        hp: 100,
-        armor: 100,
-        weaponId: payload.team === 'T' ? 'ak47' : 'm4a1',
-        crouching: false,
-        hasC4: payload.team === 'T',
-        x: 0,
-        y: 0,
-        z: 0,
-        yaw: 0,
-        pitch: 0,
-      };
-
-      const members: RoomMember[] = [hostMember];
-      if (payload.fillWithBots) {
-        const ctBotNames = ['SAS Ghost', 'GIGN Viper', 'SEAL Alpha', 'GSG9 Rex'];
-        const tBotNames = ['Phoenix Blade', 'Elite Cobra', 'Anarchist Fox', 'Arctic Wolf'];
-        const neededBots = Math.max(1, (payload.botsPerTeam || 3) * 2 - 1);
-        let ctCount = payload.team === 'CT' ? 1 : 0;
-        let tCount = payload.team === 'T' ? 1 : 0;
-
-        for (let i = 0; i < neededBots; i++) {
-          const assignTeam = ctCount <= tCount ? 'CT' : 'T';
-          if (assignTeam === 'CT') ctCount++;
-          else tCount++;
-          const namePool = assignTeam === 'CT' ? ctBotNames : tBotNames;
-          const botName = namePool[i % namePool.length];
-          members.push({
-            id: `bot_${assignTeam.toLowerCase()}_${i + 1}`,
-            name: `${botName} [BOT]`,
-            team: assignTeam,
-            isHost: false,
-            ready: true,
-            connected: true,
-            kills: 0,
-            deaths: 0,
-            alive: true,
-            hp: 100,
-            armor: 100,
-            weaponId: assignTeam === 'T' ? 'ak47' : 'm4a1',
-            crouching: false,
-            hasC4: assignTeam === 'T' && i === 0 && payload.team !== 'T',
-            x: 0,
-            y: 0,
-            z: 0,
-            yaw: 0,
-            pitch: 0,
-          });
-        }
-      }
-
-      const welcomeMsg: MpChatMessage = {
-        id: `sys_wel_${Date.now()}`,
-        clientMsgId: `sys_wel_${Date.now()}`,
-        senderId: 'system',
-        senderName: 'SERVER',
-        senderTeam: payload.team || 'CT',
-        kind: 'text',
-        text: `Room ${payload.roomName} aktif! Fitur Voice Note & Chat siap digunakan.`,
-        timestamp: Date.now(),
-      };
-
-      const newRoom: RoomStateSnapshot = {
-        code: roomCode,
-        name: payload.roomName || `Room ${payload.playerName}`,
-        hostId: hostMember.id,
-        mapId: payload.mapId || 'sandstorm',
-        gameMode: payload.gameMode || 'bomb',
-        maxPlayers: payload.maxPlayers || 10,
-        fillWithBots: payload.fillWithBots,
-        botsPerTeam: payload.botsPerTeam || 3,
-        difficulty: payload.difficulty || 'normal',
-        targetRounds: payload.targetRounds || 15,
-        targetKills: payload.targetKills || 30,
-        status: 'waiting',
-        members,
-        recentChat: [welcomeMsg],
-        roundNumber: 1,
-        ctScore: 0,
-        tScore: 0,
-        freezeTimeSec: 0,
-        timeRemainingSec: 115,
-        bombTimerSec: 35,
-        bombState: 'carried',
-        bombCarrierId: null,
-        bombPos: null,
-        bombSite: null,
-        matchWinner: null,
-        isPrivate: Boolean(payload.isPrivate),
-        hasPassword: Boolean(payload.password),
-      };
-
-      this.currentRoom = newRoom;
-      this.broadcastToListeners({
-        type: 'room:joined',
-        clientId: hostMember.id,
-        room: newRoom,
-      });
-      return;
-    }
-
-    if (payload.type === 'room:join') {
-      const existing = this.rooms.find((r) => r.code === payload.code);
-      const roomCode = payload.code || 'ID-PUB1';
-      const playerMember: RoomMember = {
-        id: this.clientId,
-        name: payload.playerName || 'Player',
-        team: 'CT',
-        isHost: true,
-        ready: true,
-        connected: true,
-        kills: 0,
-        deaths: 0,
-        alive: true,
-        hp: 100,
-        armor: 100,
-        weaponId: 'm4a1',
-        crouching: false,
-        hasC4: false,
-        x: 0,
-        y: 0,
-        z: 0,
-        yaw: 0,
-        pitch: 0,
-      };
-
-      const joinedRoom: RoomStateSnapshot = {
-        code: roomCode,
-        name: existing?.name || `Server Room ${roomCode}`,
-        hostId: playerMember.id,
-        mapId: existing?.mapId || 'sandstorm',
-        gameMode: existing?.gameMode || 'bomb',
-        maxPlayers: existing?.maxPlayers || 10,
-        fillWithBots: true,
-        botsPerTeam: 3,
-        difficulty: 'normal',
-        targetRounds: 15,
-        targetKills: 30,
-        status: 'waiting',
-        members: [
-          playerMember,
-          {
-            id: 'bot_ct_1',
-            name: 'SAS Ghost [BOT]',
-            team: 'CT',
-            isHost: false,
-            ready: true,
-            connected: true,
-            kills: 0,
-            deaths: 0,
-            alive: true,
-            hp: 100,
-            armor: 100,
-            weaponId: 'm4a1',
-            crouching: false,
-            hasC4: false,
-            x: 0,
-            y: 0,
-            z: 0,
-            yaw: 0,
-            pitch: 0,
-          },
-          {
-            id: 'bot_t_1',
-            name: 'Phoenix Blade [BOT]',
-            team: 'T',
-            isHost: false,
-            ready: true,
-            connected: true,
-            kills: 0,
-            deaths: 0,
-            alive: true,
-            hp: 100,
-            armor: 100,
-            weaponId: 'ak47',
-            crouching: false,
-            hasC4: true,
-            x: 0,
-            y: 0,
-            z: 0,
-            yaw: 0,
-            pitch: 0,
-          },
-        ],
-        recentChat: [
-          {
-            id: `chat_join_${Date.now()}`,
-            clientMsgId: `chat_join_${Date.now()}`,
-            senderId: 'system',
-            senderName: 'SERVER',
-            senderTeam: 'CT',
-            kind: 'text',
-            text: `Terhubung ke server ${roomCode}! Siap bermain.`,
-            timestamp: Date.now(),
-          },
-        ],
-        roundNumber: 1,
-        ctScore: 0,
-        tScore: 0,
-        freezeTimeSec: 0,
-        timeRemainingSec: 115,
-        bombTimerSec: 35,
-        bombState: 'carried',
-        bombCarrierId: null,
-        bombPos: null,
-        bombSite: null,
-        matchWinner: null,
-        isPrivate: false,
-        hasPassword: false,
-      };
-
-      this.currentRoom = joinedRoom;
-      this.broadcastToListeners({
-        type: 'room:joined',
-        clientId: playerMember.id,
-        room: joinedRoom,
-      });
-      return;
-    }
-
-    if (payload.type === 'room:switch_team' && this.currentRoom) {
-      const updatedMembers = this.currentRoom.members.map((m) =>
-        m.id === this.clientId ? { ...m, team: payload.team } : m
-      );
-      this.currentRoom = { ...this.currentRoom, members: updatedMembers };
-      this.broadcastToListeners({
-        type: 'room:state',
-        room: this.currentRoom,
-      });
-      return;
-    }
-
-    if (payload.type === 'room:toggle_ready' && this.currentRoom) {
-      const updatedMembers = this.currentRoom.members.map((m) =>
-        m.id === this.clientId ? { ...m, ready: !m.ready } : m
-      );
-      this.currentRoom = { ...this.currentRoom, members: updatedMembers };
-      this.broadcastToListeners({
-        type: 'room:state',
-        room: this.currentRoom,
-      });
-      return;
-    }
-
-    if (payload.type === 'room:start' && this.currentRoom) {
-      this.currentRoom = { ...this.currentRoom, status: 'playing' };
-      this.broadcastToListeners({
-        type: 'mp:match_started',
-        room: this.currentRoom,
-      });
-      return;
-    }
-
-    if (payload.type === 'room:leave') {
-      this.currentRoom = null;
-      this.broadcastToListeners({ type: 'room:left' });
-      return;
-    }
-
-    if (payload.type === 'mp:chat_send' && this.currentRoom) {
-      const myMember = this.currentRoom.members.find((m) => m.id === this.clientId);
-      const chatMsg: MpChatMessage = {
-        id: payload.clientMsgId || `chat_${Date.now()}`,
-        clientMsgId: payload.clientMsgId || `chat_${Date.now()}`,
-        senderId: this.clientId,
-        senderName: myMember?.name || 'Player',
-        senderTeam: myMember?.team || 'CT',
-        kind: payload.kind,
-        text: payload.text,
-        audioBase64: payload.audioBase64,
-        mimeType: payload.mimeType,
-        durationMs: payload.durationMs,
-        scope: payload.scope || 'all',
-        timestamp: Date.now(),
-      };
-      this.currentRoom = {
-        ...this.currentRoom,
-        recentChat: [...(this.currentRoom.recentChat || []), chatMsg].slice(-30),
-      };
-      this.broadcastToListeners({
-        type: 'mp:chat_message',
-        message: chatMsg,
-      });
-      return;
-    }
-  }
-
-  public send(msg: ClientToServerMessage): void {
+  public send(msg: ClientToServerMessage): boolean {
     const payload: ClientToServerMessage =
       msg.type === 'room:create' || msg.type === 'room:join'
         ? { ...msg, sessionId: msg.sessionId || this.sessionId }
@@ -873,15 +626,36 @@ class MultiplayerClient {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify(payload));
-        return;
+        return true;
       } catch {
-        this.forceCloseSocket();
+        this.forceCloseSocket(true);
       }
     }
 
-    // Immediately handle locally via Standalone Engine
-    this.enableLocalHostMode();
-    this.handleLocalCommand(payload);
+    // Never queue ephemeral tick packets while disconnected
+    if (EPHEMERAL_MESSAGE_TYPES.has(payload.type)) {
+      return false;
+    }
+
+    // Replace duplicate pending room:create / room:join / room:list entries
+    if (
+      payload.type === 'room:create' ||
+      payload.type === 'room:join' ||
+      payload.type === 'room:list'
+    ) {
+      this.queue = this.queue.filter((q) => q.type !== payload.type);
+    }
+
+    if (this.queue.length < 32) {
+      this.queue.push(payload);
+    }
+
+    if (!this.ws || this.ws.readyState !== WebSocket.CONNECTING) {
+      this.reconnectAttempts = 0;
+      this.clearReconnectTimer();
+      this.connect();
+    }
+    return true;
   }
 
   public onMessage(listener: MessageListener): () => void {
@@ -895,6 +669,13 @@ class MultiplayerClient {
     this.statusListeners.add(listener);
     return () => {
       this.statusListeners.delete(listener);
+    };
+  }
+
+  public onConnectionStateChange(listener: ConnectionStateListener): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
     };
   }
 

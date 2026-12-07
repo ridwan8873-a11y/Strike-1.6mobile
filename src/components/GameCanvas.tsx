@@ -1143,7 +1143,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     const remotePlayers = new Map<string, RemotePlayerActor>();
 
-    const syncRemoteMembersFromRoom = (room: RoomStateSnapshot) => {
+    const syncRemoteMembersFromRoom = (room: RoomStateSnapshot, syncVitals = false) => {
       isMpHost = room.hostId === myMpId;
       const activeIds = new Set<string>();
       room.members.forEach((m, idx) => {
@@ -1151,6 +1151,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           playerState.kills = m.kills;
           playerState.deaths = m.deaths;
           playerState.hasC4 = m.hasC4;
+          if (syncVitals) {
+            playerState.hp = m.hp;
+            playerState.armor = m.armor;
+            playerState.alive = m.alive;
+          }
           return;
         }
         activeIds.add(m.id);
@@ -1203,6 +1208,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           rp.deaths = m.deaths;
           rp.hasC4 = m.hasC4;
           rp.weaponId = m.weaponId;
+          if (syncVitals && (m.x !== 0 || m.z !== 0)) {
+            rp.targetPos.set(m.x, m.y, m.z);
+            rp.targetYaw = m.yaw;
+          }
         }
         rp.model.group.visible = rp.alive;
       });
@@ -2220,7 +2229,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (disposed) return;
           if (msg.type === 'room:joined') {
             myMpId = msg.clientId;
-            syncRemoteMembersFromRoom(msg.room);
+            syncRemoteMembersFromRoom(msg.room, true);
             syncMpBombCarrierFromRoom(msg.room);
           } else if (msg.type === 'room:state') {
             syncRemoteMembersFromRoom(msg.room);

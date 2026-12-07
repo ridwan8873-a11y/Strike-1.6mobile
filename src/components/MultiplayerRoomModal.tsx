@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -25,7 +25,12 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { playVoiceNoteAudio } from '../audio/voiceNote';
 import { MAPS, resolveMapId } from '../data/gameData';
-import { DEFAULT_MASTER_SERVER, mpClient } from '../network/multiplayerClient';
+import {
+  DEFAULT_MASTER_SERVER,
+  isNativeApkRuntime,
+  mpClient,
+  type ServerConnectionState,
+} from '../network/multiplayerClient';
 import type { GameMode, MapId, MatchConfig, TeamId } from '../types/game';
 import type { MpChatMessage, RoomStateSnapshot, RoomSummary } from '../types/multiplayer';
 import { MultiplayerChatPanel } from './MultiplayerChatPanel';
@@ -65,15 +70,26 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
     initialRoomCode ? 'private' : 'internet'
   );
   const [wsConnected, setWsConnected] = useState(mpClient.connected);
+  const [connectionState, setConnectionState] = useState<ServerConnectionState>(
+    mpClient.connectionState
+  );
   const [serverLatencyMs, setServerLatencyMs] = useState<number | null>(mpClient.serverLatencyMs);
   const [rooms, setRooms] = useState<RoomSummary[]>(mpClient.rooms);
   const [selectedRoomCode, setSelectedRoomCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmittingCreate, setIsSubmittingCreate] = useState(false);
+  const [isSubmittingJoin, setIsSubmittingJoin] = useState(false);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const [chatMessages, setChatMessages] = useState<MpChatMessage[]>(() => activeRoom?.recentChat || []);
   const [autoPlayVoice, setAutoPlayVoice] = useState(true);
   const [showCustomServerBar, setShowCustomServerBar] = useState(false);
   const [customServerDraft, setCustomServerDraft] = useState(() => mpClient.getMasterServerUrl());
+
+  const onMatchStartedRef = useRef(onMatchStarted);
+  onMatchStartedRef.current = onMatchStarted;
+  const autoPlayVoiceRef = useRef(autoPlayVoice);
+  autoPlayVoiceRef.current = autoPlayVoice;
+  const submitGuardTimerRef = useRef<number | null>(null);
 
   // Filter state
   const [filterMap, setFilterMap] = useState<string>('all');
@@ -104,10 +120,11 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
 
   const [masterServerTarget, setMasterServerTarget] = useState<string>(() => {
     if (typeof window === 'undefined') return 'shared';
+    const isApk = isNativeApkRuntime();
     const saved = localStorage.getItem('strike16_master_server');
-    if (!saved) return 'shared';
+    if (!saved) return isApk ? 'shared' : 'origin';
     if (saved === DEFAULT_MASTER_SERVER) return 'shared';
-    if (saved === window.location.origin) return 'origin';
+    if (!isApk && saved === window.location.origin) return 'origin';
     return 'custom';
   });
 
@@ -118,24 +135,19 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
     }
   }, [initialRoomCode]);
 
+  const clearSubmitGuard = () => {
+    if (submitGuardTimerRef.current !== null) {
+      window.clearTimeout(submitGuardTimerRef.current);
+      submitGuardTimerRef.current = null;
+    }
+  };
+
   const fetchRoomsHttp = async () => {
-    try {
-      const base = mpClient.getMasterServerUrl();
-      const res = await fetch(`${base}/api/rooms`, { cache: 'no-store' });
-      if (!res.ok) {
-        if (mpClient.rooms.length > 0) setRooms(mpClient.rooms);
-        return;
-      }
-      const data = (await res.json()) as { rooms?: RoomSummary[] };
-      if (Array.isArray(data.rooms) && data.rooms.length > 0) {
-        setRooms(data.rooms);
-      } else if (mpClient.rooms.length > 0) {
-        setRooms(mpClient.rooms);
-      }
-    } catch {
-      if (mpClient.rooms.length > 0) {
-        setRooms(mpClient.rooms);
-      }
+    const res = await mpClient.fetchRooms();
+    if (res.ok) {
+      setRooms(res.rooms);
+    } else if (!mpClient.connected) {
+      setRooms([]);
     }
   };
 
@@ -152,23 +164,31 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
     mpClient.connect();
     void mpClient.wakeAndCheckHealth();
     setWsConnected(mpClient.connected);
+    setConnectionState(mpClient.connectionState);
     setServerLatencyMs(mpClient.serverLatencyMs);
     setRooms(mpClient.rooms);
-    mpClient.send({ type: 'room:list' });
-    fetchRoomsHttp();
+    void fetchRoomsHttp();
 
     const pollId = window.setInterval(() => {
       if (!mpClient.currentRoom) {
-        fetchRoomsHttp();
+        void fetchRoomsHttp();
         if (mpClient.connected) {
           mpClient.send({ type: 'room:list' });
         }
       }
-    }, 3000);
+    }, 3500);
 
     const offStatus = mpClient.onStatusChange((c) => {
       setWsConnected(c);
-      if (c) mpClient.send({ type: 'room:list' });
+      if (!c) {
+        setIsSubmittingCreate(false);
+        setIsSubmittingJoin(false);
+        clearSubmitGuard();
+      }
+    });
+
+    const offConnState = mpClient.onConnectionStateChange((st) => {
+      setConnectionState(st);
     });
 
     const offLatency = mpClient.onLatencyChange((ms) => {
@@ -179,8 +199,14 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
       if (msg.type === 'room:list') {
         setRooms(msg.rooms);
       } else if (msg.type === 'error') {
+        clearSubmitGuard();
+        setIsSubmittingCreate(false);
+        setIsSubmittingJoin(false);
         setErrorMsg(msg.message);
       } else if (msg.type === 'room:joined') {
+        clearSubmitGuard();
+        setIsSubmittingCreate(false);
+        setIsSubmittingJoin(false);
         setErrorMsg(null);
         setPasswordPromptRoom(null);
         setPasswordInput('');
@@ -188,9 +214,12 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
           setChatMessages(msg.room.recentChat);
         }
         if (msg.room.status === 'playing') {
-          onMatchStarted(msg.room);
+          onMatchStartedRef.current(msg.room);
         }
       } else if (msg.type === 'room:left' || msg.type === 'room:resume_failed') {
+        clearSubmitGuard();
+        setIsSubmittingCreate(false);
+        setIsSubmittingJoin(false);
         setChatMessages([]);
         if (msg.type === 'room:resume_failed') {
           setErrorMsg('Sesi room sebelumnya sudah berakhir. Silakan buat atau gabung room lagi.');
@@ -201,7 +230,7 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
           return [...prev, msg.message].slice(-40);
         });
         if (
-          autoPlayVoice &&
+          autoPlayVoiceRef.current &&
           msg.message.kind === 'voice' &&
           msg.message.audioBase64 &&
           msg.message.senderId !== mpClient.clientId
@@ -209,17 +238,19 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
           playVoiceNoteAudio(msg.message.id, msg.message.audioBase64, msg.message.mimeType, 0.85);
         }
       } else if (msg.type === 'mp:match_started') {
-        onMatchStarted(msg.room);
+        onMatchStartedRef.current(msg.room);
       }
     });
 
     return () => {
       window.clearInterval(pollId);
+      clearSubmitGuard();
       offStatus();
+      offConnState();
       offLatency();
       offMsg();
     };
-  }, [open, onMatchStarted, autoPlayVoice]);
+  }, [open]);
 
   const filteredRooms = useMemo(() => {
     return rooms.filter((r) => {
@@ -232,13 +263,28 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
 
   if (!open) return null;
 
+  const armSubmitTimeout = (kind: 'create' | 'join') => {
+    clearSubmitGuard();
+    submitGuardTimerRef.current = window.setTimeout(() => {
+      if (kind === 'create') setIsSubmittingCreate(false);
+      else setIsSubmittingJoin(false);
+      setErrorMsg(
+        'SERVER OFFLINE: Server tidak merespons tepat waktu. Periksa koneksi internet atau URL Server Anda.'
+      );
+    }, 9500);
+  };
+
   const handleCreateRoom = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingCreate) return;
     soundEngine.playUiClick();
     setErrorMsg(null);
-    mpClient.send({
+    setIsSubmittingCreate(true);
+    armSubmitTimeout('create');
+
+    const sent = mpClient.send({
       type: 'room:create',
-      playerName: matchConfig.playerName,
+      playerName: matchConfig.playerName.trim() || 'Player',
       roomName: roomName.trim() || `Room ${matchConfig.playerName}`,
       mapId: createMap,
       gameMode: createMode,
@@ -252,6 +298,11 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
       isPrivate: isPrivateRoom,
       password: isPrivateRoom && createPassword.trim() ? createPassword.trim() : undefined,
     });
+    if (!sent) {
+      clearSubmitGuard();
+      setIsSubmittingCreate(false);
+      setErrorMsg('SERVER OFFLINE: Tidak dapat mengirim permintaan CREATE ROOM.');
+    }
   };
 
   const executeJoinRoom = (targetCode: string, pass?: string) => {
@@ -260,14 +311,22 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
       setErrorMsg('Masukkan kode room terlebih dahulu.');
       return;
     }
+    if (isSubmittingJoin) return;
     soundEngine.playUiClick();
     setErrorMsg(null);
-    mpClient.send({
+    setIsSubmittingJoin(true);
+    armSubmitTimeout('join');
+    const sent = mpClient.send({
       type: 'room:join',
       code: clean,
-      playerName: matchConfig.playerName,
+      playerName: matchConfig.playerName.trim() || 'Player',
       password: pass ? pass.trim() : undefined,
     });
+    if (!sent) {
+      clearSubmitGuard();
+      setIsSubmittingJoin(false);
+      setErrorMsg('SERVER OFFLINE: Tidak dapat bergabung ke room.');
+    }
   };
 
   const handleSelectOrConnect = (room: RoomSummary) => {
@@ -383,11 +442,11 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                   if (val === 'shared') {
                     setShowCustomServerBar(false);
                     mpClient.setMasterServer(DEFAULT_MASTER_SERVER);
-                    fetchRoomsHttp();
-                  } else if (val === 'origin') {
+                    void fetchRoomsHttp();
+                  } else if (val === 'origin' && !isNativeApkRuntime()) {
                     setShowCustomServerBar(false);
                     mpClient.setMasterServer(window.location.origin);
-                    fetchRoomsHttp();
+                    void fetchRoomsHttp();
                   } else {
                     setCustomServerDraft(mpClient.getMasterServerUrl());
                     setShowCustomServerBar(true);
@@ -397,30 +456,60 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                 className="rounded bg-transparent text-[10px] font-bold text-amber-300 outline-none cursor-pointer max-w-[130px] sm:max-w-none"
               >
                 <option value="shared" className="bg-[#1e2319] text-white">
-                  Server Bersama (APK & Web)
+                  Server Bersama (Default)
                 </option>
-                <option value="origin" className="bg-[#1e2319] text-white">
-                  Server Web Ini ({typeof window !== 'undefined' ? window.location.hostname.slice(0, 12) : 'Web'})
-                </option>
+                {!isNativeApkRuntime() && typeof window !== 'undefined' && (
+                  <option value="origin" className="bg-[#1e2319] text-white">
+                    Server Web Ini ({window.location.hostname.slice(0, 12)})
+                  </option>
+                )}
                 <option value="custom" className="bg-[#1e2319] text-white">
-                  Custom Server URL...
+                  Custom Server URL (VPS/LAN)...
                 </option>
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#2a3025]/75 border border-[#54604d] text-[10px] text-[#9eb08d]">
+            <div
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold ${
+                connectionState === 'online'
+                  ? 'bg-[#213322]/90 border-emerald-500/50 text-emerald-300'
+                  : connectionState === 'connecting'
+                    ? 'bg-[#332e1e]/90 border-amber-500/50 text-amber-300'
+                    : 'bg-[#3b1c1c]/90 border-red-500/60 text-red-300'
+              }`}
+            >
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
-                  wsConnected ? 'bg-[#55e05a]' : 'bg-[#e05555] animate-pulse'
+                  connectionState === 'online'
+                    ? 'bg-emerald-400'
+                    : connectionState === 'connecting'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-red-500'
                 }`}
               />
               <span>
-                {wsConnected
+                {connectionState === 'online'
                   ? serverLatencyMs !== null
-                    ? `Online (${serverLatencyMs}ms)`
-                    : 'Online'
-                  : 'Menghubungkan...'}
+                    ? `ONLINE (${serverLatencyMs}ms)`
+                    : 'ONLINE'
+                  : connectionState === 'connecting'
+                    ? 'MENGHUBUNGKAN...'
+                    : 'SERVER OFFLINE'}
               </span>
+              {connectionState === 'offline' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setErrorMsg(null);
+                    mpClient.retryConnection();
+                    void fetchRoomsHttp();
+                  }}
+                  className="ml-1 rounded bg-red-500/30 px-1.5 py-0.2 text-[9px] text-white hover:bg-red-500/50"
+                >
+                  Coba Lagi
+                </button>
+              )}
             </div>
 
             <button
@@ -444,7 +533,7 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
               e.preventDefault();
               if (customServerDraft.trim()) {
                 mpClient.setMasterServer(customServerDraft.trim());
-                fetchRoomsHttp();
+                void fetchRoomsHttp();
               }
               setShowCustomServerBar(false);
             }}
@@ -474,21 +563,48 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
           </form>
         )}
 
-        {/* Server Cross-Play Informational Sub-Banner */}
-        {masterServerTarget === 'shared' && !activeRoom && (
-          <div className="flex items-center justify-between border-b border-[#2b3324] bg-[#22281c] px-3 py-1 text-[10px] text-[#9eb08e]">
+        {/* Authentic Server Status Sub-Banner (Never fakes Online when offline) */}
+        {!activeRoom && (
+          <div
+            className={`flex items-center justify-between border-b px-3 py-1 text-[10px] ${
+              connectionState === 'offline'
+                ? 'border-[#732a2a] bg-[#361616] text-red-200'
+                : 'border-[#2b3324] bg-[#22281c] text-[#9eb08e]'
+            }`}
+          >
             <div className="flex items-center gap-1.5 truncate">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0 animate-pulse" />
+              <span
+                className={`inline-block h-1.5 w-1.5 rounded-full shrink-0 ${
+                  connectionState === 'online'
+                    ? 'bg-emerald-400'
+                    : connectionState === 'connecting'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-red-500'
+                }`}
+              />
               <span className="truncate">
-                Server Bersama Aktif: Pemain di <strong>APK</strong> dan <strong>Website</strong> otomatis terhubung ke server yang sama.
+                {connectionState === 'online' ? (
+                  <>
+                    ONLINE MULTIPLAYER aktif ke <strong>{mpClient.getMasterServerUrl()}</strong>
+                  </>
+                ) : connectionState === 'connecting' ? (
+                  <>Menghubungkan ke server multiplayer ({mpClient.getMasterServerUrl()})...</>
+                ) : (
+                  <>
+                    <strong>SERVER OFFLINE</strong>: Server ({mpClient.getMasterServerUrl()}) tidak dapat
+                    dihubungi. Ganti Custom Server URL (VPS/LAN) atau klik Coba Lagi.
+                  </>
+                )}
               </span>
             </div>
             <span className="text-amber-300 font-mono text-[9px] shrink-0 hidden sm:inline ml-2">
-              {wsConnected
+              {connectionState === 'online'
                 ? serverLatencyMs !== null
-                  ? `Hub Aktif · ${serverLatencyMs}ms`
-                  : 'Cloud Hub'
-                : 'Menyambungkan...'}
+                  ? `Terhubung · ${serverLatencyMs}ms`
+                  : 'Terhubung'
+                : connectionState === 'connecting'
+                  ? 'Menyambungkan...'
+                  : 'Offline'}
             </span>
           </div>
         )}
@@ -663,14 +779,26 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                             <div className="flex flex-col items-center justify-center gap-2">
                               <Terminal className="h-8 w-8 text-[#536048]" />
                               <div className="font-bold text-[#b5c5a7]">
-                                Tidak ada server publik yang sedang aktif
+                                {connectionState === 'offline'
+                                  ? 'SERVER OFFLINE — Tidak dapat memuat daftar room'
+                                  : 'Tidak ada server publik yang sedang aktif'}
                               </div>
                               <div className="text-[11px] text-[#78876c] max-w-sm">
-                                Klik tombol{' '}
-                                <span className="font-bold text-[#d2e2c2]">"Buat Server"</span> di
-                                atas untuk membuat room sendiri, atau buka tab{' '}
-                                <span className="font-bold text-[#d2e2c2]">"Private"</span> jika
-                                memiliki kode invite.
+                                {connectionState === 'offline' ? (
+                                  <>
+                                    Periksa koneksi internet Anda atau atur Custom Server URL di
+                                    bagian atas, lalu klik{' '}
+                                    <span className="font-bold text-red-300">"Coba Lagi"</span>.
+                                  </>
+                                ) : (
+                                  <>
+                                    Klik tombol{' '}
+                                    <span className="font-bold text-[#d2e2c2]">"Buat Server"</span>{' '}
+                                    di atas untuk membuat room sendiri, atau buka tab{' '}
+                                    <span className="font-bold text-[#d2e2c2]">"Private"</span> jika
+                                    memiliki kode invite.
+                                  </>
+                                )}
                               </div>
                             </div>
                           </td>
@@ -742,7 +870,9 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
 
                               {/* Latency / Ping */}
                               <td className="px-2 py-1 text-right text-emerald-400 font-semibold">
-                                {14 + (idx * 5) % 25} ms
+                                {wsConnected && serverLatencyMs !== null
+                                  ? `${serverLatencyMs} ms`
+                                  : '--'}
                               </td>
                             </tr>
                           );
@@ -788,8 +918,8 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                       type="button"
                       onClick={() => {
                         soundEngine.playUiClick();
-                        fetchRoomsHttp();
-                        mpClient.send({ type: 'room:list' });
+                        mpClient.retryConnection();
+                        void fetchRoomsHttp();
                       }}
                       className="flex items-center gap-1 rounded border border-[#4e5b44] bg-[#333b2c] px-3 py-1.5 text-xs font-bold text-[#cbd8bf] transition hover:bg-[#3d4735]"
                     >
@@ -799,11 +929,11 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={!selectedRoomCode}
+                      disabled={!selectedRoomCode || isSubmittingJoin}
                       onClick={() => handleConnectSelected()}
                       className="rounded border border-[#6b795e] bg-gradient-to-b from-[#eab308] to-[#ca8a04] px-5 py-1.5 text-xs font-black text-slate-950 shadow-md transition hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      Connect
+                      {isSubmittingJoin ? 'Menyambung...' : 'Connect'}
                     </button>
                   </div>
                 </div>
@@ -882,9 +1012,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                       </button>
                       <button
                         type="submit"
-                        className="rounded border border-[#7a8a6c] bg-amber-400 px-6 py-2 font-display text-xs font-black text-slate-950 shadow transition hover:bg-amber-300"
+                        disabled={isSubmittingJoin}
+                        className="rounded border border-[#7a8a6c] bg-amber-400 px-6 py-2 font-display text-xs font-black text-slate-950 shadow transition hover:bg-amber-300 disabled:opacity-50"
                       >
-                        GABUNG KE ROOM
+                        {isSubmittingJoin ? 'BERGABUNG...' : 'GABUNG KE ROOM'}
                       </button>
                     </div>
                   </form>
@@ -1102,9 +1233,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="rounded border border-[#7a8a6c] bg-[#eab308] px-6 py-2 font-display text-xs font-black text-slate-950 shadow transition hover:bg-[#ca8a04]"
+                      disabled={isSubmittingCreate}
+                      className="rounded border border-[#7a8a6c] bg-[#eab308] px-6 py-2 font-display text-xs font-black text-slate-950 shadow transition hover:bg-[#ca8a04] disabled:opacity-50"
                     >
-                      BUAT DAN BUKA ROOM
+                      {isSubmittingCreate ? 'MEMBUAT ROOM...' : 'BUAT DAN BUKA ROOM'}
                     </button>
                   </div>
                 </form>

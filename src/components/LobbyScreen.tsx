@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -25,6 +25,7 @@ import {
   WEAPONS,
 } from '../data/gameData';
 import { CHRISTMAS_BANNERS } from '../data/winterOpsData';
+import { mpClient, type ServerConnectionState } from '../network/multiplayerClient';
 import type {
   EquippedSkins,
   GameMode,
@@ -93,6 +94,19 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showMapModal, setShowMapModal] = useState(false);
   const [showMpModal, setShowMpModal] = useState(() => Boolean(inviteRoomCode));
   const [showPatchModal, setShowPatchModal] = useState(false);
+  const [mpConnState, setMpConnState] = useState<ServerConnectionState>(mpClient.connectionState);
+  const [mpLatencyMs, setMpLatencyMs] = useState<number | null>(mpClient.serverLatencyMs);
+
+  useEffect(() => {
+    setMpConnState(mpClient.connectionState);
+    setMpLatencyMs(mpClient.serverLatencyMs);
+    const offState = mpClient.onConnectionStateChange(setMpConnState);
+    const offLat = mpClient.onLatencyChange(setMpLatencyMs);
+    return () => {
+      offState();
+      offLat();
+    };
+  }, []);
 
   const requestLandscapeFullscreen = async () => {
     soundEngine.playUiClick();
@@ -227,13 +241,23 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition whitespace-nowrap ${
                 activeMpRoom
                   ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'border-sky-400/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                  : mpConnState === 'offline'
+                    ? 'border-red-400/40 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                    : 'border-sky-400/35 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
               }`}
-              title="Buka Ruang Mabar Multiplayer"
+              title="Buka Online Multiplayer Server"
             >
               <Users className="h-3.5 w-3.5" />
-              <span>{activeMpRoom ? `Room: ${activeMpRoom.code}` : 'Multiplayer'}</span>
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>{activeMpRoom ? `Room: ${activeMpRoom.code}` : 'Online MP'}</span>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  mpConnState === 'online'
+                    ? 'bg-emerald-400'
+                    : mpConnState === 'connecting'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-red-500'
+                }`}
+              />
             </button>
 
             <button
@@ -437,13 +461,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       onClick={() => handleStart(false)}
                       className="group flex h-12 w-full flex-col items-center justify-center rounded-xl bg-[#facc15] px-2 font-display text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-[#eab308] active:scale-[0.98]"
-                      title="Mainkan Solo / Bot Offline dengan Chat & Voisnot"
+                      title="Local Practice — Latihan Offline Melawan Bot AI"
                     >
                       <div className="flex items-center gap-1.5 text-xs font-black tracking-wider">
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        <span>MAIN BOT</span>
+                        <span>LOCAL PRACTICE</span>
                       </div>
-                      <span className="text-[9px] font-bold text-slate-800">Solo / Offline</span>
+                      <span className="text-[9px] font-bold text-slate-800">Main Bot (Offline)</span>
                     </button>
 
                     <button
@@ -453,15 +477,31 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         setShowMpModal(true);
                       }}
                       className="group flex h-12 w-full flex-col items-center justify-center rounded-xl border border-sky-400/40 bg-gradient-to-br from-sky-600 via-indigo-600 to-sky-700 px-2 font-display text-white shadow-lg shadow-sky-600/30 transition hover:from-sky-500 hover:to-indigo-500 active:scale-[0.98]"
-                      title="Mabar Online Multiplayer (Room, Chat & Voice Note)"
+                      title="Online Multiplayer — Bermain Lintas Perangkat via Server"
                     >
                       <div className="flex items-center gap-1.5 text-xs font-black tracking-wider">
                         <Users className="h-3.5 w-3.5" />
-                        <span>MABAR MP</span>
+                        <span>ONLINE MP</span>
                       </div>
                       <span className="flex items-center gap-1 text-[9px] font-bold text-sky-200">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
-                        {activeMpRoom ? `Room ${activeMpRoom.code}` : 'Multiplayer'}
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            mpConnState === 'online'
+                              ? 'bg-emerald-400'
+                              : mpConnState === 'connecting'
+                                ? 'bg-amber-400 animate-pulse'
+                                : 'bg-red-500'
+                          }`}
+                        />
+                        {activeMpRoom
+                          ? `Room ${activeMpRoom.code}`
+                          : mpConnState === 'online'
+                            ? mpLatencyMs !== null
+                              ? `Online · ${mpLatencyMs}ms`
+                              : 'Server Online'
+                            : mpConnState === 'connecting'
+                              ? 'Menghubungkan...'
+                              : 'Server Offline'}
                       </span>
                     </button>
                   </div>

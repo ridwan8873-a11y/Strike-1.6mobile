@@ -100,7 +100,7 @@ export const MultiplayerChatPanel: React.FC<MultiplayerChatPanelProps> = ({
       timestamp: Date.now(),
     };
     onSendMessage?.(chatMsg);
-    if (mpClient.connected) {
+    if (mpClient.currentRoom && mpClient.connected) {
       mpClient.send({
         type: 'mp:chat_send',
         clientMsgId: chatMsg.id,
@@ -136,7 +136,7 @@ export const MultiplayerChatPanel: React.FC<MultiplayerChatPanelProps> = ({
       timestamp: Date.now(),
     };
     onSendMessage?.(voiceMsg);
-    if (mpClient.connected) {
+    if (mpClient.currentRoom && mpClient.connected) {
       mpClient.send({
         type: 'mp:chat_send',
         clientMsgId: voiceMsg.id,

@@ -3,7 +3,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { WEAPONS } from './src/data/gameData.ts';
+import { resolveMapId, WEAPONS } from './src/data/gameData.ts';
 import type { BombState, BotDifficulty, GameMode, MapId, TeamId, WeaponId } from './src/types/game.ts';
 import type {
   ClientToServerMessage,
@@ -112,15 +112,60 @@ function normalizeRoomCode(raw: unknown): string {
   return str.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
 }
 
+function logServer(level: 'INFO' | 'WARN' | 'ERROR', event: string, detail?: Record<string, unknown>): void {
+  const ts = new Date().toISOString();
+  const suffix = detail ? ` ${JSON.stringify(detail)}` : '';
+  const line = `[${ts}] [${level}] [MP] ${event}${suffix}`;
+  if (level === 'ERROR') {
+    console.error(line);
+  } else if (level === 'WARN') {
+    console.warn(line);
+  } else {
+    console.log(line);
+  }
+}
+
 function clamp(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.max(min, Math.min(max, val));
 }
 
-function sendMsg(ws: WebSocket, msg: ServerToClientMessage): void {
-  if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(msg));
+function finiteOr(raw: unknown, fallback = 0, min = -10000, max = 10000): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function toSafeTuple3(raw: unknown): [number, number, number] | null {
+  if (!Array.isArray(raw) || raw.length !== 3) return null;
+  const x = Number(raw[0]);
+  const y = Number(raw[1]);
+  const z = Number(raw[2]);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  return [clamp(x, -2000, 2000), clamp(y, -500, 500), clamp(z, -2000, 2000)];
+}
+
+function isValidWeaponId(raw: unknown): raw is WeaponId {
+  return typeof raw === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, raw);
+}
+
+function safeDifficulty(raw: unknown): BotDifficulty {
+  return raw === 'easy' || raw === 'hard' ? raw : 'normal';
+}
+
+function safeWsSend(ws: WebSocket, payload: string): boolean {
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(payload);
+    return true;
+  } catch (err) {
+    logServer('WARN', 'ws_send_failed', { error: err instanceof Error ? err.message : String(err) });
+    return false;
   }
+}
+
+function sendMsg(ws: WebSocket, msg: ServerToClientMessage): void {
+  safeWsSend(ws, JSON.stringify(msg));
 }
 
 function broadcastRoom(room: InternalRoom, msg: ServerToClientMessage, excludeId?: string): void {
@@ -128,45 +173,48 @@ function broadcastRoom(room: InternalRoom, msg: ServerToClientMessage, excludeId
   for (const m of room.members) {
     if (excludeId && m.id === excludeId) continue;
     const c = clients.get(m.id);
-    if (c && c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
+    if (c) {
+      safeWsSend(c.ws, payload);
     }
   }
 }
 
-function getRoomSummaries(): RoomSummary[] {
+function toRoomSummary(r: InternalRoom): RoomSummary {
+  const host = r.members.find((m) => m.id === r.hostId) || r.members[0];
+  return {
+    code: r.code,
+    name: r.name,
+    hostId: r.hostId,
+    hostName: host?.name || 'Host',
+    mapId: r.mapId,
+    gameMode: r.gameMode,
+    maxPlayers: r.maxPlayers,
+    playerCount: r.members.length,
+    fillWithBots: r.fillWithBots,
+    botsPerTeam: r.botsPerTeam,
+    difficulty: r.difficulty,
+    targetRounds: r.targetRounds,
+    targetKills: r.targetKills,
+    status: r.status,
+    isPrivate: r.isPrivate,
+    hasPassword: Boolean(r.password),
+  };
+}
+
+function getRoomSummaries(includePrivate = false): RoomSummary[] {
   const list: RoomSummary[] = [];
   for (const r of rooms.values()) {
-    const host = r.members.find((m) => m.id === r.hostId) || r.members[0];
-    list.push({
-      code: r.code,
-      name: r.name,
-      hostId: r.hostId,
-      hostName: host?.name || 'Host',
-      mapId: r.mapId,
-      gameMode: r.gameMode,
-      maxPlayers: r.maxPlayers,
-      playerCount: r.members.length,
-      fillWithBots: r.fillWithBots,
-      botsPerTeam: r.botsPerTeam,
-      difficulty: r.difficulty,
-      targetRounds: r.targetRounds,
-      targetKills: r.targetKills,
-      status: r.status,
-      isPrivate: r.isPrivate,
-      hasPassword: Boolean(r.password),
-    });
+    if (!includePrivate && r.isPrivate) continue;
+    list.push(toRoomSummary(r));
   }
   return list;
 }
 
 function broadcastRoomList(): void {
-  const msg: ServerToClientMessage = { type: 'room:list', rooms: getRoomSummaries() };
+  const msg: ServerToClientMessage = { type: 'room:list', rooms: getRoomSummaries(false) };
   const payload = JSON.stringify(msg);
   for (const c of clients.values()) {
-    if (c.ws.readyState === WebSocket.OPEN) {
-      c.ws.send(payload);
-    }
+    safeWsSend(c.ws, payload);
   }
 }
 
@@ -375,6 +423,7 @@ function leaveCurrentRoom(client: ClientConn): void {
 
   if (room.members.length === 0) {
     rooms.delete(room.code);
+    logServer('INFO', 'room_deleted_empty', { code: room.code });
     broadcastRoomList();
     return;
   }
@@ -396,6 +445,11 @@ function markDisconnectedFromRoom(client: ClientConn): void {
   if (!member) return;
   member.connected = false;
   member.disconnectedAt = Date.now();
+  logServer('INFO', 'player_disconnected_grace', {
+    clientId: client.id,
+    playerName: member.name,
+    code: room.code,
+  });
   broadcastRoom(room, { type: 'room:state', room: toRoomSnapshot(room) });
 }
 
@@ -407,11 +461,13 @@ function pruneDisconnectedMembers(room: InternalRoom, now: number): boolean {
     if (m.connected === false && m.disconnectedAt !== null && now - m.disconnectedAt >= graceMs) {
       const [removed] = room.members.splice(i, 1);
       handleBombDropOnDeath(room, removed);
+      logServer('INFO', 'member_pruned_timeout', { code: room.code, memberId: removed.id, name: removed.name });
       changed = true;
     }
   }
   if (room.members.length === 0) {
     rooms.delete(room.code);
+    logServer('INFO', 'room_pruned_empty', { code: room.code });
     broadcastRoomList();
     return true;
   }
@@ -426,6 +482,11 @@ function pruneDisconnectedMembers(room: InternalRoom, now: number): boolean {
 }
 
 function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
+  if (!msg || typeof msg !== 'object' || typeof (msg as { type?: unknown }).type !== 'string') {
+    sendMsg(client.ws, { type: 'error', message: 'Format paket WebSocket tidak valid.' });
+    return;
+  }
+
   if (msg.type === 'mp:ping') {
     client.isAlive = true;
     client.missedPings = 0;
@@ -434,7 +495,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
   }
 
   if (msg.type === 'room:list') {
-    sendMsg(client.ws, { type: 'room:list', rooms: getRoomSummaries() });
+    sendMsg(client.ws, { type: 'room:list', rooms: getRoomSummaries(false) });
     return;
   }
 
@@ -446,10 +507,13 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     const playerName = sanitizeName(msg.playerName, 'Player_Host');
     client.playerName = playerName;
     const roomName = sanitizeName(msg.roomName, `Room ${playerName}`);
-    const maxPlayers = clamp(Number(msg.maxPlayers) || 10, 2, 10);
-    const botsPerTeam = clamp(Number(msg.botsPerTeam) || 3, 1, 5);
+    const maxPlayers = clamp(Math.round(Number(msg.maxPlayers) || 10), 2, 10);
+    const botsPerTeam = clamp(Math.round(Number(msg.botsPerTeam) || 3), 1, 5);
     const isPrivate = Boolean(msg.isPrivate);
     const password = msg.password ? String(msg.password).trim().slice(0, 20) : null;
+    const safeMapId = resolveMapId(msg.mapId);
+    const safeMode: GameMode = msg.gameMode === 'deathmatch' ? 'deathmatch' : 'bomb';
+    const safeDiff = safeDifficulty(msg.difficulty);
 
     const member: InternalMember = {
       id: client.id,
@@ -481,14 +545,14 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
       code,
       name: roomName,
       hostId: client.id,
-      mapId: msg.mapId || 'sandstorm',
-      gameMode: msg.gameMode === 'deathmatch' ? 'deathmatch' : 'bomb',
+      mapId: safeMapId,
+      gameMode: safeMode,
       maxPlayers,
       fillWithBots: Boolean(msg.fillWithBots),
       botsPerTeam,
-      difficulty: msg.difficulty || 'normal',
-      targetRounds: clamp(Number(msg.targetRounds) || 5, 1, 15),
-      targetKills: clamp(Number(msg.targetKills) || 20, 5, 50),
+      difficulty: safeDiff,
+      targetRounds: clamp(Math.round(Number(msg.targetRounds) || 5), 1, 15),
+      targetKills: clamp(Math.round(Number(msg.targetKills) || 20), 5, 50),
       status: 'waiting',
       members: [member],
       roundNumber: 1,
@@ -516,6 +580,17 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
 
     rooms.set(code, room);
     client.roomCode = code;
+    logServer('INFO', 'room_created', {
+      code,
+      roomName,
+      hostId: client.id,
+      hostName: playerName,
+      mapId: safeMapId,
+      gameMode: safeMode,
+      maxPlayers,
+      isPrivate,
+      hasPassword: Boolean(password),
+    });
     sendMsg(client.ws, {
       type: 'room:joined',
       clientId: client.id,
@@ -529,15 +604,17 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     const code = normalizeRoomCode(msg.code);
     const room = rooms.get(code);
     if (!room) {
+      logServer('INFO', 'room_resume_failed_missing', { code, clientId: client.id });
       sendMsg(client.ws, { type: 'room:resume_failed', code });
-      sendMsg(client.ws, { type: 'room:list', rooms: getRoomSummaries() });
+      sendMsg(client.ws, { type: 'room:list', rooms: getRoomSummaries(false) });
       return;
     }
 
     const existing = room.members.find((m) => m.sessionId === msg.sessionId);
     if (!existing) {
+      logServer('INFO', 'room_resume_failed_no_session', { code, clientId: client.id });
       sendMsg(client.ws, { type: 'room:resume_failed', code });
-      sendMsg(client.ws, { type: 'room:list', rooms: getRoomSummaries() });
+      sendMsg(client.ws, { type: 'room:list', rooms: getRoomSummaries(false) });
       return;
     }
 
@@ -559,6 +636,12 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     client.playerName = existing.name;
     client.roomCode = room.code;
 
+    logServer('INFO', 'room_resumed', {
+      code: room.code,
+      clientId: client.id,
+      oldId,
+      playerName: existing.name,
+    });
     sendMsg(client.ws, {
       type: 'room:joined',
       clientId: client.id,
@@ -572,6 +655,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     const code = normalizeRoomCode(msg.code);
     const room = rooms.get(code);
     if (!room) {
+      logServer('WARN', 'room_join_not_found', { code, clientId: client.id });
       sendMsg(client.ws, {
         type: 'error',
         message: `Room "${code || '?'}" tidak ditemukan.`,
@@ -599,6 +683,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
       }
       client.roomCode = code;
       client.playerName = existing.name;
+      logServer('INFO', 'room_rejoined', { code, clientId: client.id, playerName: existing.name });
       sendMsg(client.ws, {
         type: 'room:joined',
         clientId: client.id,
@@ -609,13 +694,23 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     }
 
     if (room.members.length >= room.maxPlayers) {
-      sendMsg(client.ws, { type: 'error', message: `Room ${code} sudah penuh.` });
+      logServer('WARN', 'room_join_full', {
+        code,
+        clientId: client.id,
+        count: room.members.length,
+        max: room.maxPlayers,
+      });
+      sendMsg(client.ws, {
+        type: 'error',
+        message: `Room ${code} sudah penuh (${room.members.length}/${room.maxPlayers}).`,
+      });
       return;
     }
 
     if (room.password) {
       const givenPass = String(msg.password || '').trim();
       if (givenPass !== room.password) {
+        logServer('WARN', 'room_join_wrong_password', { code, clientId: client.id });
         sendMsg(client.ws, { type: 'error', message: 'Password room salah.' });
         return;
       }
@@ -663,6 +758,14 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     }
     client.roomCode = code;
 
+    logServer('INFO', 'room_joined', {
+      code,
+      clientId: client.id,
+      playerName,
+      team: assignedTeam,
+      playerCount: room.members.length,
+      maxPlayers: room.maxPlayers,
+    });
     sendMsg(client.ws, {
       type: 'room:joined',
       clientId: client.id,
@@ -680,7 +783,12 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
   }
 
   const room = client.roomCode ? rooms.get(client.roomCode) : undefined;
-  if (!room) return;
+  if (!room) {
+    if (msg.type.startsWith('room:')) {
+      sendMsg(client.ws, { type: 'error', message: 'Anda tidak sedang berada di dalam room aktif.' });
+    }
+    return;
+  }
   const member = room.members.find((m) => m.id === client.id);
   if (!member) return;
 
@@ -699,17 +807,19 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
   }
 
   if (msg.type === 'room:update_config') {
-    if (room.hostId !== client.id || room.status !== 'waiting') return;
+    if (room.hostId !== client.id || room.status !== 'waiting' || !msg.patch) return;
     const p = msg.patch;
     if (p.name !== undefined) room.name = sanitizeName(p.name, room.name);
-    if (p.mapId) room.mapId = p.mapId;
-    if (p.gameMode) room.gameMode = p.gameMode;
-    if (p.maxPlayers !== undefined) room.maxPlayers = clamp(p.maxPlayers, 2, 10);
+    if (p.mapId) room.mapId = resolveMapId(p.mapId);
+    if (p.gameMode) room.gameMode = p.gameMode === 'deathmatch' ? 'deathmatch' : 'bomb';
+    if (p.maxPlayers !== undefined) {
+      room.maxPlayers = clamp(Math.round(Number(p.maxPlayers) || 10), Math.max(2, room.members.length), 10);
+    }
     if (p.fillWithBots !== undefined) room.fillWithBots = Boolean(p.fillWithBots);
-    if (p.botsPerTeam !== undefined) room.botsPerTeam = clamp(p.botsPerTeam, 1, 5);
-    if (p.difficulty) room.difficulty = p.difficulty;
-    if (p.targetRounds !== undefined) room.targetRounds = clamp(p.targetRounds, 1, 15);
-    if (p.targetKills !== undefined) room.targetKills = clamp(p.targetKills, 5, 50);
+    if (p.botsPerTeam !== undefined) room.botsPerTeam = clamp(Math.round(Number(p.botsPerTeam) || 3), 1, 5);
+    if (p.difficulty) room.difficulty = safeDifficulty(p.difficulty);
+    if (p.targetRounds !== undefined) room.targetRounds = clamp(Math.round(Number(p.targetRounds) || 5), 1, 15);
+    if (p.targetKills !== undefined) room.targetKills = clamp(Math.round(Number(p.targetKills) || 20), 5, 50);
     if (p.isPrivate !== undefined) room.isPrivate = Boolean(p.isPrivate);
     broadcastRoom(room, { type: 'room:state', room: toRoomSnapshot(room) });
     broadcastRoomList();
@@ -717,8 +827,17 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
   }
 
   if (msg.type === 'room:start') {
-    if (room.hostId !== client.id) return;
+    if (room.hostId !== client.id) {
+      sendMsg(client.ws, { type: 'error', message: 'Hanya host yang dapat memulai pertandingan.' });
+      return;
+    }
     room.status = 'playing';
+    logServer('INFO', 'match_started', {
+      code: room.code,
+      mapId: room.mapId,
+      gameMode: room.gameMode,
+      players: room.members.length,
+    });
     setupNewRound(room, true);
     broadcastRoomList();
     return;
@@ -801,21 +920,23 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     for (const m of room.members) {
       if (scope === 'team' && m.team !== member.team) continue;
       const conn = clients.get(m.id);
-      if (conn && conn.ws.readyState === WebSocket.OPEN) {
-        conn.ws.send(packet);
+      if (conn) {
+        safeWsSend(conn.ws, packet);
       }
     }
     return;
   }
 
   if (msg.type === 'mp:player_update') {
-    member.x = Number(msg.x) || 0;
-    member.y = Number(msg.y) || 0;
-    member.z = Number(msg.z) || 0;
-    member.yaw = Number(msg.yaw) || 0;
-    member.pitch = Number(msg.pitch) || 0;
+    member.x = finiteOr(msg.x, member.x, -1000, 1000);
+    member.y = finiteOr(msg.y, member.y, -200, 300);
+    member.z = finiteOr(msg.z, member.z, -1000, 1000);
+    member.yaw = finiteOr(msg.yaw, member.yaw, -100, 100);
+    member.pitch = finiteOr(msg.pitch, member.pitch, -Math.PI, Math.PI);
     member.crouching = Boolean(msg.crouching);
-    member.weaponId = msg.weaponId;
+    if (isValidWeaponId(msg.weaponId)) {
+      member.weaponId = msg.weaponId;
+    }
     broadcastRoom(
       room,
       {
@@ -836,6 +957,9 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
 
   if (msg.type === 'mp:fire') {
     if (!member.alive || room.freezeTimeSec > 0) return;
+    const origin = toSafeTuple3(msg.origin);
+    const endPoint = toSafeTuple3(msg.endPoint);
+    if (!origin || !endPoint || !isValidWeaponId(msg.weaponId)) return;
     broadcastRoom(
       room,
       {
@@ -843,8 +967,8 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
         event: {
           shooterId: member.id,
           weaponId: msg.weaponId,
-          origin: msg.origin,
-          endPoint: msg.endPoint,
+          origin,
+          endPoint,
         },
       },
       member.id
@@ -856,6 +980,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     if (!member.alive || room.freezeTimeSec > 0 || room.roundEndDelay > 0 || room.matchWinner) return;
     const target = room.members.find((m) => m.id === msg.targetId);
     if (!target || !target.alive || target.team === member.team) return;
+    if (!isValidWeaponId(msg.weaponId)) return;
 
     const wCfg = WEAPONS[msg.weaponId];
     if (!wCfg) return;
@@ -979,6 +1104,9 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
 
   if (msg.type === 'mp:grenade') {
     if (!member.alive || room.freezeTimeSec > 0) return;
+    const origin = toSafeTuple3(msg.origin);
+    const dir = toSafeTuple3(msg.dir);
+    if (!origin || !dir) return;
     broadcastRoom(
       room,
       {
@@ -988,8 +1116,8 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
           throwerName: member.name,
           throwerTeam: member.team,
           grenadeId: msg.grenadeId,
-          origin: msg.origin,
-          dir: msg.dir,
+          origin,
+          dir,
         },
       },
       member.id
@@ -999,11 +1127,13 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
 
   if (msg.type === 'mp:bomb_dropped') {
     if (room.bombState !== 'carried') return;
+    const pos = toSafeTuple3(msg.pos);
+    if (!pos) return;
     room.bombState = 'dropped';
     room.bombCarrierId = null;
-    room.bombPos = { x: msg.pos[0], y: msg.pos[1], z: msg.pos[2] };
+    room.bombPos = { x: pos[0], y: pos[1], z: pos[2] };
     for (const m of room.members) m.hasC4 = false;
-    broadcastRoom(room, { type: 'mp:bomb_dropped', pos: msg.pos });
+    broadcastRoom(room, { type: 'mp:bomb_dropped', pos });
     return;
   }
 
@@ -1260,18 +1390,18 @@ async function bootstrap() {
 
   app.get('/api/rooms', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ rooms: getRoomSummaries() });
+    res.json({ rooms: getRoomSummaries(false) });
   });
 
   app.get('/api/rooms/:code', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const code = normalizeRoomCode(req.params.code);
-    const summary = getRoomSummaries().find((r) => r.code === code) || null;
-    if (!summary) {
+    const room = rooms.get(code);
+    if (!room) {
       res.status(404).json({ exists: false });
       return;
     }
-    res.json({ exists: true, room: summary });
+    res.json({ exists: true, room: toRoomSummary(room) });
   });
 
   const distDir = path.resolve(__dirname, 'dist');
@@ -1371,6 +1501,14 @@ self.addEventListener('activate', (event) => {
     }
   });
 
+  httpServer.on('error', (err) => {
+    logServer('ERROR', 'http_server_error', { error: err instanceof Error ? err.message : String(err) });
+  });
+
+  wss.on('error', (err) => {
+    logServer('ERROR', 'wss_error', { error: err instanceof Error ? err.message : String(err) });
+  });
+
   wss.on('connection', (ws) => {
     const clientId = randomId('plr');
     const conn: ClientConn = {
@@ -1383,9 +1521,10 @@ self.addEventListener('activate', (event) => {
       missedPings: 0,
     };
     clients.set(clientId, conn);
+    logServer('INFO', 'ws_connected', { clientId, totalClients: clients.size });
 
     sendMsg(ws, { type: 'welcome', clientId });
-    sendMsg(ws, { type: 'room:list', rooms: getRoomSummaries() });
+    sendMsg(ws, { type: 'room:list', rooms: getRoomSummaries(false) });
 
     ws.on('pong', () => {
       conn.isAlive = true;
@@ -1398,14 +1537,29 @@ self.addEventListener('activate', (event) => {
       try {
         const parsed = JSON.parse(String(raw)) as ClientToServerMessage;
         handleMessage(conn, parsed);
-      } catch {
-        // Ignore malformed packets
+      } catch (err) {
+        logServer('WARN', 'ws_message_error', {
+          clientId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        sendMsg(ws, {
+          type: 'error',
+          message: 'Terjadi kesalahan memproses permintaan ke server.',
+        });
       }
+    });
+
+    ws.on('error', (err) => {
+      logServer('WARN', 'ws_socket_error', {
+        clientId,
+        error: err instanceof Error ? err.message : String(err),
+      });
     });
 
     ws.on('close', () => {
       markDisconnectedFromRoom(conn);
       clients.delete(clientId);
+      logServer('INFO', 'ws_closed', { clientId, totalClients: clients.size });
     });
   });
 
@@ -1415,17 +1569,27 @@ self.addEventListener('activate', (event) => {
       if (!conn.isAlive) {
         conn.missedPings += 1;
         if (conn.missedPings >= 2) {
-          conn.ws.terminate();
+          try {
+            conn.ws.terminate();
+          } catch {
+            // ignore
+          }
           continue;
         }
       }
       conn.isAlive = false;
-      conn.ws.ping();
+      try {
+        if (conn.ws.readyState === WebSocket.OPEN) {
+          conn.ws.ping();
+        }
+      } catch {
+        // ignore
+      }
     }
   }, 30000);
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Strike 1.6 server listening on http://0.0.0.0:${PORT}`);
+    logServer('INFO', 'server_started', { port: PORT, prod: isProd });
   });
 }
 
