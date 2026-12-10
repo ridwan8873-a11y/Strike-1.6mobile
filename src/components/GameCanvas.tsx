@@ -1540,7 +1540,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         b.defuseTimer = 0;
         b.blindTimer = 0;
         b.utilityUsed = false;
-        b.targetSiteChoice = b.team === 'T' && b.role !== 'lurker' ? tRoundSite : idx % 2 === 0 ? 'A' : 'B';
+        b.targetSiteChoice =
+          b.team === 'T'
+            ? idx % 2 === 0
+              ? tRoundSite
+              : tRoundSite === 'A'
+                ? 'B'
+                : 'A'
+            : idx % 2 === 0
+              ? 'A'
+              : 'B';
         const goalNode =
           matchConfig.gameMode === 'bomb'
             ? b.team === 'T'
@@ -4335,7 +4344,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 bot.pos.x - targetSite.center.x,
                 bot.pos.z - targetSite.center.z
               );
-              bot.state = dSite < 4.8 ? 'plant_c4' : 'advance';
+              bot.state = dSite < 5.2 ? 'plant_c4' : 'advance';
+            } else if (matchConfig.gameMode === 'bomb' && bombState === 'carried' && bot.team === 'T') {
+              // If another bot carries C4, escort or advance toward alternate site for tactical spread
+              bot.state = 'advance';
             } else if (bot.enemyMemoryTimer > 0) {
               bot.state = 'investigate';
             } else if (bot.holdTimer > 0) {
