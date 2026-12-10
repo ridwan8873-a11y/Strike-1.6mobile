@@ -332,7 +332,7 @@ function collidesWithLevel(
   radius: number,
   height: number,
   builtMap: BuiltMap,
-  stepHeight = 0.36
+  stepHeight = 0.72
 ): boolean {
   if (builtMap.meshCollision) {
     if (builtMap.meshCollision.collidesCylinder(x, y, z, radius, height, stepHeight)) {
@@ -352,7 +352,7 @@ function moveActorWithCollision(
   radius: number,
   height: number,
   builtMap: BuiltMap,
-  maxStepUp = 0.52
+  maxStepUp = 0.72
 ): boolean {
   const totalDist = Math.hypot(moveX, moveZ);
   if (totalDist < 1e-6) return false;
@@ -372,44 +372,31 @@ function moveActorWithCollision(
     const testY = fh > pos.y ? fh : pos.y;
     if (builtMap.getCeilingHeightAt) {
       const ceil = builtMap.getCeilingHeightAt(tx, tz, testY);
-      if (ceil - testY < height - 0.06) return false;
+      if (ceil - testY < height - 0.08) return false;
     }
 
     if (builtMap.meshCollision) {
       const mc = builtMap.meshCollision;
-      const waistY = testY + 0.52;
-      const chestY = testY + Math.min(1.06, height - 0.18);
-      if (
-        mc.isSegmentBlocked(prevX, waistY, prevZ, tx, waistY, tz) ||
-        mc.isSegmentBlocked(prevX, chestY, prevZ, tx, chestY, tz)
-      ) {
-        return false;
-      }
-
-      const meshStepUp = Math.min(maxStepUp, 0.65);
-      const res = mc.resolveCylinder(tx, testY, tz, radius, height, meshStepUp, 4, prevX, prevZ);
+      const meshStepUp = Math.min(maxStepUp, 0.72);
+      const res = mc.resolveCylinder(tx, testY, tz, radius, height, meshStepUp, 8, prevX, prevZ);
       const fhRes = builtMap.getFloorHeightAt(res.x, res.z, pos.y);
       if (fhRes - pos.y > maxStepUp) return false;
 
-      const finalY = fhRes;
+      const finalY = fhRes > pos.y ? fhRes : pos.y;
       if (builtMap.getCeilingHeightAt) {
         const ceilRes = builtMap.getCeilingHeightAt(res.x, res.z, finalY);
-        if (ceilRes - finalY < height - 0.06) return false;
+        if (ceilRes - finalY < height - 0.08) return false;
       }
+
+      const waistOffset = Math.min(Math.max(meshStepUp + 0.12, 0.8), height * 0.68);
+      const chestOffset = Math.min(1.22, height - 0.14);
       if (
-        mc.isSegmentBlocked(prevX, finalY + 0.52, prevZ, res.x, finalY + 0.52, res.z) ||
-        mc.isSegmentBlocked(
-          prevX,
-          finalY + Math.min(1.06, height - 0.18),
-          prevZ,
-          res.x,
-          finalY + Math.min(1.06, height - 0.18),
-          res.z
-        )
+        mc.isSegmentBlocked(prevX, finalY + waistOffset, prevZ, res.x, finalY + waistOffset, res.z) ||
+        mc.isSegmentBlocked(prevX, finalY + chestOffset, prevZ, res.x, finalY + chestOffset, res.z)
       ) {
         return false;
       }
-      if (mc.collidesCylinder(res.x, finalY, res.z, radius * 0.96, height, meshStepUp)) {
+      if (mc.collidesCylinder(res.x, finalY, res.z, radius * 0.82, height, meshStepUp)) {
         return false;
       }
       pos.x = res.x;
@@ -420,8 +407,8 @@ function moveActorWithCollision(
     const res = resolveAABBCollision(tx, testY, tz, radius, height, builtMap.colliders, 0.24);
     const fhRes = builtMap.getFloorHeightAt(res.x, res.z, pos.y);
     if (fhRes - pos.y > maxStepUp) return false;
-    const finalY = fhRes;
-    if (collidesWithMap(res.x, finalY, res.z, radius * 0.98, height, builtMap.colliders, 0.24)) {
+    const finalY = fhRes > pos.y ? fhRes : pos.y;
+    if (collidesWithMap(res.x, finalY, res.z, radius * 0.94, height, builtMap.colliders, 0.24)) {
       return false;
     }
     pos.x = res.x;
@@ -436,6 +423,18 @@ function moveActorWithCollision(
       let slid = false;
       if (Math.abs(dx) > 1e-6 && tryStep(startX + dx, startZ)) slid = true;
       if (Math.abs(dz) > 1e-6 && tryStep(pos.x, startZ + dz)) slid = true;
+      if (!slid) {
+        // Diagonal tangential slide fallback so 45-degree Dust2 walls/corners never lock movement
+        const cosA = 0.61566; // ~52 deg
+        const sinA = 0.78801;
+        const rx1 = dx * cosA - dz * sinA;
+        const rz1 = dx * sinA + dz * cosA;
+        const rx2 = dx * cosA + dz * sinA;
+        const rz2 = -dx * sinA + dz * cosA;
+        if (tryStep(startX + rx1, startZ + rz1) || tryStep(startX + rx2, startZ + rz2)) {
+          slid = true;
+        }
+      }
       if (!slid) {
         blockedAny = true;
         break;
@@ -585,6 +584,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     },
     isReloading: false,
     isScoped: false,
+    m4a1Suppressed: true,
     ctScore: 0,
     tScore: 0,
     timeRemainingSec: matchConfig.gameMode === 'bomb' ? 115 : 180,
@@ -1037,6 +1037,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       reloading: false,
       reloadTimer: 0,
       scoped: false,
+      m4a1Suppressed: true,
       recoilKick: 0,
       sprayHeat: 0,
       isCrouching: false,
@@ -1094,6 +1095,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
       weaponAnchor.add(built.group);
       currentWeaponModel = built;
+      if (weaponId === 'm4a1') {
+        built.setSilencerVisible?.(playerState.m4a1Suppressed);
+      }
     };
 
     const spawnPlayer = () => {
@@ -1109,7 +1113,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       playerState.hp = 100;
       playerState.alive = true;
       playerState.scoped = false;
+      playerState.m4a1Suppressed = true;
+      currentWeaponModel?.setSilencerVisible?.(true);
       playerState.reloading = false;
+      soundEngine.stopReloadAudio();
       playerState.sprayHeat = 0;
       playerState.isCrouching = false;
       playerState.moveSpeedRatio = 0;
@@ -2708,7 +2715,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       playerState.inspectTimer = 0;
       playerState.weaponFlashTimer = 0.055;
-      soundEngine.playGunshot(weapon.id, 1);
+      soundEngine.playGunshot(
+        weapon.id,
+        1,
+        weapon.id === 'm4a1' ? playerState.m4a1Suppressed : undefined
+      );
 
       let spreadAmount = 0;
       if (isGun) {
@@ -3160,7 +3171,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           playerState.ammoRes[wId] = wCfg.reserveAmmo;
           playerState.activeWeaponId = wId;
           playerState.scoped = false;
+          if (wId === 'm4a1') playerState.m4a1Suppressed = true;
           playerState.reloading = false;
+          soundEngine.stopReloadAudio();
           equipWeaponModel(wId);
           return { ok: true, msg: `${wCfg.name} siap digunakan!` };
         };
@@ -3233,13 +3246,25 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         } else if (req === 'autobuy') {
           const bought: string[] = [];
+          const ownedFullRifle = new Set<WeaponId>([
+            'm4a1',
+            'm4a4',
+            'ak47',
+            'aug',
+            'sg553',
+            'awp',
+            'scar20',
+            'g3sg1',
+          ]);
           const priCandidates: WeaponId[] =
             matchConfig.team === 'CT'
-              ? ['m4a4', 'm4a1', 'famas', 'ump45', 'mp9']
+              ? ['m4a1', 'm4a4', 'famas', 'ump45', 'mp9']
               : ['ak47', 'galil', 'ump45', 'mac10'];
-          const pickedPrimary = priCandidates.find((id) => playerState.cash >= WEAPONS[id].price);
-          if (pickedPrimary && buyWeapon(pickedPrimary).ok) {
-            bought.push(WEAPONS[pickedPrimary].shortName);
+          if (!ownedFullRifle.has(playerState.primaryId)) {
+            const pickedPrimary = priCandidates.find((id) => playerState.cash >= WEAPONS[id].price);
+            if (pickedPrimary && pickedPrimary !== playerState.primaryId && buyWeapon(pickedPrimary).ok) {
+              bought.push(WEAPONS[pickedPrimary].shortName);
+            }
           }
           if ((!playerState.hasHelmet || playerState.armor < 100) && buyVestHelmet().ok) {
             bought.push('Kevlar+Helm');
@@ -3420,12 +3445,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         inputRef.current.yawDelta = 0;
         inputRef.current.pitchDelta = 0;
 
-        // Scope toggle (AWP)
+        // Scope / M4A1 silencer toggle (right-click)
         if (inputRef.current.scopeToggleQueued) {
           inputRef.current.scopeToggleQueued = false;
-          if (WEAPONS[playerState.activeWeaponId].hasScope && playerState.alive) {
-            playerState.scoped = !playerState.scoped;
-            soundEngine.playScopeZoom(playerState.scoped);
+          if (playerState.alive && !playerState.reloading) {
+            if (WEAPONS[playerState.activeWeaponId].hasScope) {
+              playerState.scoped = !playerState.scoped;
+              soundEngine.playScopeZoom(playerState.scoped);
+            } else if (playerState.activeWeaponId === 'm4a1') {
+              playerState.m4a1Suppressed = !playerState.m4a1Suppressed;
+              currentWeaponModel?.setSilencerVisible?.(playerState.m4a1Suppressed);
+              soundEngine.playM4a1SilencerToggle(playerState.m4a1Suppressed);
+            }
           }
         }
         const targetFov = playerState.scoped
@@ -3606,7 +3637,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const ceilClear = builtMap.getCeilingHeightAt
             ? builtMap.getCeilingHeightAt(playerState.pos.x, playerState.pos.z, playerState.pos.y) -
                 playerState.pos.y >=
-              1.78
+              1.72
             : true;
           const canStand =
             ceilClear &&
@@ -3614,9 +3645,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               playerState.pos.x,
               playerState.pos.y,
               playerState.pos.z,
-              0.42,
+              0.34,
               1.75,
-              builtMap
+              builtMap,
+              0.72
             );
           const crouch = wantsCrouch || (playerState.isCrouching && !canStand);
           playerState.isCrouching = crouch;
@@ -3663,16 +3695,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.pos,
             moveX,
             moveZ,
-            0.42,
+            0.34,
             bodyHeight,
             builtMap,
-            builtMap.meshCollision ? 0.65 : 0.52
+            builtMap.meshCollision ? 0.72 : 0.58
           );
 
           if (inputRef.current.jumpQueued) {
             inputRef.current.jumpQueued = false;
             if (freezeTimeSec <= 0 && playerState.onGround) {
-              playerState.velY = 6.2;
+              playerState.velY = 9.5;
               playerState.onGround = false;
             }
           }
@@ -3682,7 +3714,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.pos.z,
             playerState.pos.y
           );
-          playerState.velY -= 16.5 * dt;
+          playerState.velY -= 18.0 * dt;
           const nextY = playerState.pos.y + playerState.velY * dt;
           const ceilY = builtMap.getCeilingHeightAt
             ? builtMap.getCeilingHeightAt(playerState.pos.x, playerState.pos.z, playerState.pos.y)
@@ -3692,11 +3724,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             (nextY + bodyHeight > ceilY - 0.05 ||
               collidesWithLevel(
                 playerState.pos.x,
-                nextY,
+                nextY + bodyHeight - 0.24,
                 playerState.pos.z,
-                0.42,
-                bodyHeight,
-                builtMap
+                0.26,
+                0.24,
+                builtMap,
+                0.0
               ))
           ) {
             playerState.velY = 0;
@@ -3820,7 +3853,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               playerState.weaponFlashTimer -= dt;
               currentWeaponModel.muzzleFlash.visible = true;
               currentWeaponModel.muzzleFlash.rotation.z += 0.8;
-              muzzleLight.intensity = weaponCfg.suppressed ? 1.6 : 4.2;
+              const isSuppressedShot =
+                weaponCfg.id === 'm4a1'
+                  ? playerState.m4a1Suppressed
+                  : Boolean(weaponCfg.suppressed);
+              muzzleLight.intensity = isSuppressedShot ? 1.6 : 4.2;
             } else {
               currentWeaponModel.muzzleFlash.visible = false;
               muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 65);
@@ -3964,7 +4001,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
           const bx0 = bot.pos.x;
           const bz0 = bot.pos.z;
-          const botStepUp = builtMap.meshCollision ? 0.65 : 0.58;
+          const botStepUp = builtMap.meshCollision ? 0.72 : 0.58;
           const blockedPrimary = moveActorWithCollision(
             bot.pos,
             effX,
@@ -5015,6 +5052,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           utilityCounts: { ...playerState.utilityCounts },
           isReloading: playerState.reloading,
           isScoped: playerState.scoped,
+          m4a1Suppressed: playerState.m4a1Suppressed,
           ctScore,
           tScore,
           timeRemainingSec: Math.ceil(timeRemainingSec),
@@ -5943,7 +5981,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 accentColor={activeSkinObj ? activeSkinObj.accentColor : '#f59e0b'}
               />
               <div className="text-right font-mono-hud">
-                <div className="text-[10px] font-medium text-amber-400">{hud.skinName}</div>
+                <div className="text-[10px] font-medium text-amber-400">
+                  {hud.weaponId === 'm4a1'
+                    ? `${hud.skinName} · ${hud.m4a1Suppressed ? 'SILENCED' : 'UNSILENCED'}`
+                    : hud.skinName}
+                </div>
                 <div
                   className={`text-base font-bold sm:text-lg ${
                     !hud.isReloading &&
@@ -6190,8 +6232,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 </span>
               </button>
 
-              {/* Modern Circular AWP Zoom Scope Button */}
-              {activeWeapon.hasScope && (
+              {/* Modern Circular Scope / M4A1 Silencer Button */}
+              {(activeWeapon.hasScope || activeWeapon.id === 'm4a1') && (
                 <button
                   type="button"
                   onTouchStart={(e) => {
@@ -6205,11 +6247,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     transform: `translate(-50%, -50%) scale(${layout.elements.scope.scale})`,
                   }}
                   className={`fixed z-30 flex h-12 w-12 flex-col items-center justify-center rounded-full border shadow-lg backdrop-blur-md transition active:scale-90 ${
-                    hud.isScoped
+                    (activeWeapon.hasScope ? hud.isScoped : hud.m4a1Suppressed)
                       ? 'border-amber-200 bg-gradient-to-br from-amber-400 to-orange-500 text-stone-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
                       : 'border-amber-400/45 bg-slate-950/60 text-amber-300'
                   }`}
-                  aria-label="Zoom Scope"
+                  aria-label={activeWeapon.hasScope ? 'Zoom Scope' : 'Pasang/Lepas Silencer'}
                 >
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="12" cy="12" r="7" />
@@ -6217,7 +6259,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
                   </svg>
                   <span className="mt-0.5 text-[7px] font-extrabold tracking-wider uppercase leading-none">
-                    ZOOM
+                    {activeWeapon.hasScope ? 'ZOOM' : 'SILENCER'}
                   </span>
                 </button>
               )}

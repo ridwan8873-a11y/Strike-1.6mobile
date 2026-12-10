@@ -6568,7 +6568,7 @@ async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
   const d2Pt = (x: number, yHint: number, z: number): THREE.Vector3 => {
     const sx = x * DUST2_COORD_RATIO;
     const sz = z * DUST2_COORD_RATIO;
-    const sy = meshCollision.getFloorHeightAt(sx, sz, yHint * DUST2_COORD_RATIO, 0.68);
+    const sy = meshCollision.getFloorHeightAt(sx, sz, yHint * DUST2_COORD_RATIO, 0.74);
     return new THREE.Vector3(sx, sy, sz);
   };
 
@@ -6693,7 +6693,7 @@ async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
     envMap: sky.envMap,
     meshCollision,
     getFloorHeightAt: (x: number, z: number, currentY?: number) =>
-      meshCollision.getFloorHeightAt(x, z, currentY, 0.68),
+      meshCollision.getFloorHeightAt(x, z, currentY, 0.74),
     getCeilingHeightAt: (x: number, z: number, feetY: number) =>
       meshCollision.getCeilingHeightAt(x, z, feetY),
     raycastWall: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) =>

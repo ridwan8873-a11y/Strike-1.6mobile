@@ -10,16 +10,23 @@ interface LobbyCharacter3DProps {
   weaponId: SkinWeaponId;
   skin: WeaponSkin;
   snowEnabled?: boolean;
+  paused?: boolean;
 }
 
+let cachedSoftwareGl: boolean | null = null;
 function detectSoftwareGl(): boolean {
+  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
   const gl = document.createElement('canvas').getContext('webgl2');
-  if (!gl) return true;
+  if (!gl) {
+    cachedSoftwareGl = true;
+    return true;
+  }
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
   const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
   const gpu = String(gl.getParameter(param));
   gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  return cachedSoftwareGl;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -1802,6 +1809,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
   weaponId,
   skin,
   snowEnabled = true,
+  paused = false,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const holderRef = useRef<THREE.Group | null>(null);
@@ -1815,6 +1823,15 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
   const maxAnisoRef = useRef(4);
   const snowEnabledRef = useRef(snowEnabled);
   snowEnabledRef.current = snowEnabled;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  const resumeLoopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!paused) {
+      resumeLoopRef.current?.();
+    }
+  }, [paused]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -2011,26 +2028,35 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
 
     let frameId = 0;
     let disposed = false;
+    let loopActive = false;
     const startTime = performance.now();
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
+      loopActive = false;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     const afterDraw = (cb: () => void) => {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
+      const gl = renderer.getContext() as Partial<WebGL2RenderingContext> | null;
+      if (!gl || typeof gl.fenceSync !== 'function' || typeof gl.getSyncParameter !== 'function') {
+        frameId = window.setTimeout(cb, 85);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE!, 0);
+      gl.flush?.();
       const poll = () => {
-        if (disposed) return;
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (disposed || pausedRef.current) {
+          loopActive = false;
+          return;
+        }
+        const state = sync ? gl.getSyncParameter!(sync, gl.SYNC_STATUS!) : gl.ALREADY_SIGNALED;
         if (state === gl.UNSIGNALED) {
           frameId = window.setTimeout(poll, 5);
         } else {
-          if (sync) gl.deleteSync(sync);
+          if (sync) gl.deleteSync?.(sync);
           frameId = window.setTimeout(cb, 85);
         }
       };
@@ -2041,7 +2067,11 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     const snowAttr = hangar.snowGeo.getAttribute('position') as THREE.BufferAttribute;
 
     const tick = () => {
-      if (disposed) return;
+      if (disposed || pausedRef.current) {
+        loopActive = false;
+        return;
+      }
+      loopActive = true;
       const elapsed = (performance.now() - startTime) * 0.001;
       if (builtRef.current) {
         builtRef.current.upperBody.position.y = 0.88 + Math.sin(elapsed * 2.0) * 0.011;
@@ -2075,6 +2105,12 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       }
     };
 
+    resumeLoopRef.current = () => {
+      if (!disposed && !pausedRef.current && !loopActive) {
+        tick();
+      }
+    };
+
     const handleResize = () => {
       if (!container || disposed) return;
       const w = container.clientWidth || window.innerWidth;
@@ -2087,10 +2123,14 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     const ro = new ResizeObserver(handleResize);
     ro.observe(container);
     window.addEventListener('resize', handleResize);
-    tick();
+    if (!pausedRef.current) {
+      tick();
+    }
 
     return () => {
       disposed = true;
+      loopActive = false;
+      resumeLoopRef.current = null;
       ro.disconnect();
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);

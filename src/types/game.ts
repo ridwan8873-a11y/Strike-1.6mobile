@@ -312,6 +312,7 @@ export interface HudSnapshot {
   utilityCounts: Record<UtilityWeaponId, number>;
   isReloading: boolean;
   isScoped: boolean;
+  m4a1Suppressed: boolean;
   ctScore: number;
   tScore: number;
   timeRemainingSec: number;

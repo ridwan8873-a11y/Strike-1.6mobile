@@ -344,64 +344,67 @@ export class MeshCollisionIndex {
     return this.stampCounter;
   }
 
-  getFloorHeightAt(x: number, z: number, currentY?: number, maxStepUp = 0.68): number {
-    const ix = Math.floor(x / CELL_SIZE);
-    const iz = Math.floor(z / CELL_SIZE);
-    const bucket = this.floorGrid.get(cellKey(ix, iz));
-    if (!bucket || bucket.length === 0) return this.fallbackFloorY;
+  getFloorHeightAt(x: number, z: number, currentY?: number, maxStepUp = 0.74): number {
+    const sampleAt = (sx: number, sz: number, allowStepUp: boolean): { found: boolean; h: number } => {
+      const ix = Math.floor(sx / CELL_SIZE);
+      const iz = Math.floor(sz / CELL_SIZE);
+      const bucket = this.floorGrid.get(cellKey(ix, iz));
+      if (!bucket || bucket.length === 0) return { found: false, h: this.fallbackFloorY };
 
-    let bestH = currentY === undefined ? Infinity : -Infinity;
-    let found = false;
+      let bestH = currentY === undefined || !allowStepUp ? Infinity : -Infinity;
+      let found = false;
 
-    for (let i = 0; i < bucket.length; i++) {
-      const t = this.floorTris[bucket[i]];
-      if (x < t.minX - 1e-3 || x > t.maxX + 1e-3 || z < t.minZ - 1e-3 || z > t.maxZ + 1e-3) {
-        continue;
-      }
-      const det = (t.bz - t.cz) * (t.ax - t.cx) + (t.cx - t.bx) * (t.az - t.cz);
-      if (Math.abs(det) < 1e-9) continue;
-      const l1 = ((t.bz - t.cz) * (x - t.cx) + (t.cx - t.bx) * (z - t.cz)) / det;
-      const l2 = ((t.cz - t.az) * (x - t.cx) + (t.ax - t.cx) * (z - t.cz)) / det;
-      const l3 = 1 - l1 - l2;
-      if (l1 >= -1e-3 && l2 >= -1e-3 && l3 >= -1e-3) {
-        const h = l1 * t.ay + l2 * t.by + l3 * t.cy;
-        if (currentY === undefined) {
-          // Lowest walkable floor prevents enclosed tunnels (Upper B, Long Doors) from spawning on roof
-          if (h < bestH) {
-            bestH = h;
-            found = true;
-          }
-        } else if (h <= currentY + maxStepUp && h > bestH) {
-          bestH = h;
-          found = true;
-        }
-      }
-    }
-
-    if (found) return bestH;
-
-    // Fallback when standing slightly off floor edge or above a high roof drop
-    if (currentY !== undefined) {
-      let lowest = Infinity;
       for (let i = 0; i < bucket.length; i++) {
         const t = this.floorTris[bucket[i]];
-        if (x < t.minX - 1e-3 || x > t.maxX + 1e-3 || z < t.minZ - 1e-3 || z > t.maxZ + 1e-3) {
+        if (t.ny <= 0) continue;
+        if (sx < t.minX - 3e-3 || sx > t.maxX + 3e-3 || sz < t.minZ - 3e-3 || sz > t.maxZ + 3e-3) {
           continue;
         }
         const det = (t.bz - t.cz) * (t.ax - t.cx) + (t.cx - t.bx) * (t.az - t.cz);
         if (Math.abs(det) < 1e-9) continue;
-        const l1 = ((t.bz - t.cz) * (x - t.cx) + (t.cx - t.bx) * (z - t.cz)) / det;
-        const l2 = ((t.cz - t.az) * (x - t.cx) + (t.ax - t.cx) * (z - t.cz)) / det;
+        const l1 = ((t.bz - t.cz) * (sx - t.cx) + (t.cx - t.bx) * (sz - t.cz)) / det;
+        const l2 = ((t.cz - t.az) * (sx - t.cx) + (t.ax - t.cx) * (sz - t.cz)) / det;
         const l3 = 1 - l1 - l2;
-        if (l1 >= -1e-3 && l2 >= -1e-3 && l3 >= -1e-3) {
+        if (l1 >= -3e-3 && l2 >= -3e-3 && l3 >= -3e-3) {
           const h = l1 * t.ay + l2 * t.by + l3 * t.cy;
-          if (h < lowest) {
-            lowest = h;
+          if (currentY === undefined || !allowStepUp) {
+            if (h < bestH) {
+              bestH = h;
+              found = true;
+            }
+          } else if (h <= currentY + maxStepUp && h > bestH) {
+            bestH = h;
             found = true;
           }
         }
       }
-      if (found) return lowest;
+      return { found, h: bestH };
+    };
+
+    const primary = sampleAt(x, z, true);
+    if (primary.found) return primary.h;
+
+    // Guard against hairline seams between adjacent floor triangles
+    if (currentY !== undefined) {
+      const offsets = [
+        [0.16, 0],
+        [-0.16, 0],
+        [0, 0.16],
+        [0, -0.16],
+      ];
+      let bestSeamH = -Infinity;
+      let seamFound = false;
+      for (let i = 0; i < offsets.length; i++) {
+        const s = sampleAt(x + offsets[i][0], z + offsets[i][1], true);
+        if (s.found && s.h > bestSeamH) {
+          bestSeamH = s.h;
+          seamFound = true;
+        }
+      }
+      if (seamFound) return bestSeamH;
+
+      const low = sampleAt(x, z, false);
+      if (low.found) return low.h;
     }
 
     return this.fallbackFloorY;
@@ -416,7 +419,8 @@ export class MeshCollisionIndex {
     let lowestCeil = Infinity;
     for (let i = 0; i < bucket.length; i++) {
       const t = this.floorTris[bucket[i]];
-      if (x < t.minX - 1e-3 || x > t.maxX + 1e-3 || z < t.minZ - 1e-3 || z > t.maxZ + 1e-3) {
+      if (t.ny >= 0) continue;
+      if (x < t.minX - 3e-3 || x > t.maxX + 3e-3 || z < t.minZ - 3e-3 || z > t.maxZ + 3e-3) {
         continue;
       }
       const det = (t.bz - t.cz) * (t.ax - t.cx) + (t.cx - t.bx) * (t.az - t.cz);
@@ -424,7 +428,7 @@ export class MeshCollisionIndex {
       const l1 = ((t.bz - t.cz) * (x - t.cx) + (t.cx - t.bx) * (z - t.cz)) / det;
       const l2 = ((t.cz - t.az) * (x - t.cx) + (t.ax - t.cx) * (z - t.cz)) / det;
       const l3 = 1 - l1 - l2;
-      if (l1 >= -1e-3 && l2 >= -1e-3 && l3 >= -1e-3) {
+      if (l1 >= -3e-3 && l2 >= -3e-3 && l3 >= -3e-3) {
         const h = l1 * t.ay + l2 * t.by + l3 * t.cy;
         if (h > feetY + 0.85 && h < lowestCeil) {
           lowestCeil = h;
@@ -486,7 +490,7 @@ export class MeshCollisionIndex {
     radius: number,
     height: number,
     stepHeight = 0.40,
-    iterations = 4,
+    iterations = 8,
     prevX?: number,
     prevZ?: number
   ): { x: number; z: number; collided: boolean } {

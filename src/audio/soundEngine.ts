@@ -1,5 +1,42 @@
 import type { TeamId, UtilityWeaponId, WeaponId } from '../types/game';
 
+const BOMB_PLANTED_AUDIO_URL = '/assets/aistudio/bombpl_38fc6541.wav';
+const BOMB_DEFUSED_AUDIO_URL = '/assets/aistudio/bombdef_b86e5bcf.wav';
+
+const M4A1_SILENCED_SHOT_URL = '/assets/aistudio/m4a1-1_3ab705f8.wav';
+const M4A1_UNSIL_SHOT_1_URL = '/assets/aistudio/m4a1_unsil-1_302d2b8a.wav';
+const M4A1_UNSIL_SHOT_2_URL = '/assets/aistudio/m4a1_unsil-2_302d2b8a.wav';
+const M4A1_CLIPOUT_URL = '/assets/aistudio/m4a1_clipout_92b70329.wav';
+const M4A1_CLIPIN_URL = '/assets/aistudio/m4a1_clipin_1f5165c8.wav';
+const M4A1_BOLTPULL_URL = '/assets/aistudio/m4a1_boltpull_2df3bf6e.wav';
+const M4A1_SILENCER_ON_URL = '/assets/aistudio/m4a1_silencer_on_bc0c9eef.wav';
+
+const AK47_SHOT_1_URL = '/assets/aistudio/ak47-1_9b4441e4.wav';
+const AK47_SHOT_2_URL = '/assets/aistudio/ak47-2_9b4441e4.wav';
+const AK47_CLIPOUT_URL = '/assets/aistudio/ak47_clipout_d38dfd63.wav';
+const AK47_CLIPIN_URL = '/assets/aistudio/ak47_clipin_eaab9edd.wav';
+
+const PRELOAD_AUDIO_URLS = [
+  BOMB_PLANTED_AUDIO_URL,
+  BOMB_DEFUSED_AUDIO_URL,
+  M4A1_SILENCED_SHOT_URL,
+  M4A1_UNSIL_SHOT_1_URL,
+  M4A1_UNSIL_SHOT_2_URL,
+  M4A1_CLIPOUT_URL,
+  M4A1_CLIPIN_URL,
+  M4A1_BOLTPULL_URL,
+  M4A1_SILENCER_ON_URL,
+  AK47_SHOT_1_URL,
+  AK47_SHOT_2_URL,
+  AK47_CLIPOUT_URL,
+  AK47_CLIPIN_URL,
+];
+
+interface ActiveBufferClip {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterBus: GainNode | null = null;
@@ -8,6 +45,15 @@ class SoundEngine {
   private pinkNoiseBuffer: AudioBuffer | null = null;
   private softClipCurve: Float32Array<ArrayBuffer> | null = null;
   private hardClipCurve: Float32Array<ArrayBuffer> | null = null;
+  private audioClipCache = new Map<string, AudioBuffer>();
+  private audioClipPromises = new Map<string, Promise<AudioBuffer | null>>();
+  private clipsPreloaded = false;
+  private bombDefuseVoiceUntil = 0;
+  private delayedRoundWinTimer: number | null = null;
+  private activeReloadClips: ActiveBufferClip[] = [];
+  private activeDrawClip: ActiveBufferClip | null = null;
+  private unsilShotAlternator = 0;
+  private ak47ShotAlternator = 0;
   private masterVolume = 0.85;
   private cachedVoice: SpeechSynthesisVoice | null = null;
   private lastGrenadeVoiceAt = 0;
@@ -105,7 +151,195 @@ class SoundEngine {
     if (!this.hardClipCurve) {
       this.hardClipCurve = this.buildDistortionCurve(42);
     }
+    if (!this.clipsPreloaded && this.ctx) {
+      this.clipsPreloaded = true;
+      for (const url of PRELOAD_AUDIO_URLS) {
+        void this.loadAudioClip(url, this.ctx);
+      }
+    }
     return this.ctx;
+  }
+
+  private async loadAudioClip(url: string, ctx: AudioContext): Promise<AudioBuffer | null> {
+    const cached = this.audioClipCache.get(url);
+    if (cached) return cached;
+
+    const pending = this.audioClipPromises.get(url);
+    if (pending) return pending;
+
+    const task = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const arrBuf = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+        this.audioClipCache.set(url, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.audioClipPromises.delete(url);
+      }
+    })();
+
+    this.audioClipPromises.set(url, task);
+    return task;
+  }
+
+  private playBufferClip(
+    ctx: AudioContext,
+    buf: AudioBuffer,
+    delaySec: number,
+    gainValue: number,
+    opts?: {
+      maxDurationSec?: number;
+      playbackRate?: number;
+      lowpassHz?: number;
+      fadeOutSec?: number;
+      trackAs?: 'reload' | 'draw';
+    }
+  ): ActiveBufferClip {
+    const out = this.getOutputNode(ctx);
+    const startAt = ctx.currentTime + Math.max(0, delaySec);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    if (opts?.playbackRate && opts.playbackRate !== 1) {
+      src.playbackRate.setValueAtTime(opts.playbackRate, startAt);
+    }
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gainValue, startAt);
+
+    let chain: AudioNode = src;
+    if (opts?.lowpassHz && opts.lowpassHz > 0) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(opts.lowpassHz, startAt);
+      chain.connect(lp);
+      chain = lp;
+    }
+    chain.connect(g).connect(out);
+
+    const effectiveDur = opts?.maxDurationSec
+      ? Math.min(buf.duration / (opts.playbackRate ?? 1), opts.maxDurationSec)
+      : buf.duration / (opts?.playbackRate ?? 1);
+
+    if (opts?.maxDurationSec && effectiveDur > 0.04) {
+      const fadeSec = Math.min(opts.fadeOutSec ?? 0.03, effectiveDur * 0.35);
+      const fadeStart = startAt + effectiveDur - fadeSec;
+      g.gain.setValueAtTime(gainValue, fadeStart);
+      g.gain.exponentialRampToValueAtTime(0.001, startAt + effectiveDur);
+    }
+
+    const clip: ActiveBufferClip = { src, gain: g };
+    if (opts?.trackAs === 'reload') {
+      this.activeReloadClips.push(clip);
+    } else if (opts?.trackAs === 'draw') {
+      this.activeDrawClip = clip;
+    }
+
+    src.onended = () => {
+      if (opts?.trackAs === 'reload') {
+        this.activeReloadClips = this.activeReloadClips.filter((c) => c !== clip);
+      } else if (opts?.trackAs === 'draw' && this.activeDrawClip === clip) {
+        this.activeDrawClip = null;
+      }
+    };
+
+    src.start(startAt);
+    if (opts?.maxDurationSec) {
+      src.stop(startAt + effectiveDur + 0.01);
+    }
+    return clip;
+  }
+
+  private stopActiveClip(ctx: AudioContext, clip: ActiveBufferClip) {
+    try {
+      const now = ctx.currentTime;
+      clip.gain.gain.cancelScheduledValues(now);
+      clip.gain.gain.setValueAtTime(Math.max(0.001, clip.gain.gain.value), now);
+      clip.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+      clip.src.stop(now + 0.025);
+    } catch {
+      // Ignore already-stopped audio source
+    }
+  }
+
+  public stopReloadAudio() {
+    if (!this.ctx || this.activeReloadClips.length === 0) {
+      this.activeReloadClips = [];
+      return;
+    }
+    const clips = this.activeReloadClips;
+    this.activeReloadClips = [];
+    for (const clip of clips) {
+      this.stopActiveClip(this.ctx, clip);
+    }
+  }
+
+  private stopDrawAudio() {
+    if (!this.ctx || !this.activeDrawClip) {
+      this.activeDrawClip = null;
+      return;
+    }
+    const clip = this.activeDrawClip;
+    this.activeDrawClip = null;
+    this.stopActiveClip(this.ctx, clip);
+  }
+
+  private playBombAudioClip(url: string, delaySec: number, fallbackPhrase: string) {
+    if (this.masterVolume <= 0.01 || typeof window === 'undefined') return;
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speech synthesis errors
+      }
+    }
+
+    const ctx = this.ensureContext();
+    const gainValue = 1.05;
+    if (ctx) {
+      const cached = this.audioClipCache.get(url);
+      if (cached) {
+        this.playBufferClip(ctx, cached, delaySec, gainValue);
+        return;
+      }
+      void this.loadAudioClip(url, ctx).then((decoded) => {
+        if (decoded && this.masterVolume > 0.01) {
+          this.playBufferClip(ctx, decoded, 0.02, gainValue);
+          return;
+        }
+        try {
+          const audio = new Audio(url);
+          audio.volume = Math.max(0, Math.min(1, this.masterVolume));
+          void audio.play().catch(() => {
+            this.speakRadio(fallbackPhrase, {
+              pitch: 0.76,
+              rate: 1.06,
+              priority: true,
+              fallbackSyllables: 6,
+            });
+          });
+        } catch {
+          this.speakRadio(fallbackPhrase, {
+            pitch: 0.76,
+            rate: 1.06,
+            priority: true,
+            fallbackSyllables: 6,
+          });
+        }
+      });
+      return;
+    }
+
+    try {
+      const audio = new Audio(url);
+      audio.volume = Math.max(0, Math.min(1, this.masterVolume));
+      void audio.play().catch(() => {});
+    } catch {
+      // Ignore audio element playback error
+    }
   }
 
   private getOutputNode(ctx: AudioContext): AudioNode {
@@ -431,7 +665,7 @@ class SoundEngine {
 
   // ---------- Authentic Weapon Gunshots ----------
 
-  public playGunshot(weaponId: WeaponId, distanceScale = 1) {
+  public playGunshot(weaponId: WeaponId, distanceScale = 1, suppressedOverride?: boolean) {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || !this.pinkNoiseBuffer || this.masterVolume <= 0.01) return;
 
@@ -467,6 +701,21 @@ class SoundEngine {
     const noiseOffset = Math.random() * 0.45;
 
     if (weaponId === 'ak47') {
+      const sampleUrl =
+        this.ak47ShotAlternator++ % 2 === 0 ? AK47_SHOT_1_URL : AK47_SHOT_2_URL;
+      const cachedShot = this.audioClipCache.get(sampleUrl);
+      if (cachedShot) {
+        this.playBufferClip(ctx, cachedShot, 0, 0.96 * dScale, {
+          maxDurationSec: 2.55,
+          fadeOutSec: 0.12,
+          playbackRate: 0.985 + Math.random() * 0.03,
+          lowpassHz: dScale < 0.72 ? 1400 + dScale * 6500 : undefined,
+        });
+        return;
+      }
+      void this.loadAudioClip(sampleUrl, ctx);
+
+      // Fallback only if first shot fires before sample finishes decoding
       // CS 1.6 AK-47 (7.62x39mm): Ferocious dry bark + punchy chest thump + heavy steel carrier clack
       // 1. Saturated supersonic crack + muzzle blast
       const crackSrc = ctx.createBufferSource();
@@ -528,44 +777,41 @@ class SoundEngine {
       return;
     }
 
-    if (weaponId === 'm4a1') {
-      // CS 1.6 M4A1-S Silenced (5.56mm): Tight suppressed "pew-thwip!", crisp bolt snap, tiny tail
-      // 1. Suppressor baffled gas puff ("thwip")
+    if (weaponId === 'm4a1' || weaponId === 'm4a4') {
+      const isSuppressed = weaponId === 'm4a1' ? (suppressedOverride ?? true) : false;
+      const sampleUrl = isSuppressed
+        ? M4A1_SILENCED_SHOT_URL
+        : this.unsilShotAlternator++ % 2 === 0
+          ? M4A1_UNSIL_SHOT_1_URL
+          : M4A1_UNSIL_SHOT_2_URL;
+      const cachedShot = this.audioClipCache.get(sampleUrl);
+      if (cachedShot) {
+        this.playBufferClip(ctx, cachedShot, 0, (isSuppressed ? 0.88 : 0.96) * dScale, {
+          maxDurationSec: isSuppressed ? 1.15 : 2.35,
+          playbackRate: 0.985 + Math.random() * 0.03,
+          lowpassHz: dScale < 0.72 ? 1500 + dScale * 6500 : undefined,
+        });
+        return;
+      }
+      void this.loadAudioClip(sampleUrl, ctx);
+
+      // Fallback only if first shot fires before sample finishes decoding
       const supSrc = ctx.createBufferSource();
       supSrc.buffer = this.pinkNoiseBuffer;
       const supBp = ctx.createBiquadFilter();
       supBp.type = 'bandpass';
-      supBp.frequency.setValueAtTime(2150 * jitter, now);
+      supBp.frequency.setValueAtTime((isSuppressed ? 2150 : 1950) * jitter, now);
       supBp.frequency.exponentialRampToValueAtTime(520, now + 0.068);
-      supBp.Q.value = 1.45;
+      supBp.Q.value = isSuppressed ? 1.45 : 0.95;
       const supGain = ctx.createGain();
-      supGain.gain.setValueAtTime(0.82 * dScale, now);
-      supGain.gain.exponentialRampToValueAtTime(0.001, now + 0.082);
+      supGain.gain.setValueAtTime((isSuppressed ? 0.82 : 1.0) * dScale, now);
+      supGain.gain.exponentialRampToValueAtTime(0.001, now + (isSuppressed ? 0.082 : 0.15));
       supSrc.connect(supBp).connect(supGain).connect(out);
       supSrc.start(now, noiseOffset);
-      supSrc.stop(now + 0.09);
+      supSrc.stop(now + 0.16);
 
-      // 2. High-frequency supersonic air snap ("pew")
-      const whipOsc = ctx.createOscillator();
-      const whipGain = ctx.createGain();
-      whipOsc.type = 'triangle';
-      whipOsc.frequency.setValueAtTime(1680 * jitter, now);
-      whipOsc.frequency.exponentialRampToValueAtTime(340, now + 0.036);
-      whipGain.gain.setValueAtTime(0.46 * dScale, now);
-      whipGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
-      whipOsc.connect(whipGain).connect(out);
-      whipOsc.start(now);
-      whipOsc.stop(now + 0.048);
-
-      // 3. Tight muted chamber thump (no loud muzzle blast)
       this.playReceiverThud(ctx, out, now, 240 * jitter, 76, 0.065, 0.44 * dScale);
-
-      // 4. Crisp AR-15 bolt & buffer spring tick
       this.playMetalTransient(ctx, out, now + 0.009, 3400 * jitter, 4.5, 0.038, 0.34 * dScale, 1550);
-
-      if (dScale > 0.85) {
-        this.playShellCasing(ctx, out, now + 0.24, 0.11 * dScale, false);
-      }
       return;
     }
 
@@ -814,13 +1060,12 @@ class SoundEngine {
       weaponId === 'm249' ||
       weaponId === 'famas' ||
       weaponId === 'galil' ||
-      weaponId === 'm4a4' ||
       weaponId === 'aug' ||
       weaponId === 'sg553'
     ) {
       // Unsuppressed Assault Rifles & Belt-Fed LMGs
       const isLmg = weaponId === 'negev' || weaponId === 'm249';
-      const rifleFreq = isLmg ? 1620 : weaponId === 'm4a4' || weaponId === 'famas' ? 2150 : 1850;
+      const rifleFreq = isLmg ? 1620 : weaponId === 'famas' ? 2150 : 1850;
       const rSrc = ctx.createBufferSource();
       rSrc.buffer = this.noiseBuffer;
       const rBp = ctx.createBiquadFilter();
@@ -914,11 +1159,44 @@ class SoundEngine {
   public playReload(durationSec = 1.7, weaponId?: WeaponId) {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || this.masterVolume <= 0.01) return;
+    this.stopReloadAudio();
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
     const dur = Math.max(0.9, durationSec);
 
     if (weaponId === 'ak47') {
+      const clipOutBuf = this.audioClipCache.get(AK47_CLIPOUT_URL);
+      const clipInBuf = this.audioClipCache.get(AK47_CLIPIN_URL);
+      if (clipOutBuf && clipInBuf) {
+        const dOut = dur * 0.08;
+        const dIn = dur * 0.41;
+        const dBoltPull = dur * 0.72;
+        const dBoltSlam = dur * 0.83;
+
+        this.playBufferClip(ctx, clipOutBuf, dOut, 0.92, {
+          maxDurationSec: Math.max(0.5, dIn - dOut + 0.02),
+          fadeOutSec: 0.04,
+          trackAs: 'reload',
+        });
+        this.playBufferClip(ctx, clipInBuf, dIn, 0.96, {
+          maxDurationSec: Math.max(0.55, dBoltPull - dIn + 0.04),
+          fadeOutSec: 0.04,
+          trackAs: 'reload',
+        });
+
+        // Stamped steel bolt carrier pull & slam after magazine lock
+        const tBoltPull = now + dBoltPull;
+        const tBoltSlam = now + dBoltSlam;
+        this.playMechSlide(ctx, out, tBoltPull, 1650, 2850, 2.8, 0.11, 0.64);
+        this.playMetalTransient(ctx, out, tBoltPull, 2200, 3.5, 0.045, 0.44, 1350);
+        this.playMetalTransient(ctx, out, tBoltSlam, 3300, 5.0, 0.065, 0.78, 1250);
+        this.playReceiverThud(ctx, out, tBoltSlam, 265, 96, 0.07, 0.56);
+        return;
+      }
+
+      void this.loadAudioClip(AK47_CLIPOUT_URL, ctx);
+      void this.loadAudioClip(AK47_CLIPIN_URL, ctx);
+
       // AK-47: 1) Paddle release click, 2) Rock-out curved steel mag, 3) Rock-in & lock clack, 4) Heavy bolt pull & spring slam
       const tLatch = now + dur * 0.08;
       const tOut = now + dur * 0.15;
@@ -943,8 +1221,38 @@ class SoundEngine {
       return;
     }
 
-    if (weaponId === 'm4a1') {
-      // M4A1-S: 1) Mag catch button snap, 2) STANAG aluminum drop, 3) Magwell insert & palm tap, 4) Bolt release & AR buffer spring ping
+    if (weaponId === 'm4a1' || weaponId === 'm4a4') {
+      const clipOutBuf = this.audioClipCache.get(M4A1_CLIPOUT_URL);
+      const clipInBuf = this.audioClipCache.get(M4A1_CLIPIN_URL);
+      const boltPullBuf = this.audioClipCache.get(M4A1_BOLTPULL_URL);
+      if (clipOutBuf && clipInBuf && boltPullBuf) {
+        const dOut = dur * 0.1;
+        const dIn = dur * 0.4;
+        const dBolt = dur * 0.71;
+
+        this.playBufferClip(ctx, clipOutBuf, dOut, 0.88, {
+          maxDurationSec: Math.max(0.36, dIn - dOut - 0.015),
+          fadeOutSec: 0.035,
+          trackAs: 'reload',
+        });
+        this.playBufferClip(ctx, clipInBuf, dIn, 0.92, {
+          maxDurationSec: Math.max(0.45, dBolt - dIn + 0.02),
+          fadeOutSec: 0.035,
+          trackAs: 'reload',
+        });
+        this.playBufferClip(ctx, boltPullBuf, dBolt, 0.92, {
+          maxDurationSec: 0.65,
+          fadeOutSec: 0.04,
+          trackAs: 'reload',
+        });
+        return;
+      }
+
+      void this.loadAudioClip(M4A1_CLIPOUT_URL, ctx);
+      void this.loadAudioClip(M4A1_CLIPIN_URL, ctx);
+      void this.loadAudioClip(M4A1_BOLTPULL_URL, ctx);
+
+      // Procedural fallback if reload starts before clips finish decoding
       const tBtn = now + dur * 0.07;
       const tDrop = now + dur * 0.13;
       const tIn = now + dur * 0.5;
@@ -952,27 +1260,10 @@ class SoundEngine {
 
       this.playMetalTransient(ctx, out, tBtn, 3600, 6.0, 0.032, 0.46, 1900);
       this.playMechSlide(ctx, out, tDrop, 2300, 1150, 2.4, 0.11, 0.48);
-
-      // Insert & tap bottom of mag
       this.playMechSlide(ctx, out, tIn - 0.05, 1450, 2350, 2.2, 0.075, 0.46);
       this.playReceiverThud(ctx, out, tIn, 235, 92, 0.07, 0.68);
       this.playMetalTransient(ctx, out, tIn + 0.016, 3150, 5.2, 0.048, 0.62, 1600);
-      // Signature M4 mag tap confirmation
-      this.playReceiverThud(ctx, out, tIn + 0.11, 185, 72, 0.065, 0.5);
-
-      // Bolt catch paddle release + subtle AR buffer-tube spring resonance
       this.playMetalTransient(ctx, out, tBolt, 2950, 4.8, 0.058, 0.74, 1320);
-      this.playReceiverThud(ctx, out, tBolt, 280, 105, 0.055, 0.48);
-      const springOsc = ctx.createOscillator();
-      const springGain = ctx.createGain();
-      springOsc.type = 'sine';
-      springOsc.frequency.setValueAtTime(465, tBolt);
-      springOsc.frequency.exponentialRampToValueAtTime(415, tBolt + 0.16);
-      springGain.gain.setValueAtTime(0.16, tBolt);
-      springGain.gain.exponentialRampToValueAtTime(0.001, tBolt + 0.17);
-      springOsc.connect(springGain).connect(out);
-      springOsc.start(tBolt);
-      springOsc.stop(tBolt + 0.18);
       return;
     }
 
@@ -1088,6 +1379,8 @@ class SoundEngine {
   public playWeaponDraw(weaponId: WeaponId) {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer || this.masterVolume <= 0.01) return;
+    this.stopReloadAudio();
+    this.stopDrawAudio();
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
 
@@ -1123,7 +1416,17 @@ class SoundEngine {
       return;
     }
 
-    if (weaponId === 'm4a1') {
+    if (weaponId === 'm4a1' || weaponId === 'm4a4') {
+      const boltPullBuf = this.audioClipCache.get(M4A1_BOLTPULL_URL);
+      if (boltPullBuf) {
+        this.playBufferClip(ctx, boltPullBuf, 0, 0.82, {
+          maxDurationSec: 0.62,
+          fadeOutSec: 0.035,
+          trackAs: 'draw',
+        });
+        return;
+      }
+      void this.loadAudioClip(M4A1_BOLTPULL_URL, ctx);
       this.playMechSlide(ctx, out, now, 1150, 2100, 2.0, 0.08, 0.34);
       this.playMetalTransient(ctx, out, now + 0.07, 3250, 5.0, 0.04, 0.44, 1650);
       this.playMetalTransient(ctx, out, now + 0.14, 2850, 4.8, 0.045, 0.46, 1400);
@@ -1195,6 +1498,29 @@ class SoundEngine {
       0.56,
       scoped ? 2100 : 1450
     );
+  }
+
+  public playM4a1SilencerToggle(attached: boolean) {
+    const ctx = this.ensureContext();
+    if (!ctx || this.masterVolume <= 0.01) return;
+    const cached = this.audioClipCache.get(M4A1_SILENCER_ON_URL);
+    if (cached) {
+      this.playBufferClip(ctx, cached, 0, 0.9, {
+        playbackRate: attached ? 1.0 : 0.92,
+        maxDurationSec: 0.41,
+        trackAs: 'draw',
+      });
+      return;
+    }
+    void this.loadAudioClip(M4A1_SILENCER_ON_URL, ctx).then((decoded) => {
+      if (decoded && this.masterVolume > 0.01) {
+        this.playBufferClip(ctx, decoded, 0, 0.9, {
+          playbackRate: attached ? 1.0 : 0.92,
+          maxDurationSec: 0.41,
+          trackAs: 'draw',
+        });
+      }
+    });
   }
 
   public playKnifeHit(hitFlesh: boolean) {
@@ -1396,6 +1722,12 @@ class SoundEngine {
       osc.stop(now + idx * 0.055 + 0.18);
     });
 
+    if (this.delayedRoundWinTimer !== null) {
+      window.clearTimeout(this.delayedRoundWinTimer);
+      this.delayedRoundWinTimer = null;
+    }
+    this.bombDefuseVoiceUntil = 0;
+
     const callouts = [
       'Go, go, go! Move out!',
       "Okay team, let's roll! Go, go, go!",
@@ -1416,22 +1748,33 @@ class SoundEngine {
     const out = this.getOutputNode(ctx);
     const now = ctx.currentTime;
     const notes = won ? [440, 554.37, 659.25, 880] : [349.23, 311.13, 233.08];
+    const remainingDefuseVoiceMs = Math.max(0, this.bombDefuseVoiceUntil - performance.now());
+    const stingerDelaySec = remainingDefuseVoiceMs > 0 ? 1.85 : 0;
+
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = won ? 'triangle' : 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.1);
-      gain.gain.setValueAtTime(won ? 0.42 : 0.32, now + idx * 0.1);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.34);
+      osc.frequency.setValueAtTime(freq, now + stingerDelaySec + idx * 0.1);
+      gain.gain.setValueAtTime(won ? 0.42 : 0.32, now + stingerDelaySec + idx * 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + stingerDelaySec + idx * 0.1 + 0.34);
       osc.connect(gain).connect(out);
-      osc.start(now + idx * 0.1);
-      osc.stop(now + idx * 0.1 + 0.36);
+      osc.start(now + stingerDelaySec + idx * 0.1);
+      osc.stop(now + stingerDelaySec + idx * 0.1 + 0.36);
     });
     if (winnerTeam) {
-      this.speakRadio(
-        winnerTeam === 'CT' ? 'Counter-Terrorists win!' : 'Terrorists win!',
-        { pitch: 0.76, rate: 1.05, priority: true, fallbackSyllables: 5 }
-      );
+      const phrase = winnerTeam === 'CT' ? 'Counter-Terrorists win!' : 'Terrorists win!';
+      if (remainingDefuseVoiceMs > 0) {
+        if (this.delayedRoundWinTimer !== null) {
+          window.clearTimeout(this.delayedRoundWinTimer);
+        }
+        this.delayedRoundWinTimer = window.setTimeout(() => {
+          this.delayedRoundWinTimer = null;
+          this.speakRadio(phrase, { pitch: 0.76, rate: 1.05, priority: true, fallbackSyllables: 5 });
+        }, remainingDefuseVoiceMs);
+      } else {
+        this.speakRadio(phrase, { pitch: 0.76, rate: 1.05, priority: true, fallbackSyllables: 5 });
+      }
     }
   }
 
@@ -1675,12 +2018,7 @@ class SoundEngine {
       osc.start(now + i * 0.045);
       osc.stop(now + i * 0.045 + 0.045);
     });
-    this.speakRadio('The bomb has been planted!', {
-      pitch: 0.75,
-      rate: 1.06,
-      priority: true,
-      fallbackSyllables: 6,
-    });
+    this.playBombAudioClip(BOMB_PLANTED_AUDIO_URL, 0.14, 'The bomb has been planted!');
   }
 
   public playBombDefuseStart() {
@@ -1712,23 +2050,8 @@ class SoundEngine {
     if (this.noiseBuffer) {
       this.playMetalTransient(ctx, out, now, 3100, 5.2, 0.04, 0.5, 1450);
     }
-    [720, 1080, 1440].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + i * 0.075);
-      gain.gain.setValueAtTime(0.44, now + i * 0.075);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.075 + 0.2);
-      osc.connect(gain).connect(out);
-      osc.start(now + i * 0.075);
-      osc.stop(now + i * 0.075 + 0.22);
-    });
-    this.speakRadio('Bomb has been defused! Counter-Terrorists win!', {
-      pitch: 0.78,
-      rate: 1.06,
-      priority: true,
-      fallbackSyllables: 8,
-    });
+    this.bombDefuseVoiceUntil = performance.now() + 1950;
+    this.playBombAudioClip(BOMB_DEFUSED_AUDIO_URL, 0.05, 'Bomb has been defused!');
   }
 
   public playBombExplosion() {

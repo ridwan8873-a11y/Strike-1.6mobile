@@ -87,7 +87,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": "06b5240a8fe337ee9e1c268afe217133"
   }, {
     "url": "index.html",
-    "revision": "f7588e92ae6d7bc9be4fe34dacd96232"
+    "revision": "bac309c8c82b7d6d34dd65b9e4cbc87a"
   }, {
     "url": "icon.svg",
     "revision": "378c433cca4e3362914a68f3789baa4c"
@@ -134,16 +134,37 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/map_dust2_classic_thumb.svg",
     "revision": null
   }, {
-    "url": "assets/index-BjFT7km1.css",
+    "url": "assets/index-Jf-aA9UK.js",
     "revision": null
   }, {
-    "url": "assets/index-974exYQc.js",
+    "url": "assets/index-Cwlm2cK9.css",
     "revision": null
   }, {
     "url": "assets/maps/de_dust2.glb",
     "revision": null
   }, {
     "url": "assets/aistudio/maxresdefault_2dc8f39b.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1_unsil-2_302d2b8a.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1_unsil-1_302d2b8a.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1_silencer_on_bc0c9eef.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1_clipout_92b70329.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1_clipin_1f5165c8.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1_boltpull_2df3bf6e.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/m4a1-1_3ab705f8.wav",
     "revision": null
   }, {
     "url": "assets/aistudio/is-1-6-dead-v0-iax4w2jess9d1_a149f8c7.png",
@@ -153,6 +174,24 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/cs2-buy-menu-with-all-weapons-v0-p6m113gczoob1_01d0cdf4.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/bombpl_38fc6541.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/bombdef_b86e5bcf.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/ak47_clipout_d38dfd63.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/ak47_clipin_eaab9edd.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/ak47-2_9b4441e4.wav",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/ak47-1_9b4441e4.wav",
     "revision": null
   }, {
     "url": "assets/aistudio/a48d412d-42d7-459e-8636-0fd684d77f52_w960_r1_948605b6.png",
@@ -207,6 +246,21 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/aistudio/Screenshot_20261203-192919_34456363.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/M4A1_CS16_3D_Preview_c09887f6.html",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/M4A1_CS16_3D_Preview-1_c09887f6.html",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Chibi_T_3D__gaya_CS_1.6__f2933e72.html",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Chibi_CT_3D_ab2116a9.html",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/AK47_CS16_3D_Preview_f22944df.html",
     "revision": null
   }, {
     "url": "assets/aistudio/1796393501950_7db06ef5.jpg",

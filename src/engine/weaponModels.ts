@@ -5,12 +5,24 @@ import {
   createSkinPBRTextures,
   createSoftParticleTexture,
 } from './proceduralTextures';
+import {
+  getCachedM4a1Cs16Parts,
+  loadM4a1Cs16Parts,
+  type M4a1Cs16Parts,
+} from './m4a1Cs16Asset';
+import {
+  getCachedAk47Cs16Parts,
+  loadAk47Cs16Parts,
+  type Ak47Cs16Parts,
+} from './ak47Cs16Asset';
 
 export interface BuiltWeaponModel {
   group: THREE.Group;
   muzzleFlash: THREE.Mesh;
   updateEffect?: (elapsedSec: number) => void;
   updateReload?: (progress: number) => void;
+  setSilencerVisible?: (visible: boolean) => void;
+  onReady?: (cb: () => void) => void;
   dispose: () => void;
 }
 
@@ -384,6 +396,7 @@ export function buildWeaponModel(
   const boltGroup = new THREE.Group();
   group.add(magGroup, boltGroup);
 
+  let disposed = false;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
@@ -568,424 +581,182 @@ export function buildWeaponModel(
   let flashZ = -0.74;
   let flashY = 0.018;
 
+  let readyCallbacks: (() => void)[] = [];
+  let isModelReady = weaponId !== 'ak47' && weaponId !== 'm4a1' && weaponId !== 'm4a4';
+  const m4SilencerMeshes: THREE.Mesh[] = [];
+  let m4SilencerVisible = true;
+  const markModelReady = () => {
+    isModelReady = true;
+    const cbs = readyCallbacks;
+    readyCallbacks = [];
+    cbs.forEach((cb) => cb());
+  };
+
   if (weaponId === 'ak47') {
     // =========================================================================
-    // TRUE-TO-LIFE KALASHNIKOV AKM / AK-47 (Exact 34mm Stamped Receiver)
+    // AUTHENTIC CS 1.6 AK-47 (Exact GLB Geometry & Unmodified Original Textures)
     // =========================================================================
-    // 1. Slim stamped steel receiver with angled front trunnion & magwell step
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.145, -0.028],
-          [0.015, -0.028],
-          [0.032, -0.034],
-          [0.145, -0.032],
-          [0.165, -0.014],
-          [0.165, 0.022],
-          [-0.145, 0.024],
-        ],
-        0.031,
-        0.0018
-      ),
-      skinMat,
-      0,
-      0,
-      0
-    );
-    // Receiver trunnion rivets + stamped selector lever bar on right side
-    [-0.125, -0.095, 0.115, 0.142].forEach((rz) => {
-      addPart(new THREE.CylinderGeometry(0.0025, 0.0025, 0.038, 8), brightSteelMat, 0, -0.006, -rz, 0, 0, Math.PI / 2);
-    });
-    addPart(new THREE.BoxGeometry(0.003, 0.011, 0.13), darkSteelMat, 0.0185, 0.004, 0.045, 0.06, 0, 0);
-    // Left side optic dovetail mount plate
-    addPart(new THREE.BoxGeometry(0.004, 0.016, 0.095), darkSteelMat, -0.0185, 0.005, 0.035);
+    const populateCs16Ak47 = (parts: Ak47Cs16Parts) => {
+      if (disposed) return;
 
-    // 2. Ribbed stamped top dust cover
-    addPart(
-      new THREE.CylinderGeometry(0.017, 0.0175, 0.285, 16, 1, false, -Math.PI * 0.5, Math.PI),
-      darkSteelMat,
-      0,
-      0.022,
-      0.004,
-      Math.PI / 2,
-      0,
-      0
-    );
-    [-0.08, -0.03, 0.02, 0.07].forEach((rz) => {
-      addPart(new THREE.BoxGeometry(0.028, 0.006, 0.006), darkSteelMat, 0, 0.038, rz);
-    });
+      const addExactPart = (
+        key: keyof Ak47Cs16Parts,
+        target: THREE.Group,
+        customMat?: THREE.Material
+      ) => {
+        const part = parts[key];
+        let mat: THREE.Material;
+        if (customMat) {
+          mat = customMat;
+        } else {
+          if (part.texture.anisotropy < maxAnisotropy) {
+            part.texture.anisotropy = maxAnisotropy;
+            part.texture.needsUpdate = true;
+          }
+          mat = new THREE.MeshStandardMaterial({
+            map: part.texture,
+            roughness: 0.5,
+            metalness: 0.0,
+            side: THREE.DoubleSide,
+            envMapIntensity: 0.45,
+          });
+          materials.push(mat);
+        }
+        const mesh = new THREE.Mesh(part.geometry, mat);
+        mesh.castShadow = false;
+        target.add(mesh);
+      };
 
-    // 3. Rear sight leaf block + graduated tangent blade
-    addPart(new THREE.BoxGeometry(0.02, 0.016, 0.048), darkSteelMat, 0, 0.036, -0.172);
-    addPart(new THREE.BoxGeometry(0.014, 0.008, 0.038), darkSteelMat, 0, 0.044, -0.168, -0.12, 0, 0);
+      if (isDefaultSkin) {
+        addExactPart('wood', group);
+        addExactPart('lower_body', group);
+        addExactPart('forearm', group);
+        addExactPart('barrel', group);
+        addExactPart('upper_body', group);
+        addExactPart('reticle', group);
+        addExactPart('handle', group);
+        addExactPart('magazine', magGroup);
+      } else {
+        const skinDouble = skinMat.clone();
+        skinDouble.side = THREE.DoubleSide;
+        const secDouble = secondaryMat.clone();
+        secDouble.side = THREE.DoubleSide;
+        const darkDouble = darkSteelMat.clone();
+        darkDouble.side = THREE.DoubleSide;
+        const gripDouble = gripMat.clone();
+        gripDouble.side = THREE.DoubleSide;
+        const accDouble = accentMat.clone();
+        accDouble.side = THREE.DoubleSide;
+        materials.push(skinDouble, secDouble, darkDouble, gripDouble, accDouble);
 
-    // 4. Laminated wood AKM fixed buttstock (slim comb drop + steel buttplate + sling swivel)
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.4, -0.088],
-          [-0.145, -0.025],
-          [-0.145, 0.022],
-          [-0.4, -0.002],
-        ],
-        0.028,
-        0.0028
-      ),
-      secondaryMat,
-      0,
-      0,
-      0
-    );
-    addPart(new THREE.BoxGeometry(0.034, 0.094, 0.01), darkSteelMat, 0, -0.045, 0.405);
-    addPart(new THREE.TorusGeometry(0.008, 0.002, 6, 10), darkSteelMat, 0, -0.086, 0.36, 0, Math.PI / 2, 0);
+        addExactPart('wood', group, secDouble);
+        addExactPart('lower_body', group, skinDouble);
+        addExactPart('forearm', group, secDouble);
+        addExactPart('barrel', group, darkDouble);
+        addExactPart('upper_body', group, skinDouble);
+        addExactPart('reticle', group, darkDouble);
+        addExactPart('handle', group, gripDouble);
+        addExactPart('magazine', magGroup, accDouble);
+      }
 
-    // 5. Contoured AKM wooden lower handguard (with palm swell) + upper vented gas tube cover
-    addPart(
-      makeProfileGeo(
-        [
-          [0.165, -0.028],
-          [0.24, -0.032],
-          [0.375, -0.018],
-          [0.38, 0.012],
-          [0.165, 0.016],
-        ],
-        0.036,
-        0.003
-      ),
-      secondaryMat,
-      0,
-      0,
-      0
-    );
-    // Steel handguard retainer cap
-    addPart(new THREE.BoxGeometry(0.038, 0.034, 0.012), darkSteelMat, 0, -0.003, -0.382);
-    // Upper wooden gas tube handguard + steel gas tube
-    addPart(
-      new THREE.CylinderGeometry(0.0145, 0.015, 0.165, 14),
-      secondaryMat,
-      0,
-      0.026,
-      -0.285,
-      Math.PI / 2,
-      0,
-      0
-    );
-    addPart(
-      new THREE.CylinderGeometry(0.0095, 0.01, 0.22, 12),
-      darkSteelMat,
-      0,
-      0.031,
-      -0.315,
-      Math.PI / 2,
-      0,
-      0
-    );
-    // Authentic 45-degree AKM angled gas block
-    addPart(
-      makeProfileGeo(
-        [
-          [0.39, 0.008],
-          [0.422, 0.008],
-          [0.405, 0.04],
-          [0.382, 0.04],
-        ],
-        0.018,
-        0.0014
-      ),
-      darkSteelMat,
-      0,
-      0,
-      0
-    );
+      markModelReady();
+    };
 
-    // 6. Slim exposed cold-hammer-forged steel barrel + iconic slanted AKM muzzle brake + bore
-    addPart(
-      makeLatheZ(
-        [
-          [0.01, 0.16],
-          [0.01, 0.4],
-          [0.0082, 0.42],
-          [0.0082, 0.67],
-          [0.011, 0.676],
-          [0.0115, 0.718],
-          [0.0075, 0.722],
-        ],
-        16
-      ),
-      darkSteelMat,
-      0,
-      0.012,
-      0
-    );
-    addPart(new THREE.CircleGeometry(0.006, 10), boreVoidMat, 0, 0.012, -0.723, 0, Math.PI, 0);
-    // Under-barrel steel cleaning rod + bayonet lug
-    addPart(new THREE.CylinderGeometry(0.0028, 0.0028, 0.45, 8), brightSteelMat, 0, -0.005, -0.44, Math.PI / 2);
-
-    // 7. Tall front sight base with protective hood ears & front post
-    addPart(new THREE.BoxGeometry(0.014, 0.036, 0.02), darkSteelMat, 0, 0.03, -0.635);
-    addPart(new THREE.BoxGeometry(0.003, 0.02, 0.014), darkSteelMat, -0.0085, 0.044, -0.635);
-    addPart(new THREE.BoxGeometry(0.003, 0.02, 0.014), darkSteelMat, 0.0085, 0.044, -0.635);
-    addPart(new THREE.CylinderGeometry(0.0014, 0.0014, 0.014, 6), brightSteelMat, 0, 0.044, -0.635);
-
-    // 8. Slim Checkered Bakelite Pistol Grip + Trigger Guard + Curved Trigger
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.072, -0.028],
-          [-0.108, -0.028],
-          [-0.145, -0.118],
-          [-0.106, -0.125],
-          [-0.068, -0.045],
-        ],
-        0.025,
-        0.0022
-      ),
-      gripMat,
-      0,
-      0,
-      0
-    );
-    addPart(
-      makeTube(
-        [
-          [0, -0.028, 0.074],
-          [0, -0.056, 0.058],
-          [0, -0.056, 0.018],
-          [0, -0.028, 0.008],
-        ],
-        0.003,
-        10,
-        6
-      ),
-      darkSteelMat,
-      0,
-      0,
-      0
-    );
-    addPart(new THREE.BoxGeometry(0.004, 0.02, 0.006), brightSteelMat, 0, -0.04, 0.048, 0.35, 0, 0);
-
-    // 9. Iconic Slim Curved 30-rd 7.62x39 Steel/Bakelite Magazine + Side Stamped Ribs
-    addMagPart(
-      makeProfileGeo(
-        [
-          [0.036, -0.028],
-          [0.098, -0.028],
-          [0.125, -0.11],
-          [0.175, -0.215],
-          [0.114, -0.236],
-          [0.066, -0.125],
-        ],
-        0.024,
-        0.0018
-      ),
-      accentMat,
-      0,
-      0,
-      0
-    );
-    // Floorplate + magazine side spine rib
-    addMagPart(new THREE.BoxGeometry(0.028, 0.008, 0.064), darkSteelMat, 0, -0.226, -0.145, 0.38, 0, 0);
-
-    // 10. Polished Steel Bolt Carrier & Upturned Charging Handle
-    addBoltPart(new THREE.BoxGeometry(0.009, 0.014, 0.1), brightSteelMat, 0.017, 0.014, -0.035);
-    addBoltPart(
-      makeTube(
-        [
-          [0.016, 0.015, 0.005],
-          [0.038, 0.018, 0.008],
-          [0.042, 0.014, 0.015],
-        ],
-        0.0045,
-        8,
-        6
-      ),
-      brightSteelMat,
-      0,
-      0,
-      0
-    );
-
-    flashZ = -0.74;
-    flashY = 0.012;
-  } else if (weaponId === 'm4a1') {
-    // =========================================================================
-    // TRUE-TO-LIFE M4A1-S CARBINE (Classic CS 1.6 GoldSrc Textures & Colors)
-    // =========================================================================
-    const isCs16M4 = weaponId === 'm4a1' && isDefaultSkin;
-    const m4ReceiverMat = isCs16M4 ? new THREE.MeshStandardMaterial({ color: 0x363c45, roughness: 0.65, metalness: 0.25 }) : skinMat;
-    const m4PolyMat = isCs16M4 ? new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.85, metalness: 0.05 }) : secondaryMat;
-    const m4MagMat = isCs16M4 ? new THREE.MeshStandardMaterial({ color: 0x5c6570, roughness: 0.4, metalness: 0.6 }) : accentMat;
-
-    // 1. Slim AR-15 forged Upper & Lower receiver (32mm width)
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.135, -0.024],
-          [0.125, -0.024],
-          [0.135, 0.026],
-          [-0.135, 0.026],
-        ],
-        0.031,
-        0.0018
-      ),
-      m4ReceiverMat,
-      0,
-      0,
-      0
-    );
-    // Beveled magazine well + bolt catch + magazine release button
-    addPart(new THREE.BoxGeometry(0.032, 0.042, 0.072), m4ReceiverMat, 0, -0.036, -0.088);
-    // Brass deflector + Forward assist plunger on right side (+X)
-    addPart(new THREE.BoxGeometry(0.012, 0.018, 0.022), darkSteelMat, 0.018, 0.01, 0.03);
-    addPart(new THREE.CylinderGeometry(0.006, 0.007, 0.024, 10), darkSteelMat, 0.018, 0.008, 0.065, Math.PI / 2 - 0.15, 0, -0.25);
-
-    // 2. Full-length flat-top Picatinny rail + crisp machined cross-slots
-    addPart(new THREE.BoxGeometry(0.02, 0.008, 0.44), darkSteelMat, 0, 0.03, -0.1);
-    for (let z = -0.3; z <= 0.11; z += 0.016) {
-      addPart(new THREE.BoxGeometry(0.022, 0.004, 0.007), darkSteelMat, 0, 0.035, z);
+    const cachedAk = getCachedAk47Cs16Parts();
+    if (cachedAk) {
+      populateCs16Ak47(cachedAk);
+    } else {
+      void loadAk47Cs16Parts(maxAnisotropy).then(populateCs16Ak47).catch((err) => {
+        console.error('Failed to load CS 1.6 AK-47 model:', err);
+      });
     }
 
-    // 3. Authentic EOTech EXPS3 / Reflex Optic Hood + Recessed Lens + Red Reticle Dot
-    addPart(new THREE.BoxGeometry(0.032, 0.011, 0.078), darkSteelMat, 0, 0.041, -0.025);
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.015, 0.044],
-          [0.058, 0.044],
-          [0.058, 0.078],
-          [-0.015, 0.078],
-        ],
-        0.032,
-        0.0018
-      ),
-      darkSteelMat,
-      0,
-      0,
-      0
-    );
-    // Open window optic frame cutout illusion + coated glass + red reticle dot
-    addPart(new THREE.BoxGeometry(0.025, 0.024, 0.003), glassOpticMat, 0, 0.062, -0.025);
-    addPart(new THREE.SphereGeometry(0.0018, 6, 6), redDotMat, 0, 0.062, -0.023);
+    flashZ = -0.705;
+    flashY = 0.012;
+  } else if (weaponId === 'm4a1' || weaponId === 'm4a4') {
+    // =========================================================================
+    // AUTHENTIC CS 1.6 M4A1 / M4A4 (Exact GLB Geometry & Original Textures)
+    // =========================================================================
+    const showSilencerPart = weaponId === 'm4a1';
+    const populateCs16M4a1 = (parts: M4a1Cs16Parts) => {
+      if (disposed) return;
 
-    // 4. Mil-spec 6-position Buffer Tube + Castle Nut + SOPMOD / Crane Collapsible Stock
-    addPart(new THREE.CylinderGeometry(0.0145, 0.0145, 0.22, 14), darkSteelMat, 0, 0.008, 0.24, Math.PI / 2);
-    addPart(new THREE.CylinderGeometry(0.017, 0.017, 0.014, 12), darkSteelMat, 0, 0.008, 0.142, Math.PI / 2);
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.365, -0.078],
-          [-0.2, -0.02],
-          [-0.195, 0.026],
-          [-0.365, 0.026],
-        ],
-        0.032,
-        0.003
-      ),
-      m4PolyMat,
-      0,
-      0,
-      0
-    );
-    addPart(new THREE.BoxGeometry(0.036, 0.104, 0.012), gripMat, 0, -0.026, 0.37);
+      const addExactPart = (
+        key: keyof M4a1Cs16Parts,
+        target: THREE.Group,
+        customMat?: THREE.Material
+      ) => {
+        const part = parts[key];
+        let mat: THREE.Material;
+        if (customMat) {
+          mat = customMat;
+        } else {
+          if (part.texture.anisotropy < maxAnisotropy) {
+            part.texture.anisotropy = maxAnisotropy;
+            part.texture.needsUpdate = true;
+          }
+          mat = new THREE.MeshStandardMaterial({
+            map: part.texture,
+            roughness: 0.5,
+            metalness: 0.0,
+            side: THREE.DoubleSide,
+            envMapIntensity: 0.45,
+          });
+          materials.push(mat);
+        }
+        const mesh = new THREE.Mesh(part.geometry, mat);
+        mesh.castShadow = false;
+        if (key === 'silencer') {
+          mesh.visible = m4SilencerVisible;
+          m4SilencerMeshes.push(mesh);
+        }
+        target.add(mesh);
+      };
 
-    // 5. Slim KAC RAS Quad-Rail Handguard (0.042m wide) + Vertical Tactical Foregrip
-    addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.21, 14), m4PolyMat, 0, 0.01, -0.24, Math.PI / 2);
-    [-0.022, 0.022].forEach((rx) => {
-      addPart(new THREE.BoxGeometry(0.006, 0.014, 0.195), darkSteelMat, rx, 0.01, -0.24);
-    });
-    addPart(new THREE.BoxGeometry(0.018, 0.01, 0.195), darkSteelMat, 0, -0.014, -0.24);
-    // KAC Ribbed Vertical Foregrip
-    addPart(new THREE.CylinderGeometry(0.0125, 0.0135, 0.088, 12), gripMat, 0, -0.06, -0.265);
-    addPart(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 12), darkSteelMat, 0, -0.018, -0.265);
+      if (isDefaultSkin || weaponId === 'm4a4') {
+        addExactPart('handle', group);
+        addExactPart('barrel', group);
+        addExactPart('receiver', group);
+        addExactPart('magazine', magGroup);
+        addExactPart('buttstock', group);
+        if (showSilencerPart) {
+          addExactPart('silencer', group);
+        }
+      } else {
+        const skinDouble = skinMat.clone();
+        skinDouble.side = THREE.DoubleSide;
+        const secDouble = secondaryMat.clone();
+        secDouble.side = THREE.DoubleSide;
+        const darkDouble = darkSteelMat.clone();
+        darkDouble.side = THREE.DoubleSide;
+        const accDouble = accentMat.clone();
+        accDouble.side = THREE.DoubleSide;
+        materials.push(skinDouble, secDouble, darkDouble, accDouble);
 
-    // 6. Exposed 14.5" Heavy Barrel + Front A-Frame Sight Post + Stepped KAC QDSS-NT4 Suppressor
-    addPart(
-      makeLatheZ(
-        [
-          [0.009, 0.34],
-          [0.009, 0.455],
-          [0.016, 0.462],
-          [0.0172, 0.485],
-          [0.0165, 0.69],
-          [0.014, 0.698],
-          [0.0085, 0.7],
-        ],
-        20
-      ),
-      darkSteelMat,
-      0,
-      0.01,
-      0
-    );
-    // Suppressor bore + knurled gate-latch collar
-    addPart(new THREE.CircleGeometry(0.0065, 10), boreVoidMat, 0, 0.01, -0.701, 0, Math.PI, 0);
-    addPart(new THREE.CylinderGeometry(0.0185, 0.0185, 0.016, 14), brightSteelMat, 0, 0.01, -0.472, Math.PI / 2);
+        addExactPart('handle', group, secDouble);
+        addExactPart('barrel', group, darkDouble);
+        addExactPart('receiver', group, skinDouble);
+        addExactPart('magazine', magGroup, accDouble);
+        addExactPart('buttstock', group, secDouble);
+        if (showSilencerPart) {
+          addExactPart('silencer', group, darkDouble);
+        }
+      }
 
-    // 7. Slim A2 Checkered Pistol Grip + Trigger Guard + Curved Trigger
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.064, -0.024],
-          [-0.102, -0.024],
-          [-0.136, -0.114],
-          [-0.096, -0.12],
-          [-0.062, -0.044],
-        ],
-        0.025,
-        0.0022
-      ),
-      gripMat,
-      0,
-      0,
-      0
-    );
-    addPart(
-      makeTube(
-        [
-          [0, -0.024, 0.066],
-          [0, -0.054, 0.05],
-          [0, -0.054, 0.012],
-          [0, -0.024, 0.004],
-        ],
-        0.003,
-        10,
-        6
-      ),
-      darkSteelMat,
-      0,
-      0,
-      0
-    );
-    addPart(new THREE.BoxGeometry(0.004, 0.018, 0.005), brightSteelMat, 0, -0.037, 0.04, 0.35, 0, 0);
+      markModelReady();
+    };
 
-    // 8. Slim Curved 5.56 STANAG 30-rd Aluminum Magazine
-    addMagPart(
-      makeProfileGeo(
-        [
-          [0.058, -0.024],
-          [0.118, -0.024],
-          [0.128, -0.13],
-          [0.142, -0.196],
-          [0.082, -0.204],
-          [0.064, -0.105],
-        ],
-        0.023,
-        0.0015
-      ),
-      m4MagMat,
-      0,
-      0,
-      0
-    );
-    addMagPart(new THREE.BoxGeometry(0.026, 0.009, 0.062), darkSteelMat, 0, -0.202, -0.112, 0.14, 0, 0);
+    const cachedM4 = getCachedM4a1Cs16Parts();
+    if (cachedM4) {
+      populateCs16M4a1(cachedM4);
+    } else {
+      void loadM4a1Cs16Parts(maxAnisotropy).then(populateCs16M4a1).catch((err) => {
+        console.error('Failed to load CS 1.6 M4A1 model:', err);
+      });
+    }
 
-    // 9. T-Latch Charging Handle + Parkerized Bolt Carrier inside ejection port
-    addBoltPart(new THREE.BoxGeometry(0.038, 0.01, 0.016), darkSteelMat, 0, 0.026, 0.138);
-    addBoltPart(new THREE.BoxGeometry(0.013, 0.008, 0.11), darkSteelMat, 0, 0.026, 0.085);
-    addBoltPart(new THREE.BoxGeometry(0.005, 0.014, 0.068), brightSteelMat, 0.016, 0.011, -0.018);
-
-    flashZ = -0.72;
-    flashY = 0.01;
+    flashZ = showSilencerPart ? -0.71 : -0.58;
+    flashY = 0.011;
   } else if (weaponId === 'awp') {
     // =========================================================================
     // TRUE-TO-LIFE ACCURACY INTERNATIONAL L96A1 / AWP (.338 LAPUA SNIPER)
@@ -1718,8 +1489,7 @@ export function buildWeaponModel(
     weaponId === 'aug' ||
     weaponId === 'sg553' ||
     weaponId === 'famas' ||
-    weaponId === 'galil' ||
-    weaponId === 'm4a4'
+    weaponId === 'galil'
   ) {
     // New Rifles & Scoped Snipers
     const hasOptic = weaponId === 'ssg08' || weaponId === 'scar20' || weaponId === 'g3sg1' || weaponId === 'aug' || weaponId === 'sg553';
@@ -1753,11 +1523,6 @@ export function buildWeaponModel(
       addPart(new THREE.CircleGeometry(0.016, 14), glassOpticMat, 0, 0.068, -0.03 + scopeLen * 0.5 + 0.001);
       addPart(new THREE.CircleGeometry(0.018, 14), glassOpticMat, 0, 0.068, -0.03 - scopeLen * 0.5 - 0.001, 0, Math.PI, 0);
       addPart(new THREE.BoxGeometry(0.02, 0.026, 0.06), darkSteelMat, 0, 0.044, -0.03);
-    } else if (weaponId === 'm4a4') {
-      // M4A4 A-Frame front sight + Picatinny top rail
-      addPart(new THREE.BoxGeometry(0.02, 0.008, 0.4), darkSteelMat, 0, 0.034, -0.08);
-      addPart(new THREE.BoxGeometry(0.012, 0.034, 0.024), darkSteelMat, 0, 0.036, -0.39);
-      addPart(new THREE.CylinderGeometry(0.012, 0.013, 0.085, 10), gripMat, 0, -0.05, -0.25);
     }
 
     // Pistol Grip
@@ -2053,7 +1818,26 @@ export function buildWeaponModel(
     muzzleFlash,
     updateEffect,
     updateReload,
+    setSilencerVisible:
+      weaponId === 'm4a1'
+        ? (visible: boolean) => {
+            m4SilencerVisible = visible;
+            m4SilencerMeshes.forEach((m) => {
+              m.visible = visible;
+            });
+            muzzleFlash.position.z = visible ? -0.71 : -0.58;
+          }
+        : undefined,
+    onReady: (cb: () => void) => {
+      if (isModelReady) {
+        cb();
+      } else {
+        readyCallbacks.push(cb);
+      }
+    },
     dispose: () => {
+      disposed = true;
+      readyCallbacks = [];
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

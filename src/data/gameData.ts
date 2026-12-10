@@ -883,7 +883,7 @@ export const WEAPON_SKINS: WeaponSkin[] = [
   {
     id: 'ak_classic',
     weaponId: 'ak47',
-    name: 'Classic Wood 1.6',
+    name: 'Classic CS 1.6',
     rarity: 'Standar',
     primaryColor: '#2b2d2f',
     secondaryColor: '#7c4a26',
@@ -955,7 +955,7 @@ export const WEAPON_SKINS: WeaponSkin[] = [
   {
     id: 'm4_classic',
     weaponId: 'm4a1',
-    name: 'Classic Tactical',
+    name: 'Classic CS 1.6',
     rarity: 'Standar',
     primaryColor: '#222629',
     secondaryColor: '#363b40',
@@ -1240,8 +1240,8 @@ export const CONTROL_LAYOUT_PRESETS: Record<
 };
 
 export const DEFAULT_SKINS: EquippedSkins = {
-  ak47: 'ak_redline',
-  m4a1: 'm4_asiimov',
+  ak47: 'ak_classic',
+  m4a1: 'm4_classic',
   awp: 'awp_dragon',
   deagle: 'deagle_blaze',
   knife: 'knife_fade',

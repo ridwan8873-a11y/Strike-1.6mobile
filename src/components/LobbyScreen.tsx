@@ -155,6 +155,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             weaponId={showcaseWeapon}
             skin={showcaseSkin}
             snowEnabled={settings.snowEnabled}
+            paused={tab !== 'match'}
           />
         </div>
 
@@ -520,10 +521,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           )}
 
           {tab === 'armory' && (
-            <div className="pointer-events-auto mx-auto grid h-full max-w-5xl grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/95 p-4 shadow-2xl backdrop-blur-md lg:grid-cols-12">
+            <div className="pointer-events-auto mx-auto grid h-full min-h-0 max-w-5xl grid-cols-1 gap-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/[0.97] p-3.5 shadow-2xl sm:grid-cols-12 sm:overflow-hidden sm:p-4">
               {/* Left 3D Stage */}
-              <div className="flex flex-col gap-3 lg:col-span-7">
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex min-h-0 flex-col gap-2.5 sm:col-span-7">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {SKIN_WEAPONS.map((wId) => {
                     const active = selectedWeapon === wId;
                     const sk = getSkinById(wId, equippedSkins[wId]);
@@ -553,14 +554,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   })}
                 </div>
 
-                <div className="h-52 flex-1 sm:h-64">
+                <div className="h-[220px] min-h-[200px] w-full sm:h-auto sm:min-h-0 sm:flex-1">
                   <WeaponPreview3D weaponId={selectedWeapon} skin={currentSkin} />
                 </div>
               </div>
 
               {/* Right Panel: Weapon Skins */}
-              <div className="flex flex-col justify-between gap-3 lg:col-span-5">
-                <div>
+              <div className="flex min-h-0 flex-col justify-between gap-2.5 sm:col-span-5">
+                <div className="shrink-0">
                   <h2 className="font-display text-base font-bold text-white">
                     {WEAPONS[selectedWeapon]?.name || selectedWeapon}
                   </h2>
@@ -569,7 +570,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </p>
                 </div>
 
-                <div className="flex max-h-[260px] flex-col gap-2 overflow-y-auto pr-1">
+                <div className="flex min-h-[140px] flex-1 flex-col gap-2 overflow-y-auto pr-1">
                   {skinsForWeapon.map((skin) => {
                     const equipped =
                       isSkinWeapon(selectedWeapon) && equippedSkins[selectedWeapon] === skin.id;
@@ -626,7 +627,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           )}
 
           {tab === 'settings' && (
-            <div className="pointer-events-auto mx-auto max-h-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/95 p-5 shadow-2xl backdrop-blur-md">
+            <div className="pointer-events-auto mx-auto max-h-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0a1019]/[0.97] p-5 shadow-2xl">
               <div className="mb-4 border-b border-white/10 pb-4">
                 <div className="font-display text-sm font-bold text-white">
                   Kontrol &amp; Audio Game

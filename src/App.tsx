@@ -86,9 +86,26 @@ export default function App() {
     const stored = loadStoredSync('strike16_match', DEFAULT_MATCH_CONFIG);
     return { ...stored, mapId: resolveMapId(stored.mapId) };
   });
-  const [equippedSkins, setEquippedSkins] = useState<EquippedSkins>(() =>
-    loadStoredSync('strike16_skins', DEFAULT_SKINS)
-  );
+  const [equippedSkins, setEquippedSkins] = useState<EquippedSkins>(() => {
+    const loaded = loadStoredSync('strike16_skins', DEFAULT_SKINS);
+    try {
+      if (typeof window !== 'undefined') {
+        let next = loaded;
+        if (!window.localStorage.getItem('strike16_m4_cs16_default_v1')) {
+          window.localStorage.setItem('strike16_m4_cs16_default_v1', '1');
+          next = { ...next, m4a1: 'm4_classic' };
+        }
+        if (!window.localStorage.getItem('strike16_ak47_cs16_default_v1')) {
+          window.localStorage.setItem('strike16_ak47_cs16_default_v1', '1');
+          next = { ...next, ak47: 'ak_classic' };
+        }
+        return next;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return loaded;
+  });
   const [settings, setSettings] = useState<GameSettings>(() =>
     normalizeSettings(loadStoredSync('strike16_settings', DEFAULT_SETTINGS))
   );
@@ -118,7 +135,22 @@ export default function App() {
         setMatchConfig({ ...mRes.value, mapId: resolveMapId(mRes.value.mapId) });
       }
       if (sRes.restored && !userEditedRef.current.skins) {
-        setEquippedSkins(sRes.value);
+        let migrated = sRes.value;
+        if (typeof window !== 'undefined') {
+          if (!window.localStorage.getItem('strike16_m4_cs16_hydrated_v1')) {
+            migrated = { ...migrated, m4a1: 'm4_classic' };
+          }
+          if (!window.localStorage.getItem('strike16_ak47_cs16_hydrated_v1')) {
+            migrated = { ...migrated, ak47: 'ak_classic' };
+          }
+          try {
+            window.localStorage.setItem('strike16_m4_cs16_hydrated_v1', '1');
+            window.localStorage.setItem('strike16_ak47_cs16_hydrated_v1', '1');
+          } catch {
+            // Ignore storage access errors
+          }
+        }
+        setEquippedSkins(migrated);
       }
       if (stRes.restored && !userEditedRef.current.settings) {
         setSettings(normalizeSettings(stRes.value));

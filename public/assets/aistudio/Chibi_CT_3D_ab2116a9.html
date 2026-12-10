@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Chibi CT 3D</title>
+<meta name="claude:search" content="Viewer 3D interaktif karakter chibi Counter-Terrorist bergaya figur game: helm taktis dengan goggle dan night vision, mata anime besar, masker, rompi berkantong, senapan mainan, berdiri di platform heksagon bergaris emas. Seret untuk memutar, ganti pose dan skin.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#2a3446;--bg2:#0d1016;--fg:#f2f2f2;--ac:#ffb02e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#222b3a;--bg2:#090b0f}}
+:root[data-theme="dark"]{--bg:#222b3a;--bg2:#090b0f}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(circle at 50% 40%,var(--bg),var(--bg2));color:var(--fg);font-family:"Rajdhani","Trebuchet MS",sans-serif;overflow:hidden;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+#ui{position:fixed;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom,0px));display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:0 12px}
+button{font:inherit;font-weight:700;font-size:16px;background:var(--ac);color:#25200f;border:0;border-radius:6px;padding:10px 16px}
+button:focus-visible{outline:3px solid #fff}
+#t{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:14px;font-size:22px;font-weight:700;pointer-events:none;line-height:1.1}
+#t small{display:block;font-weight:500;opacity:.7;font-size:14px}
+</style>
+</head>
+<body>
+<div id="t">COUNTER-TERRORIST<small>Chibi 3D · seret untuk memutar, cubit untuk zoom</small></div>
+<div id="ui"><button id="b1">Auto-putar</button><button id="b2">Ganti pose</button><button id="b3">Ganti skin</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,100);
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ren.setSize(innerWidth,innerHeight);ren.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(ren.domElement);
+scene.add(new THREE.HemisphereLight(0xdde6ff,0x443322,.8));
+const dl=new THREE.DirectionalLight(0xffffff,.9);dl.position.set(4,7,6);scene.add(dl);
+const gl=new THREE.PointLight(0xffa020,.7,12);gl.position.set(0,.3,3);scene.add(gl);
+
+const M=(c,o={})=>new THREE.MeshPhongMaterial(Object.assign({color:c,shininess:25},o));
+const mk={uni:M(0x24262f,{shininess:12}),vest:M(0x3a3c33,{shininess:10}),pouch:M(0x45473b,{shininess:10}),helm:M(0x2c2e30,{shininess:40,side:THREE.DoubleSide}),blk:M(0x14151a),bal:M(0x17181e,{shininess:5}),skin:M(0xffd9c4,{shininess:60}),nose:M(0xffc7ad),blush:M(0xff9aa8),iris:M(0x6b4a2a,{shininess:90}),pupil:M(0x120c08,{shininess:90}),white:M(0xffffff,{shininess:100}),brow:M(0x3a2418),glove:M(0x23241f),boot:M(0x2b261f,{shininess:20}),gold:M(0xc9a23a,{shininess:40}),lens:M(0x1d2a33,{shininess:120,transparent:true,opacity:.85}),grn:M(0x2fe38a,{emissive:0x14a060}),scarf:M(0x3b3b30,{shininess:5}),pad:M(0x1e1f22,{shininess:50})};
+const P=new THREE.Group();scene.add(P);
+const bg=new THREE.BoxGeometry(1,1,1),sg=new THREE.SphereGeometry(1,24,18);
+function B(w,h,d,m,x,y,z,par=P){const o=new THREE.Mesh(bg,m);o.scale.set(w,h,d);o.position.set(x,y,z);par.add(o);return o}
+function E(a,b,c,m,x,y,z,par=P){const o=new THREE.Mesh(sg,m);o.scale.set(a,b,c);o.position.set(x,y,z);par.add(o);return o}
+
+// platform heksagon
+const plat=new THREE.Mesh(new THREE.CylinderGeometry(2.1,2.3,.3,6),M(0x25262c,{shininess:60}));plat.position.y=-.15;plat.rotation.y=Math.PI/6;scene.add(plat);
+const ring=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.4,.07,6),new THREE.MeshBasicMaterial({color:0xffb02e}));ring.position.y=-.22;ring.rotation.y=Math.PI/6;scene.add(ring);
+
+// kaki
+[-1,1].forEach(s=>{const g=new THREE.Group();g.position.set(s*.32,.75,0);P.add(g);
+ B(.5,.75,.55,mk.uni,0,-.05,0,g);E(.3,.24,.18,mk.pad,0,.0,.3,g);
+ B(.54,.36,.82,mk.boot,0,-.5,.1,g);B(.56,.1,.86,mk.gold,0,-.7,.1,g)});
+// badan
+B(1.2,.45,.8,mk.uni,0,1.0,0);
+B(1.26,.14,.88,mk.blk,0,1.22,0);B(.22,.12,.06,mk.blk,0,1.22,.45);
+B(1.2,.95,.8,mk.uni,0,1.7,0);
+B(1.24,.78,.86,mk.vest,0,1.7,0);
+B(.42,.2,.06,mk.gold,0,1.98,.45);
+[-1,0,1].forEach(i=>B(.32,.3,.14,mk.pouch,i*.37,1.48,.5));
+B(.9,.9,.4,mk.vest,0,1.75,-.62);B(.05,.7,.05,mk.blk,.4,2.45,-.65);
+E(.95,.26,.7,mk.scarf,0,2.12,.05);
+
+// kepala
+const head=new THREE.Group();head.position.y=3;P.add(head);
+E(1.02,1,1,mk.bal,0,0,0,head);
+E(.78,.5,.3,mk.skin,0,-.08,.78,head);
+E(.8,.28,.32,mk.bal,0,-.55,.78,head);
+E(.06,.06,.06,mk.nose,0,-.17,1.08,head);
+[-1,1].forEach(s=>{
+ E(.25,.29,.08,mk.iris,s*.34,-.02,1.03,head);
+ E(.15,.18,.05,mk.pupil,s*.34,-.03,1.09,head);
+ E(.07,.075,.03,mk.white,s*.34+.07,.07,1.13,head);
+ E(.035,.04,.02,mk.white,s*.34-.07,-.1,1.13,head);
+ E(.3,.045,.04,mk.blk,s*.34,.27,1.0,head).rotation.z=s*.1;
+ E(.22,.035,.04,mk.brow,s*.36,.34,.95,head).rotation.z=s*.12;
+ E(.14,.07,.03,mk.blush,s*.55,-.2,1.0,head);
+ const c=new THREE.Mesh(new THREE.CylinderGeometry(.36,.36,.24,18),mk.vest);c.rotation.z=Math.PI/2;c.position.set(s*1.06,.05,.05);head.add(c);
+ const n=new THREE.Group();n.position.set(s*.2,1.78,.6);n.rotation.x=Math.PI/2-.4;head.add(n);
+ n.add(new THREE.Mesh(new THREE.CylinderGeometry(.16,.18,.5,12),mk.blk));
+ const l=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,.04,12),mk.grn);l.position.y=.26;n.add(l);
+});
+const hm=new THREE.Mesh(new THREE.SphereGeometry(1,28,16,0,Math.PI*2,0,Math.PI/2),mk.helm);hm.scale.set(1.08,.98,1.12);hm.position.set(0,.5,-.04);head.add(hm);
+const rim=new THREE.Mesh(new THREE.TorusGeometry(1,.07,8,36),mk.helm);rim.rotation.x=Math.PI/2;rim.scale.set(1.08,1.12,1);rim.position.set(0,.5,-.04);head.add(rim);
+const gg=new THREE.Group();gg.position.set(0,.95,.96);gg.rotation.x=-.35;head.add(gg);
+B(1.3,.46,.22,mk.blk,0,0,0,gg);B(1.1,.32,.26,mk.lens,0,0,.01,gg);
+B(.22,.26,.3,mk.blk,0,1.58,.45,head);B(.5,.1,.14,mk.blk,0,1.78,.55,head);
+
+// lengan + senapan mainan
+const arms=[-1,1].map(s=>{const g=new THREE.Group();g.position.set(s*.8,2.12,0);P.add(g);
+ E(.24,.24,.24,mk.uni,0,0,0,g);B(.38,.5,.4,mk.uni,0,-.22,0,g);B(.34,.42,.36,mk.uni,0,-.62,0,g);B(.4,.3,.4,mk.glove,0,-.92,.02,g);return g});
+const rf=new THREE.Group();rf.position.set(0,-.92,.05);arms[0].add(rf);
+B(.18,.3,1.0,mk.blk,0,.05,.05,rf);B(.12,.07,.7,mk.blk,0,.22,.1,rf);B(.12,.34,.18,mk.pad,0,-.28,.12,rf);B(.16,.2,.5,mk.blk,0,0,-.55,rf);B(.14,.04,.14,mk.gold,0,-.1,.75,rf);
+const br=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.55,10),mk.blk);br.rotation.x=Math.PI/2;br.position.set(0,.08,.85);rf.add(br);
+
+// kontrol
+let rx=.1,ry=.5,dist=15,auto=true,pose=0;const cv=ren.domElement,pts=new Map();let lx,ly,pd=0;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);lx=e.clientX;ly=e.clientY;if(pts.size==2){const[a,b]=[...pts.values()];pd=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}});
+cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);
+ if(pts.size==2){const[a,b]=[...pts.values()];const d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);dist=Math.min(22,Math.max(7,dist-(d-pd)*.05));pd=d}
+ else{ry+=(e.clientX-lx)*.01;rx=Math.max(-.2,Math.min(.9,rx+(e.clientY-ly)*.008));lx=e.clientX;ly=e.clientY}});
+const up=e=>pts.delete(e.pointerId);cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{dist=Math.min(22,Math.max(7,dist+e.deltaY*.008))},{passive:true});
+b1.onclick=()=>auto=!auto;
+b2.onclick=()=>pose=(pose+1)%3;
+const outf=[{u:0x24262f,v:0x3a3c33,h:0x2c2e30},{u:0x3a4636,v:0x2d3328,h:0x384034},{u:0x1f3350,v:0x2b3a52,h:0x22304a},{u:0x8a7a5a,v:0x6a5f45,h:0x7a6c4e}];let ci=0;
+b3.onclick=()=>{ci=(ci+1)%outf.length;const o=outf[ci];mk.uni.color.setHex(o.u);mk.vest.color.setHex(o.v);mk.helm.color.setHex(o.h);mk.pouch.color.copy(mk.vest.color).offsetHSL(0,0,.05)};
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+
+function loop(t){t*=.001;
+ if(auto&&pts.size==0)ry+=.008;
+ P.position.y=Math.abs(Math.sin(t*2.5))*.04;
+ head.rotation.z=Math.sin(t*1.5)*.03;
+ const [aL,aR]=arms;rf.rotation.x=0;
+ if(pose==0){aL.rotation.set(-1.35,0,-.15);aR.rotation.set(Math.sin(t*2)*.05,0,-.06)}
+ else if(pose==1){aL.rotation.set(-1.35,0,-.15);aR.rotation.set(0,0,-2.6+Math.sin(t*7)*.3)}
+ else{aL.rotation.set(-1.35,0,-.1);rf.rotation.x=1.4;aR.rotation.set(-1.3,0,-.5)}
+ cam.position.set(Math.sin(ry)*Math.cos(rx)*dist,2.8+Math.sin(rx)*dist,Math.cos(ry)*Math.cos(rx)*dist);
+ cam.lookAt(0,2.5,0);
+ ren.render(scene,cam);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
