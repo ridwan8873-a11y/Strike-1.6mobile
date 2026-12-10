@@ -35,75 +35,19 @@ export const APP_ICON_URL = '/src/assets/images/app_icon_cs_1796290630050.jpg';
 
 export const MAPS: MapInfo[] = [
   {
-    id: 'sandstorm',
-    name: 'Sandstorm Bazaar',
-    title: 'Sandstorm Bazaar (de_sandstorm)',
-    environment: 'Batu Pasir · Pasar Gurun · Jalur Mid & Bombsite A/B',
+    id: 'dust2_classic',
+    name: 'Dust II Classic (de_dust2)',
+    title: 'de_dust2 — Dust II Classic 3D (CS 1.6)',
+    environment: 'Pencahayaan & Tekstur Autentik CS 1.6 GoldSrc · Long A · Catwalk & Mid Doors · Terowongan B',
     description:
-      'Medan tempur pasar gurun klasik dengan lorong sempit, mid terbuka, dan dua titik penanaman bom C4 yang kompetitif.',
-    image: '/src/assets/images/map_sandstorm_thumb_1796377763685.jpg',
-    recommendedMode: 'Mode Bom C4 5v5',
-  },
-  {
-    id: 'kasbah',
-    name: 'Oasis Kasbah (de_oasis)',
-    title: 'de_oasis — Oasis Kasbah',
-    environment: 'Air Mancur Site A · Underpass & Mid Doors · CT-Arcade Site B',
-    description:
-      'Layout kompetitif de_oasis 128x128m: CT-Spawn di atas, T-Spawn di bawah, Middle dengan Mid Doors & Underpass di tengah, Bombsite A (Air Mancur & Apartemen) di kiri, dan Bombsite B (CT-Arcade & Lanes 2) di kanan.',
-    image: '/src/assets/images/map_kasbah_thumb_1796377767014.jpg',
-    recommendedMode: 'Mode Bom C4 5v5',
-  },
-  {
-    id: 'jade_ruins',
-    name: 'Jade Ruins',
-    title: 'Jade Ruins — Temple Outpost',
-    environment: 'Kabut Tropis · Jembatan Batu · Kuil & Reruntuhan',
-    description:
-      'Reruntuhan kuil rimba tropis dengan jembatan batu, koridor reruntuhan, dan sudut penyergapan taktis.',
-    image: '/src/assets/images/map_jade_ruins_thumb_1796377765890.jpg',
-    recommendedMode: 'Mode Bom C4 / Taktis',
-  },
-  {
-    id: 'frostbite',
-    name: 'Frostbite Outpost',
-    title: 'Frostbite Outpost — Arctic Arena',
-    environment: 'Arena Es Arktik · Pilar Gletser · Duel Jarak Dekat',
-    description:
-      'Pos tempur gletser arktik dengan pilar es simetris untuk pertempuran cepat maupun taktis.',
-    image: '/src/assets/images/map_frostbite_thumb_1796377766210.jpg',
-    recommendedMode: 'Deathmatch / Bom Cepat',
-  },
-  {
-    id: 'terminal',
-    name: 'Abandoned Terminal (de_terminal)',
-    title: 'de_terminal — Abandoned Rail Terminal',
-    environment: 'Stasiun Kereta Terbengkalai · 2 Subway Train · Gudang & Neon A/B',
-    description:
-      'Arena terminal kereta terbengkalai 152x86m dengan jalur rel & dua gerbong kereta bawah tanah di tengah, reruntuhan berlumut, serta penerangan neon A/B.',
-    image: '/assets/map_terminal_thumb.svg',
-    recommendedMode: 'Mode Bom C4 5v5',
-  },
-  {
-    id: 'hangar_nexus',
-    name: 'Hangar Nexus (de_hangar_nexus)',
-    title: 'de_hangar_nexus — Night Apron & Hangar',
-    environment: 'Bulan Purnama · Sniper Tower 2 Lantai · Pesawat & Truk Tangki · Hangar A/B',
-    description:
-      'Kompleks hangar malam hari 118x158m dengan langit berbintang, menara sniper tengah, pesawat kargo & truk tangki di apron, catwalk Site A, serta lampu site berkedip.',
-    image: '/assets/map_hangar_nexus_thumb.svg',
+      'Peta legendaris CS 1.6 de_dust2 dengan tata visual GoldSrc klasik, tekstur matte retro, langit desert CS 1.6, Long A, Catwalk/Short, Mid Doors, serta Upper & Lower B Tunnels.',
+    image: '/assets/map_dust2_classic_thumb.svg',
     recommendedMode: 'Mode Bom C4 5v5',
   },
 ];
 
-export function resolveMapId(raw?: string | null): MapInfo['id'] {
-  if (raw === 'sandstorm' || raw === 'de_dust2') return 'sandstorm';
-  if (raw === 'kasbah' || raw === 'de_mirage') return 'kasbah';
-  if (raw === 'jade_ruins' || raw === 'de_aztec') return 'jade_ruins';
-  if (raw === 'frostbite' || raw === 'fy_iceworld') return 'frostbite';
-  if (raw === 'terminal' || raw === 'de_terminal') return 'terminal';
-  if (raw === 'hangar_nexus' || raw === 'de_hangar_nexus') return 'hangar_nexus';
-  return 'sandstorm';
+export function resolveMapId(_raw?: string | null): MapInfo['id'] {
+  return 'dust2_classic';
 }
 
 export const WEAPONS: Record<WeaponId, WeaponConfig> = {
@@ -1307,7 +1251,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   playerName: 'Player_ID',
   gameMode: 'bomb',
   team: 'T',
-  mapId: 'sandstorm',
+  mapId: 'dust2_classic',
   botsPerTeam: 3,
   difficulty: 'normal',
   targetKills: 20,

@@ -97,68 +97,67 @@ export function buildBotModel(team: TeamId, botId: string): BuiltBotModel {
   const flareTex = createSoftParticleTexture('flare');
   textures.push(fabric.bumpMap, fabric.roughnessMap, flareTex);
 
-  // Realistic PBR Uniform & Gear Materials
+  // Authentic CS 1.6 Uniform & Gear Materials (SAS CT & Leet Krew T)
   const clothMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x26394f : 0x5c4f3a,
+    color: isCT ? 0x203144 : 0x6c5d3f, // SAS navy blue vs Leet Krew olive khaki
     bumpMap: fabric.bumpMap,
-    bumpScale: 0.008,
+    bumpScale: 0.006,
     roughnessMap: fabric.roughnessMap,
-    roughness: 0.84,
-    metalness: 0.06,
+    roughness: 0.94,
+    metalness: 0.02,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x1d2b3b : 0x453b2b,
+    color: isCT ? 0x192534 : 0x584934, // Dark tactical navy vs desert khaki pants
     bumpMap: fabric.bumpMap,
-    bumpScale: 0.008,
+    bumpScale: 0.006,
     roughnessMap: fabric.roughnessMap,
+    roughness: 0.94,
+    metalness: 0.02,
+  });
+  const vestMat = new THREE.MeshStandardMaterial({
+    color: isCT ? 0x141920 : 0x32271c, // Heavy tactical harness
+    bumpMap: fabric.bumpMap,
+    bumpScale: 0.01,
     roughness: 0.88,
     metalness: 0.04,
   });
-  const vestMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x151e28 : 0x29261e,
-    bumpMap: fabric.bumpMap,
-    bumpScale: 0.012,
-    roughness: 0.62,
-    metalness: 0.18,
-  });
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xc89674,
-    roughness: 0.64,
-    metalness: 0.03,
+    color: 0xca9574,
+    roughness: 0.85,
+    metalness: 0.0,
   });
   const bootMat = new THREE.MeshStandardMaterial({
-    color: 0x15181c,
-    roughness: 0.54,
-    metalness: 0.22,
+    color: 0x16181b,
+    roughness: 0.82,
+    metalness: 0.05,
   });
   const gloveMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1e23,
-    roughness: 0.62,
-    metalness: 0.14,
+    color: 0x181b20,
+    roughness: 0.85,
+    metalness: 0.04,
   });
   const gearMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x22303f : 0x8b3726,
+    color: isCT ? 0x1b2532 : 0x7c3822, // Gas mask / visor & grenade pouch
     bumpMap: fabric.bumpMap,
-    bumpScale: 0.01,
-    roughness: 0.56,
-    metalness: 0.24,
+    bumpScale: 0.008,
+    roughness: 0.82,
+    metalness: 0.06,
   });
-  const gunMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1e2228,
-    roughness: 0.3,
-    metalness: 0.88,
-    clearcoat: 0.22,
+  const gunMat = new THREE.MeshStandardMaterial({
+    color: 0x23272d,
+    roughness: 0.65,
+    metalness: 0.35,
   });
   const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x62371b,
-    roughness: 0.58,
-    metalness: 0.06,
+    color: 0x73391b,
+    roughness: 0.72,
+    metalness: 0.02,
   });
   const flashMat = new THREE.MeshBasicMaterial({
     map: flareTex,
-    color: 0xffd166,
+    color: 0xffca28, // Classic CS 1.6 bright yellow-orange muzzle flash
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.96,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,

@@ -33,7 +33,7 @@ import {
 } from '../audio/voiceNote';
 import { CONTROL_LAYOUT_PRESETS, getSkinById, MAPS, resolveMapId, WEAPONS } from '../data/gameData';
 import { buildBotModel, type BuiltBotModel } from '../engine/botModels';
-import { buildMap, type AABB, type BuiltMap, type NavNode } from '../engine/mapBuilder';
+import { buildMapAsync, type AABB, type BuiltMap, type NavNode } from '../engine/mapBuilder';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -265,7 +265,8 @@ function collidesWithMap(
   z: number,
   radius: number,
   height: number,
-  colliders: AABB[]
+  colliders: AABB[],
+  stepHeight = 0.24
 ): boolean {
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
@@ -274,13 +275,175 @@ function collidesWithMap(
       x - radius < c.maxX &&
       z + radius > c.minZ &&
       z - radius < c.maxZ &&
-      y + height > c.minY + 0.35 &&
-      y < c.maxY - 0.1
+      y + height - 0.04 > c.minY + stepHeight &&
+      y < c.maxY - 0.04
     ) {
       return true;
     }
   }
   return false;
+}
+
+function resolveAABBCollision(
+  startX: number,
+  y: number,
+  startZ: number,
+  radius: number,
+  height: number,
+  colliders: AABB[],
+  stepHeight = 0.24
+): { x: number; z: number; collided: boolean } {
+  let x = startX;
+  let z = startZ;
+  let collided = false;
+  for (let iter = 0; iter < 4; iter++) {
+    let pushed = false;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (y + height - 0.04 <= c.minY + stepHeight || y >= c.maxY - 0.04) continue;
+      if (
+        x + radius > c.minX &&
+        x - radius < c.maxX &&
+        z + radius > c.minZ &&
+        z - radius < c.maxZ
+      ) {
+        collided = true;
+        const pushLeft = x + radius - c.minX;
+        const pushRight = c.maxX - (x - radius);
+        const pushBack = z + radius - c.minZ;
+        const pushFront = c.maxZ - (z - radius);
+        const minPush = Math.min(pushLeft, pushRight, pushBack, pushFront);
+        if (minPush === pushLeft) x = c.minX - radius - 0.001;
+        else if (minPush === pushRight) x = c.maxX + radius + 0.001;
+        else if (minPush === pushBack) z = c.minZ - radius - 0.001;
+        else z = c.maxZ + radius + 0.001;
+        pushed = true;
+      }
+    }
+    if (!pushed) break;
+  }
+  return { x, z, collided };
+}
+
+function collidesWithLevel(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  height: number,
+  builtMap: BuiltMap,
+  stepHeight = 0.36
+): boolean {
+  if (builtMap.meshCollision) {
+    if (builtMap.meshCollision.collidesCylinder(x, y, z, radius, height, stepHeight)) {
+      return true;
+    }
+  }
+  if (builtMap.colliders.length > 0) {
+    return collidesWithMap(x, y, z, radius, height, builtMap.colliders, Math.min(stepHeight, 0.24));
+  }
+  return false;
+}
+
+function moveActorWithCollision(
+  pos: THREE.Vector3,
+  moveX: number,
+  moveZ: number,
+  radius: number,
+  height: number,
+  builtMap: BuiltMap,
+  maxStepUp = 0.52
+): boolean {
+  const totalDist = Math.hypot(moveX, moveZ);
+  if (totalDist < 1e-6) return false;
+
+  const maxSubStep = 0.16;
+  const steps = Math.max(1, Math.ceil(totalDist / maxSubStep));
+  const dx = moveX / steps;
+  const dz = moveZ / steps;
+  let blockedAny = false;
+
+  const tryStep = (tx: number, tz: number): boolean => {
+    const prevX = pos.x;
+    const prevZ = pos.z;
+    const fh = builtMap.getFloorHeightAt(tx, tz, pos.y);
+    if (fh - pos.y > maxStepUp) return false;
+
+    const testY = fh > pos.y ? fh : pos.y;
+    if (builtMap.getCeilingHeightAt) {
+      const ceil = builtMap.getCeilingHeightAt(tx, tz, testY);
+      if (ceil - testY < height - 0.06) return false;
+    }
+
+    if (builtMap.meshCollision) {
+      const mc = builtMap.meshCollision;
+      const waistY = testY + 0.52;
+      const chestY = testY + Math.min(1.06, height - 0.18);
+      if (
+        mc.isSegmentBlocked(prevX, waistY, prevZ, tx, waistY, tz) ||
+        mc.isSegmentBlocked(prevX, chestY, prevZ, tx, chestY, tz)
+      ) {
+        return false;
+      }
+
+      const meshStepUp = Math.min(maxStepUp, 0.65);
+      const res = mc.resolveCylinder(tx, testY, tz, radius, height, meshStepUp, 4, prevX, prevZ);
+      const fhRes = builtMap.getFloorHeightAt(res.x, res.z, pos.y);
+      if (fhRes - pos.y > maxStepUp) return false;
+
+      const finalY = fhRes;
+      if (builtMap.getCeilingHeightAt) {
+        const ceilRes = builtMap.getCeilingHeightAt(res.x, res.z, finalY);
+        if (ceilRes - finalY < height - 0.06) return false;
+      }
+      if (
+        mc.isSegmentBlocked(prevX, finalY + 0.52, prevZ, res.x, finalY + 0.52, res.z) ||
+        mc.isSegmentBlocked(
+          prevX,
+          finalY + Math.min(1.06, height - 0.18),
+          prevZ,
+          res.x,
+          finalY + Math.min(1.06, height - 0.18),
+          res.z
+        )
+      ) {
+        return false;
+      }
+      if (mc.collidesCylinder(res.x, finalY, res.z, radius * 0.96, height, meshStepUp)) {
+        return false;
+      }
+      pos.x = res.x;
+      pos.z = res.z;
+      return true;
+    }
+
+    const res = resolveAABBCollision(tx, testY, tz, radius, height, builtMap.colliders, 0.24);
+    const fhRes = builtMap.getFloorHeightAt(res.x, res.z, pos.y);
+    if (fhRes - pos.y > maxStepUp) return false;
+    const finalY = fhRes;
+    if (collidesWithMap(res.x, finalY, res.z, radius * 0.98, height, builtMap.colliders, 0.24)) {
+      return false;
+    }
+    pos.x = res.x;
+    pos.z = res.z;
+    return true;
+  };
+
+  for (let s = 0; s < steps; s++) {
+    const startX = pos.x;
+    const startZ = pos.z;
+    if (!tryStep(startX + dx, startZ + dz)) {
+      let slid = false;
+      if (Math.abs(dx) > 1e-6 && tryStep(startX + dx, startZ)) slid = true;
+      if (Math.abs(dz) > 1e-6 && tryStep(pos.x, startZ + dz)) slid = true;
+      if (!slid) {
+        blockedAny = true;
+        break;
+      }
+    }
+  }
+
+  return blockedAny;
 }
 
 function findNearestNodeId(pos: THREE.Vector3, navNodes: NavNode[]): number {
@@ -372,6 +535,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [showPauseMenu, setShowPauseMenu] = useState(false);
   const [buyFeedback, setBuyFeedback] = useState<string | null>(null);
+  const [mapLoading, setMapLoading] = useState(() => normalizedMapId === 'dust2_classic');
+  const [mapLoadError, setMapLoadError] = useState<string | null>(null);
 
   const isMpMatch = Boolean(multiplayerRoom);
   const [showMpChat, setShowMpChat] = useState(false);
@@ -640,166 +805,106 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    let disposed = false;
+    let cleanupInner: (() => void) | null = null;
+    let earlyBuiltMap: BuiltMap | null = null;
+    let earlyRenderer: THREE.WebGLRenderer | null = null;
+    let earlyEnvTex: THREE.Texture | null = null;
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      72,
-      width / height,
-      0.08,
-      normalizedMapId === 'terminal' ? 1400 : normalizedMapId === 'hangar_nexus' ? 480 : 360
-    );
-    scene.add(camera);
+    setMapLoadError(null);
+    setMapLoading(normalizedMapId === 'dust2_classic');
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure =
-      normalizedMapId === 'hangar_nexus'
-        ? 1.32
-        : normalizedMapId === 'terminal'
-          ? 1.22
-          : normalizedMapId === 'kasbah'
-            ? 1.14
-            : normalizedMapId === 'sandstorm' || normalizedMapId === 'frostbite'
-              ? 1.12
-              : 1.10;
-    const gQuality = settingsRef.current.graphicsQuality || 'auto';
-    const useShadows = !isSoftwareGl && gQuality !== 'low';
-    const usePostFx = !isSoftwareGl && (gQuality === 'auto' || gQuality === 'high');
-    const targetPr =
-      isSoftwareGl || gQuality === 'low'
-        ? 1
-        : gQuality === 'medium'
-          ? Math.min(window.devicePixelRatio, 1.25)
-          : gQuality === 'high'
-            ? Math.min(window.devicePixelRatio, 2)
-            : Math.min(window.devicePixelRatio, 1.75);
-    renderer.setPixelRatio(targetPr);
-    renderer.setSize(width, height);
-    renderer.shadowMap.enabled = useShadows;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(renderer.domElement);
+    const initScene = async () => {
+      try {
+        const isSoftwareGl = detectSoftwareGl();
+        const width = container.clientWidth || window.innerWidth;
+        const height = container.clientHeight || window.innerHeight;
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 450);
+        scene.add(camera);
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmremGenerator.dispose();
+        const renderer = new THREE.WebGLRenderer({
+          antialias: !isSoftwareGl,
+          powerPreference: 'high-performance',
+        });
+        earlyRenderer = renderer;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.LinearToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        const gQuality = settingsRef.current.graphicsQuality || 'auto';
+        const useShadows = !isSoftwareGl && gQuality !== 'low';
+        const usePostFx = !isSoftwareGl && (gQuality === 'auto' || gQuality === 'high');
+        const targetPr =
+          isSoftwareGl || gQuality === 'low'
+            ? 1
+            : gQuality === 'medium'
+              ? Math.min(window.devicePixelRatio, 1.25)
+              : gQuality === 'high'
+                ? Math.min(window.devicePixelRatio, 2)
+                : Math.min(window.devicePixelRatio, 1.75);
+        renderer.setPixelRatio(targetPr);
+        renderer.setSize(width, height);
+        renderer.shadowMap.enabled = useShadows;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+        container.appendChild(renderer.domElement);
 
-    const builtMap: BuiltMap = buildMap(normalizedMapId, maxAniso);
-    scene.environment = builtMap.envMap || envTex;
-    scene.add(builtMap.group);
-    scene.background = new THREE.Color(builtMap.skyColor);
-    scene.fog = new THREE.FogExp2(builtMap.fogColor, builtMap.fogDensity);
+        const maxAniso = Math.min(2, renderer.capabilities.getMaxAnisotropy());
 
-    // Unreal-style per-map 3-point tactical lighting
-    const isTerminal = normalizedMapId === 'terminal';
-    const isHangarNexus = normalizedMapId === 'hangar_nexus';
-    const hemiLight = isHangarNexus
-      ? new THREE.HemisphereLight(0xd9e4f2, 0x242c3a, 0.78)
-      : isTerminal
-        ? new THREE.HemisphereLight(0x7898b0, 0x121512, 0.34)
-        : normalizedMapId === 'sandstorm'
-          ? new THREE.HemisphereLight(0xffe9c2, 0x6b4e31, 0.76)
-          : normalizedMapId === 'kasbah'
-            ? new THREE.HemisphereLight(0xd4c8e8, 0x523a28, 0.68)
-            : normalizedMapId === 'jade_ruins'
-              ? new THREE.HemisphereLight(0xd9f99d, 0x1e3a2f, 0.78)
-              : new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.82);
-    if (isHangarNexus) {
-      hemiLight.position.set(0, 75, 0);
-    }
-    scene.add(hemiLight);
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+        earlyEnvTex = envTex;
+        pmremGenerator.dispose();
 
-    const sunLight = isHangarNexus
-      ? new THREE.DirectionalLight(0xe6f0fa, 1.88)
-      : isTerminal
-        ? new THREE.DirectionalLight(0xffe0a8, 2.35)
-        : normalizedMapId === 'sandstorm'
-          ? new THREE.DirectionalLight(0xffe2a8, 2.15)
-          : normalizedMapId === 'kasbah'
-            ? new THREE.DirectionalLight(0xffba75, 2.25)
-            : normalizedMapId === 'jade_ruins'
-              ? new THREE.DirectionalLight(0xfef3c7, 2.05)
-              : new THREE.DirectionalLight(0xfff7ed, 1.95);
-    if (isHangarNexus) {
-      sunLight.position.set(78, 124, -145);
-    } else if (isTerminal) {
-      sunLight.position.set(-44, 72, 38);
-    } else if (normalizedMapId === 'sandstorm') {
-      sunLight.position.set(38, 54, 24);
-    } else if (normalizedMapId === 'kasbah') {
-      sunLight.position.set(42, 46, -28);
-    } else if (normalizedMapId === 'jade_ruins') {
-      sunLight.position.set(32, 58, 28);
-    } else {
-      sunLight.position.set(28, 48, 22);
-    }
-    sunLight.castShadow = useShadows;
-    if (sunLight.castShadow) {
-      const shadowSize = gQuality === 'medium' ? 1024 : 2048;
-      sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-      sunLight.shadow.camera.near = isHangarNexus ? 25 : isTerminal ? 8 : 5;
-      sunLight.shadow.camera.far = isHangarNexus ? 310 : isTerminal ? 220 : 175;
-      const d = isHangarNexus
-        ? 90
-        : isTerminal
-          ? 84
-          : normalizedMapId === 'kasbah'
-            ? 66
-            : normalizedMapId === 'sandstorm' || normalizedMapId === 'jade_ruins'
-              ? 64
-              : 44;
-      sunLight.shadow.camera.left = -d;
-      sunLight.shadow.camera.right = d;
-      sunLight.shadow.camera.top = d;
-      sunLight.shadow.camera.bottom = -d;
-      sunLight.shadow.bias = isHangarNexus ? -0.0004 : -0.00035;
-      sunLight.shadow.normalBias = isHangarNexus ? 0.025 : isTerminal ? 0.035 : 0.024;
-    }
-    scene.add(sunLight);
+        const builtMap: BuiltMap = await buildMapAsync(normalizedMapId, maxAniso);
+        earlyBuiltMap = builtMap;
+        if (disposed) {
+          builtMap.dispose();
+          envTex.dispose();
+          renderer.dispose();
+          if (renderer.domElement.parentNode === container) {
+            container.removeChild(renderer.domElement);
+          }
+          return;
+        }
+        setMapLoading(false);
 
-    const fillLight = isHangarNexus
-      ? new THREE.DirectionalLight(0x93c5fd, 0.48)
-      : isTerminal
-        ? new THREE.DirectionalLight(0x38bdf8, 0.24)
-        : normalizedMapId === 'sandstorm'
-          ? new THREE.DirectionalLight(0x93c5fd, 0.48)
-          : normalizedMapId === 'kasbah'
-            ? new THREE.DirectionalLight(0x7dd3fc, 0.52)
-            : normalizedMapId === 'jade_ruins'
-              ? new THREE.DirectionalLight(0x6ee7b7, 0.46)
-              : new THREE.DirectionalLight(0x7dd3fc, 0.55);
-    if (isHangarNexus) {
-      fillLight.position.set(-72, 34, 68);
-    } else if (isTerminal) {
-      fillLight.position.set(58, 42, -38);
-    } else if (normalizedMapId === 'kasbah') {
-      fillLight.position.set(-36, 24, 34);
-    } else {
-      fillLight.position.set(-30, 22, -26);
-    }
-    scene.add(fillLight);
+        scene.environment = builtMap.envMap || envTex;
+        scene.add(builtMap.group);
+        scene.background = new THREE.Color(builtMap.skyColor);
+        scene.fog = new THREE.FogExp2(builtMap.fogColor, builtMap.fogDensity);
 
-    if (!isHangarNexus && !isTerminal) {
-      const rimColor =
-        normalizedMapId === 'sandstorm'
-          ? 0xffb454
-          : normalizedMapId === 'kasbah'
-            ? 0xf59e0b
-            : normalizedMapId === 'jade_ruins'
-              ? 0x93c5fd
-              : 0xbae6fd;
-      const rimLight = new THREE.DirectionalLight(rimColor, 0.32);
-      rimLight.position.set(-20, 16, 42);
-      scene.add(rimLight);
-    }
+        // Authentic CS 1.6 GoldSrc Mediterranean desert lighting for de_dust2
+        const hemiLight = new THREE.HemisphereLight(0x8ebcf0, 0x8a7050, 0.82);
+        hemiLight.position.set(0, 80, 0);
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfff8d8, 2.25);
+        sunLight.position.set(54, 92, 36);
+        sunLight.castShadow = useShadows;
+        if (sunLight.castShadow) {
+          const shadowSize = gQuality === 'medium' ? 1024 : 2048;
+          sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+          sunLight.shadow.camera.near = 5;
+          sunLight.shadow.camera.far = 245;
+          const d = 104;
+          sunLight.shadow.camera.left = -d;
+          sunLight.shadow.camera.right = d;
+          sunLight.shadow.camera.top = d;
+          sunLight.shadow.camera.bottom = -d;
+          sunLight.shadow.bias = -0.0003;
+          sunLight.shadow.normalBias = 0.02;
+        }
+        scene.add(sunLight);
+
+        // Soft classic GoldSrc ambient shadow fill so darker areas remain readable
+        const fillLight = new THREE.DirectionalLight(0x90b5df, 0.42);
+        fillLight.position.set(-45, 35, -25);
+        scene.add(fillLight);
+
+        const rimLight = new THREE.DirectionalLight(0xffdfa8, 0.28);
+        rimLight.position.set(-20, 16, 42);
+        scene.add(rimLight);
 
     // Shared procedural soft-particle textures for smoke, fire, and muzzle/blast flares
     const vfxSmokeTex = createSoftParticleTexture('smoke');
@@ -825,9 +930,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-        isHangarNexus || isTerminal ? 0.28 : 0.22,
-        0.44,
-        0.88
+        0.08, // Subtle classic GoldSrc muzzle & flash glow without blurry modern wash
+        0.35,
+        0.92
       );
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
@@ -835,8 +940,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const CinematicGradeShader = {
         uniforms: {
           tDiffuse: { value: null },
-          uVignette: { value: 0.24 },
-          uContrast: { value: 1.04 },
+          uVignette: { value: 0.12 },
+          uContrast: { value: 1.02 },
         },
         vertexShader: `
           varying vec2 vUv;
@@ -994,7 +1099,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const spawnPlayer = () => {
       const spawns = matchConfig.team === 'CT' ? builtMap.ctSpawns : builtMap.tSpawns;
       const sp = spawns[Math.floor(Math.random() * spawns.length)];
-      const fh = builtMap.getFloorHeightAt(sp.x, sp.z);
+      const fh = builtMap.getFloorHeightAt(sp.x, sp.z, sp.y + 0.25);
       playerState.pos.set(sp.x, fh, sp.z);
       playerState.velY = 0;
       playerState.onGround = true;
@@ -1061,13 +1166,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const sp = spawns[idx % spawns.length];
       const jx = sp.x + (Math.random() - 0.5) * 1.4;
       const jz = sp.z + (Math.random() - 0.5) * 1.4;
-      const jFh = builtMap.getFloorHeightAt(jx, jz);
-      const useExact = collidesWithMap(jx, jFh, jz, 0.35, 1.72, builtMap.colliders);
+      const jFh = builtMap.getFloorHeightAt(jx, jz, sp.y + 0.25);
+      const useExact = collidesWithLevel(jx, jFh, jz, 0.36, 1.72, builtMap);
       const spawnX = useExact ? sp.x : jx;
       const spawnZ = useExact ? sp.z : jz;
       const pos = new THREE.Vector3(
         spawnX,
-        builtMap.getFloorHeightAt(spawnX, spawnZ),
+        builtMap.getFloorHeightAt(spawnX, spawnZ, sp.y + 0.25),
         spawnZ
       );
       model.group.position.copy(pos);
@@ -1169,7 +1274,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const sp = spawns[idx % spawns.length];
           const initPos = new THREE.Vector3(
             m.x || sp.x,
-            m.y || builtMap.getFloorHeightAt(sp.x, sp.z),
+            m.y || builtMap.getFloorHeightAt(sp.x, sp.z, sp.y + 0.25),
             m.z || sp.z
           );
           const model = buildBotModel(m.team, m.id);
@@ -1380,11 +1485,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const sp = spawns[idx % spawns.length];
         const jx = sp.x + (Math.random() - 0.5) * 1.4;
         const jz = sp.z + (Math.random() - 0.5) * 1.4;
-        const jFh = builtMap.getFloorHeightAt(jx, jz);
-        const useExact = collidesWithMap(jx, jFh, jz, 0.35, 1.72, builtMap.colliders);
+        const jFh = builtMap.getFloorHeightAt(jx, jz, sp.y + 0.25);
+        const useExact = collidesWithLevel(jx, jFh, jz, 0.36, 1.72, builtMap);
         const spawnX = useExact ? sp.x : jx;
         const spawnZ = useExact ? sp.z : jz;
-        b.pos.set(spawnX, builtMap.getFloorHeightAt(spawnX, spawnZ), spawnZ);
+        b.pos.set(spawnX, builtMap.getFloorHeightAt(spawnX, spawnZ, sp.y + 0.25), spawnZ);
         botStuckMap.delete(b.id);
         b.hp = 100;
         b.alive = true;
@@ -1589,7 +1694,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (matchConfig.gameMode !== 'bomb' || bombState !== 'carried') return;
       bombState = 'dropped';
       bombCarrierName = null;
-      const fh = builtMap.getFloorHeightAt(pos.x, pos.z);
+      const fh = builtMap.getFloorHeightAt(pos.x, pos.z, pos.y + 0.25);
       bombPos.set(pos.x, fh, pos.z);
       droppedC4.group.position.set(pos.x, fh + 0.08, pos.z);
       droppedC4.group.visible = true;
@@ -1772,6 +1877,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const dist = _dir.length();
       if (dist < 0.1) return true;
       _dir.divideScalar(dist);
+      if (builtMap.raycastWall) {
+        const wallDist = builtMap.raycastWall(from, _dir, dist);
+        return wallDist >= dist;
+      }
       raycaster.set(from, _dir);
       raycaster.far = dist;
       const hits = raycaster.intersectObjects(builtMap.occluders, false);
@@ -1907,7 +2016,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       } else if (g.id === 'smoke') {
         soundEngine.playSmoke(distScale);
         const group = new THREE.Group();
-        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z);
+        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z, g.pos.y + 0.25);
         group.position.set(g.pos.x, fh + 1.15, g.pos.z);
         const mats: THREE.Material[] = [];
         const smokeConfigs: Array<[number, number, number, number, number]> = [
@@ -1954,7 +2063,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       } else if (g.id === 'molotov' || g.id === 'incendiary') {
         soundEngine.playMolotov(distScale);
         const group = new THREE.Group();
-        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z);
+        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z, g.pos.y + 0.25);
         group.position.set(g.pos.x, fh + 0.04, g.pos.z);
         const geos: THREE.BufferGeometry[] = [];
         const mats: THREE.Material[] = [];
@@ -2040,7 +2149,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           },
         });
       } else if (g.id === 'decoy') {
-        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z);
+        const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z, g.pos.y + 0.25);
         const decoyPos = new THREE.Vector3(g.pos.x, fh + 0.08, g.pos.z);
         const decoyMesh = buildThrownGrenadeMesh('decoy');
         decoyMesh.group.position.copy(decoyPos);
@@ -2180,7 +2289,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     const clock = new THREE.Clock();
     let frameId = 0;
-    let disposed = false;
     let hudSyncTimer = 0;
 
     const plantBombAt = (site: 'A' | 'B', pos: THREE.Vector3, planterName: string, planterId = myMpId) => {
@@ -2189,7 +2297,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       bombTimerSec = 35;
       bombBeepAccum = 0;
       bombCarrierName = null;
-      bombPos.set(pos.x, builtMap.getFloorHeightAt(pos.x, pos.z), pos.z);
+      bombPos.set(pos.x, builtMap.getFloorHeightAt(pos.x, pos.z, pos.y + 0.25), pos.z);
       plantedC4.group.position.copy(bombPos);
       plantedC4.group.visible = true;
       droppedC4.group.visible = false;
@@ -2384,7 +2492,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           } else if (msg.type === 'mp:bomb_dropped') {
             bombState = 'dropped';
             bombCarrierName = null;
-            const fh = builtMap.getFloorHeightAt(msg.pos[0], msg.pos[2]);
+            const fh = builtMap.getFloorHeightAt(msg.pos[0], msg.pos[2], msg.pos[1] + 0.25);
             bombPos.set(msg.pos[0], fh, msg.pos[2]);
             droppedC4.group.position.set(msg.pos[0], fh + 0.08, msg.pos[2]);
             droppedC4.group.visible = true;
@@ -2650,8 +2758,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         raycaster.set(_v1, _dir);
         raycaster.far = weapon.range;
 
-        const wallHits = raycaster.intersectObjects(builtMap.occluders, false);
-        const wallDist = wallHits.length > 0 ? wallHits[0].distance : weapon.range;
+        let wallDist = weapon.range;
+        let hitAnyWall = false;
+        if (builtMap.raycastWall) {
+          const hitD = builtMap.raycastWall(_v1, _dir, weapon.range);
+          if (hitD < weapon.range) {
+            wallDist = hitD;
+            hitAnyWall = true;
+          }
+        } else {
+          const wallHits = raycaster.intersectObjects(builtMap.occluders, false);
+          if (wallHits.length > 0) {
+            wallDist = wallHits[0].distance;
+            hitAnyWall = true;
+          }
+        }
         const enemyHits = raycaster.intersectObjects(allEnemyHitboxes, false);
 
         let endPoint = _v2.copy(_v1).addScaledVector(_dir, wallDist);
@@ -2685,7 +2806,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               });
             }
           }
-        } else if (wallHits.length > 0) {
+        } else if (hitAnyWall) {
           meleeWallHit = true;
         }
 
@@ -2777,16 +2898,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       const size = canvas.width;
       const half = size / 2;
-      const scale =
-        normalizedMapId === 'hangar_nexus'
-          ? 0.9
-          : normalizedMapId === 'terminal'
-            ? 0.95
-            : normalizedMapId === 'kasbah'
-              ? 1.25
-              : normalizedMapId === 'sandstorm' || normalizedMapId === 'jade_ruins'
-                ? 1.32
-                : 1.85;
+      const scale = 0.76;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = 'rgba(16, 22, 18, 0.88)';
@@ -2951,7 +3063,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             } else {
               const spawns = matchConfig.team === 'CT' ? builtMap.ctSpawns : builtMap.tSpawns;
               const sp = spawns[0];
-              playerState.pos.set(sp.x, builtMap.getFloorHeightAt(sp.x, sp.z), sp.z);
+              playerState.pos.set(sp.x, builtMap.getFloorHeightAt(sp.x, sp.z, sp.y + 0.25), sp.z);
             }
             playerState.velY = 0;
             playerState.onGround = true;
@@ -3488,11 +3600,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           inputRef.current.firing = false;
         } else if (playerState.alive) {
           const keys = inputRef.current.keys;
-          const crouch = Boolean(
+          const wantsCrouch = Boolean(
             keys['ShiftLeft'] || keys['KeyC'] || keys['ControlLeft'] || inputRef.current.crouching
           );
+          const ceilClear = builtMap.getCeilingHeightAt
+            ? builtMap.getCeilingHeightAt(playerState.pos.x, playerState.pos.z, playerState.pos.y) -
+                playerState.pos.y >=
+              1.78
+            : true;
+          const canStand =
+            ceilClear &&
+            !collidesWithLevel(
+              playerState.pos.x,
+              playerState.pos.y,
+              playerState.pos.z,
+              0.42,
+              1.75,
+              builtMap
+            );
+          const crouch = wantsCrouch || (playerState.isCrouching && !canStand);
           playerState.isCrouching = crouch;
           const eyeHeight = crouch ? 1.12 : 1.65;
+          const bodyHeight = crouch ? 1.18 : 1.75;
           const moveSpeed =
             freezeTimeSec > 0
               ? 0
@@ -3528,37 +3657,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const moveX = (-sinY * forward + cosY * strafe) * moveSpeed * dt;
           const moveZ = (-cosY * forward - sinY * strafe) * moveSpeed * dt;
 
-          const nextX = playerState.pos.x + moveX;
-          const fhX = builtMap.getFloorHeightAt(nextX, playerState.pos.z, playerState.pos.y);
-          if (
-            fhX - playerState.pos.y <= 0.55 &&
-            !collidesWithMap(
-              nextX,
-              Math.max(playerState.pos.y, fhX),
-              playerState.pos.z,
-              0.42,
-              1.75,
-              builtMap.colliders
-            )
-          ) {
-            playerState.pos.x = nextX;
-          }
-
-          const nextZ = playerState.pos.z + moveZ;
-          const fhZ = builtMap.getFloorHeightAt(playerState.pos.x, nextZ, playerState.pos.y);
-          if (
-            fhZ - playerState.pos.y <= 0.55 &&
-            !collidesWithMap(
-              playerState.pos.x,
-              Math.max(playerState.pos.y, fhZ),
-              nextZ,
-              0.42,
-              1.75,
-              builtMap.colliders
-            )
-          ) {
-            playerState.pos.z = nextZ;
-          }
+          const prevPx = playerState.pos.x;
+          const prevPz = playerState.pos.z;
+          moveActorWithCollision(
+            playerState.pos,
+            moveX,
+            moveZ,
+            0.42,
+            bodyHeight,
+            builtMap,
+            builtMap.meshCollision ? 0.65 : 0.52
+          );
 
           if (inputRef.current.jumpQueued) {
             inputRef.current.jumpQueued = false;
@@ -3575,16 +3684,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           );
           playerState.velY -= 16.5 * dt;
           const nextY = playerState.pos.y + playerState.velY * dt;
+          const ceilY = builtMap.getCeilingHeightAt
+            ? builtMap.getCeilingHeightAt(playerState.pos.x, playerState.pos.z, playerState.pos.y)
+            : Infinity;
           if (
             playerState.velY > 0 &&
-            collidesWithMap(
-              playerState.pos.x,
-              nextY,
-              playerState.pos.z,
-              0.42,
-              1.75,
-              builtMap.colliders
-            )
+            (nextY + bodyHeight > ceilY - 0.05 ||
+              collidesWithLevel(
+                playerState.pos.x,
+                nextY,
+                playerState.pos.z,
+                0.42,
+                bodyHeight,
+                builtMap
+              ))
           ) {
             playerState.velY = 0;
           } else {
@@ -3598,7 +3711,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.onGround = false;
           }
 
-          const movingSpeed = Math.hypot(moveX, moveZ) / Math.max(dt, 0.001);
+          const actualMoveDist = Math.hypot(playerState.pos.x - prevPx, playerState.pos.z - prevPz);
+          const movingSpeed = actualMoveDist / Math.max(dt, 0.001);
           playerState.moveSpeedRatio = THREE.MathUtils.clamp(movingSpeed / 6.2, 0, 1.25);
           if (movingSpeed > 0.8 && playerState.onGround) {
             playerState.walkBob += dt * 10;
@@ -3806,23 +3920,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               ? 7.8
               : 12.2;
 
-        const canBotOccupy = (bot: BotActor, nx: number, nz: number, radius = 0.35): boolean => {
+        const canBotOccupy = (bot: BotActor, nx: number, nz: number, radius = 0.36): boolean => {
           const fh = builtMap.getFloorHeightAt(nx, nz, bot.pos.y);
           if (fh - bot.pos.y > 0.65) return false;
-          return !collidesWithMap(
-            nx,
-            Math.max(bot.pos.y, fh),
-            nz,
-            radius,
-            1.72,
-            builtMap.colliders
-          );
+          return !collidesWithLevel(nx, Math.max(bot.pos.y, fh), nz, radius, 1.72, builtMap);
         };
 
         const pickClearRandomNodeId = (excludePos?: THREE.Vector3): number => {
           const valid = builtMap.navNodes.filter((n) => {
             if (excludePos && n.pos.distanceToSquared(excludePos) < 4) return false;
-            return !collidesWithMap(n.pos.x, n.pos.y, n.pos.z, 0.35, 1.72, builtMap.colliders);
+            return !collidesWithLevel(n.pos.x, n.pos.y, n.pos.z, 0.36, 1.72, builtMap);
           });
           if (valid.length === 0) return Math.floor(Math.random() * builtMap.navNodes.length);
           return valid[Math.floor(Math.random() * valid.length)].id;
@@ -3855,22 +3962,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             effZ = (nz * 0.35 + perpZ * 0.9) * stepLen;
           }
 
-          let blockedX = false;
-          let blockedZ = false;
-          if (canBotOccupy(bot, bot.pos.x + effX, bot.pos.z)) {
-            bot.pos.x += effX;
-          } else {
-            blockedX = true;
-          }
-          if (canBotOccupy(bot, bot.pos.x, bot.pos.z + effZ)) {
-            bot.pos.z += effZ;
-          } else {
-            blockedZ = true;
-          }
+          const bx0 = bot.pos.x;
+          const bz0 = bot.pos.z;
+          const botStepUp = builtMap.meshCollision ? 0.65 : 0.58;
+          const blockedPrimary = moveActorWithCollision(
+            bot.pos,
+            effX,
+            effZ,
+            0.36,
+            1.72,
+            builtMap,
+            botStepUp
+          );
+          let movedDist = Math.hypot(bot.pos.x - bx0, bot.pos.z - bz0);
 
-          let movedAny = !blockedX || !blockedZ;
-
-          if (blockedX && blockedZ) {
+          if (blockedPrimary && movedDist < stepLen * 0.25) {
             const nx = moveX / stepLen;
             const nz = moveZ / stepLen;
             const dirs = [tracker.sidestepDir, -tracker.sidestepDir];
@@ -3878,24 +3984,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const d = dirs[i];
               const sx = -nz * d * stepLen;
               const sz = nx * d * stepLen;
-              let slid = false;
-              if (canBotOccupy(bot, bot.pos.x + sx, bot.pos.z)) {
-                bot.pos.x += sx;
-                slid = true;
-              }
-              if (canBotOccupy(bot, bot.pos.x, bot.pos.z + sz)) {
-                bot.pos.z += sz;
-                slid = true;
-              }
-              if (slid) {
+              const bx1 = bot.pos.x;
+              const bz1 = bot.pos.z;
+              moveActorWithCollision(bot.pos, sx, sz, 0.36, 1.72, builtMap, botStepUp);
+              if (Math.hypot(bot.pos.x - bx1, bot.pos.z - bz1) > stepLen * 0.25) {
                 tracker.sidestepDir = d;
-                movedAny = true;
+                movedDist = stepLen;
                 break;
               }
             }
           }
 
-          return !movedAny;
+          return movedDist < 0.0005;
         };
 
         const alertAllies = (sender: BotActor, enemyPos: THREE.Vector3, msg: string) => {
@@ -3951,11 +4051,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   const sp = spawns[(idx + Math.floor(Math.random() * 3)) % spawns.length];
                   const jx = sp.x + (Math.random() - 0.5) * 1.4;
                   const jz = sp.z + (Math.random() - 0.5) * 1.4;
-                  const jFh = builtMap.getFloorHeightAt(jx, jz);
-                  const useExact = collidesWithMap(jx, jFh, jz, 0.35, 1.72, builtMap.colliders);
+                  const jFh = builtMap.getFloorHeightAt(jx, jz, sp.y + 0.25);
+                  const useExact = collidesWithLevel(jx, jFh, jz, 0.36, 1.72, builtMap);
                   const spawnX = useExact ? sp.x : jx;
                   const spawnZ = useExact ? sp.z : jz;
-                  bot.pos.set(spawnX, builtMap.getFloorHeightAt(spawnX, spawnZ), spawnZ);
+                  bot.pos.set(spawnX, builtMap.getFloorHeightAt(spawnX, spawnZ, sp.y + 0.25), spawnZ);
                   botStuckMap.delete(bot.id);
                   bot.hp = 100;
                   bot.alive = true;
@@ -4654,7 +4754,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           g.vel.y -= 18.5 * dt;
 
           const nx = g.pos.x + g.vel.x * dt;
-          if (collidesWithMap(nx, g.pos.y, g.pos.z, 0.16, 0.25, builtMap.colliders)) {
+          if (
+            collidesWithLevel(nx, g.pos.y, g.pos.z, 0.16, 0.25, builtMap, 0.05) ||
+            (builtMap.meshCollision &&
+              builtMap.meshCollision.isSegmentBlocked(g.pos.x, g.pos.y, g.pos.z, nx, g.pos.y, g.pos.z))
+          ) {
             g.vel.x = -g.vel.x * 0.55;
             soundEngine.playGrenadeBounce(Math.max(0.1, 1 - g.pos.distanceTo(playerState.pos) / 35));
           } else {
@@ -4662,7 +4766,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           const nz = g.pos.z + g.vel.z * dt;
-          if (collidesWithMap(g.pos.x, g.pos.y, nz, 0.16, 0.25, builtMap.colliders)) {
+          if (
+            collidesWithLevel(g.pos.x, g.pos.y, nz, 0.16, 0.25, builtMap, 0.05) ||
+            (builtMap.meshCollision &&
+              builtMap.meshCollision.isSegmentBlocked(g.pos.x, g.pos.y, g.pos.z, g.pos.x, g.pos.y, nz))
+          ) {
             g.vel.z = -g.vel.z * 0.55;
             soundEngine.playGrenadeBounce(Math.max(0.1, 1 - g.pos.distanceTo(playerState.pos) / 35));
           } else {
@@ -4670,7 +4778,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
 
           g.pos.y += g.vel.y * dt;
-          const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z) + 0.12;
+          const fh = builtMap.getFloorHeightAt(g.pos.x, g.pos.z, g.pos.y + 0.25) + 0.12;
           let hitFloor = false;
           if (g.pos.y <= fh) {
             g.pos.y = fh;
@@ -4988,48 +5096,71 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }
     };
 
-    window.addEventListener('resize', handleResize);
-    tick();
+        window.addEventListener('resize', handleResize);
+        tick();
+
+        cleanupInner = () => {
+          disposed = true;
+          if (offMpMessage) offMpMessage();
+          window.removeEventListener('resize', handleResize);
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('keyup', onKeyUp);
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mousedown', onMouseDown);
+          window.removeEventListener('mouseup', onMouseUp);
+          window.removeEventListener('contextmenu', onContextMenu);
+          document.removeEventListener('pointerlockchange', onPointerLockChange);
+          if (document.pointerLockElement === renderer.domElement) {
+            document.exitPointerLock?.();
+          }
+          cancelAnimationFrame(frameId);
+          clearTimeout(frameId);
+
+          clearUtilities();
+          tracers.forEach((t) => {
+            t.line.geometry.dispose();
+            (t.line.material as THREE.Material).dispose();
+          });
+          bots.forEach((b) => b.model.dispose());
+          remotePlayers.forEach((rp) => rp.model.dispose());
+          if (currentWeaponModel) currentWeaponModel.dispose();
+          plantedC4.dispose();
+          droppedC4.dispose();
+          vfxSmokeTex.dispose();
+          vfxFireTex.dispose();
+          vfxFlareTex.dispose();
+          bloomPass?.dispose();
+          gradePass?.dispose();
+          composerTarget?.dispose();
+          composer?.dispose();
+          builtMap.dispose();
+          envTex.dispose();
+          renderer.dispose();
+          if (renderer.domElement.parentNode === container) {
+            container.removeChild(renderer.domElement);
+          }
+        };
+      } catch (err) {
+        if (!disposed) {
+          setMapLoading(false);
+          setMapLoadError(err instanceof Error ? err.message : 'Gagal memuat peta 3D.');
+        }
+      }
+    };
+
+    void initScene();
 
     return () => {
       disposed = true;
-      if (offMpMessage) offMpMessage();
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('contextmenu', onContextMenu);
-      document.removeEventListener('pointerlockchange', onPointerLockChange);
-      if (document.pointerLockElement === renderer.domElement) {
-        document.exitPointerLock?.();
-      }
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
-
-      clearUtilities();
-      tracers.forEach((t) => {
-        t.line.geometry.dispose();
-        (t.line.material as THREE.Material).dispose();
-      });
-      bots.forEach((b) => b.model.dispose());
-      remotePlayers.forEach((rp) => rp.model.dispose());
-      if (currentWeaponModel) currentWeaponModel.dispose();
-      plantedC4.dispose();
-      droppedC4.dispose();
-      vfxSmokeTex.dispose();
-      vfxFireTex.dispose();
-      vfxFlareTex.dispose();
-      bloomPass?.dispose();
-      gradePass?.dispose();
-      composerTarget?.dispose();
-      composer?.dispose();
-      builtMap.dispose();
-      envTex.dispose();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
+      if (cleanupInner) {
+        cleanupInner();
+      } else {
+        earlyBuiltMap?.dispose();
+        earlyEnvTex?.dispose();
+        earlyRenderer?.dispose();
+        if (earlyRenderer?.domElement.parentNode === container) {
+          container.removeChild(earlyRenderer.domElement);
+        }
       }
     };
   }, [
@@ -5196,6 +5327,34 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   return (
     <div className="game-surface-touch relative h-screen w-screen overflow-hidden bg-[#0e110e]">
       <div ref={mountRef} className="h-full w-full" />
+
+      {(mapLoading || mapLoadError) && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0c1016] px-6 text-center text-white">
+          {mapLoadError ? (
+            <div className="max-w-sm rounded-2xl border border-red-500/40 bg-red-950/60 p-5">
+              <div className="text-sm font-bold text-red-200">Gagal Memuat Peta 3D</div>
+              <p className="mt-1.5 text-xs text-red-100/80">{mapLoadError}</p>
+              <button
+                type="button"
+                onClick={onExitToLobby}
+                className="mt-4 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950"
+              >
+                Kembali ke Lobby
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3">
+              <RotateCw className="h-8 w-8 animate-spin text-amber-400" />
+              <div className="text-sm font-bold tracking-wide text-amber-100">
+                Memuat Peta {currentMapDisplayName}...
+              </div>
+              <div className="text-xs text-slate-400">
+                Menginisialisasi geometri & kolisi taktis
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {showDmgFlash && (
         <div className="pointer-events-none fixed inset-0 z-10 border-[12px] border-red-600/55 bg-red-600/15" />

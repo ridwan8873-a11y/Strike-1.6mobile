@@ -839,41 +839,37 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3">
                 {MAPS.map((m) => {
-                  const selected = matchConfig.mapId === m.id;
                   return (
-                    <button
+                    <div
                       key={m.id}
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        onChangeMatchConfig({ ...matchConfig, mapId: m.id });
-                      }}
-                      className={`group relative overflow-hidden rounded-xl border text-left transition ${
-                        selected
-                          ? 'border-amber-400 bg-amber-500/20 shadow-lg'
-                          : 'border-white/10 bg-[#0a0f18] hover:border-white/25'
-                      }`}
+                      className="group relative overflow-hidden rounded-xl border border-amber-400/80 bg-amber-500/10 shadow-lg text-left"
                     >
-                      <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-900">
+                      <div className="relative aspect-[21/9] sm:aspect-[24/9] w-full overflow-hidden bg-slate-900">
                         <img
                           src={m.image}
                           alt={m.title}
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                          className="h-full w-full object-cover"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                        <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between">
-                          <span className="font-display text-xs font-bold text-white">{m.name}</span>
-                          {selected && (
-                            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-slate-950">
-                              <Check className="h-3 w-3 stroke-[3]" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                        <div className="absolute right-3 bottom-2.5 left-3 flex items-center justify-between">
+                          <div>
+                            <span className="font-display text-sm sm:text-base font-bold text-white block">
+                              {m.name}
                             </span>
-                          )}
+                            <span className="text-[11px] font-semibold text-amber-300">
+                              {m.environment}
+                            </span>
+                          </div>
+                          <span className="flex items-center gap-1.5 rounded-full bg-amber-400 px-2.5 py-1 text-xs font-black text-slate-950">
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                            <span>PETA AKTIF</span>
+                          </span>
                         </div>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>

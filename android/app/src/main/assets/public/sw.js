@@ -87,7 +87,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": "06b5240a8fe337ee9e1c268afe217133"
   }, {
     "url": "index.html",
-    "revision": "41ff97dcc15e30f77b100ac612da8685"
+    "revision": "f7588e92ae6d7bc9be4fe34dacd96232"
   }, {
     "url": "icon.svg",
     "revision": "378c433cca4e3362914a68f3789baa4c"
@@ -131,16 +131,25 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/map_hangar_nexus_thumb.svg",
     "revision": null
   }, {
-    "url": "assets/index-DUjz_pZE.js",
+    "url": "assets/map_dust2_classic_thumb.svg",
     "revision": null
   }, {
-    "url": "assets/index-D8XUuntN.css",
+    "url": "assets/index-BjFT7km1.css",
+    "revision": null
+  }, {
+    "url": "assets/index-974exYQc.js",
+    "revision": null
+  }, {
+    "url": "assets/maps/de_dust2.glb",
     "revision": null
   }, {
     "url": "assets/aistudio/maxresdefault_2dc8f39b.jpg",
     "revision": null
   }, {
     "url": "assets/aistudio/is-1-6-dead-v0-iax4w2jess9d1_a149f8c7.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/de_dust2_59c959b8.html",
     "revision": null
   }, {
     "url": "assets/aistudio/cs2-buy-menu-with-all-weapons-v0-p6m113gczoob1_01d0cdf4.png",

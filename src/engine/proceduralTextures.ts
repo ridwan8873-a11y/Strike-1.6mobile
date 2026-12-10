@@ -1166,7 +1166,7 @@ export function createGunmetalTextures(
 }
 
 export function createProceduralSkyDome(
-  preset: 'sandstorm' | 'kasbah' | 'jade_ruins' | 'frostbite',
+  preset: 'sandstorm' | 'kasbah' | 'jade_ruins' | 'frostbite' | 'cs16_desert',
   radius = 320
 ): {
   mesh: THREE.Mesh;
@@ -1190,14 +1190,19 @@ export function createProceduralSkyDome(
   let sunHalo = 'rgba(255, 214, 142, 0.45)';
   let cloudTint = 'rgba(255, 250, 240, 0.44)';
 
-  if (preset === 'sandstorm') {
-    grad.addColorStop(0.0, '#1e4e82');
-    grad.addColorStop(0.32, '#4c88c4');
-    grad.addColorStop(0.54, '#a6c6db');
-    grad.addColorStop(0.68, '#ead6b5');
-    grad.addColorStop(1.0, '#b59a72');
-    sunX = 320;
-    sunY = 110;
+  if (preset === 'cs16_desert' || preset === 'sandstorm') {
+    // Authentic CS 1.6 GoldSrc de_dust2 'desert' skybox colors
+    grad.addColorStop(0.0, '#1b4e85');
+    grad.addColorStop(0.28, '#3d7fc5');
+    grad.addColorStop(0.52, '#7cb4e8');
+    grad.addColorStop(0.68, '#e2d5bd');
+    grad.addColorStop(0.85, '#cca977');
+    grad.addColorStop(1.0, '#9e8156');
+    sunX = 330;
+    sunY = 98;
+    sunCore = 'rgba(255, 252, 235, 1.0)';
+    sunHalo = 'rgba(255, 215, 115, 0.52)';
+    cloudTint = 'rgba(255, 255, 255, 0.44)';
   } else if (preset === 'kasbah') {
     grad.addColorStop(0.0, '#0a1426');
     grad.addColorStop(0.28, '#172b4a');
@@ -1273,14 +1278,16 @@ export function createProceduralSkyDome(
         ? 'rgba(84, 128, 172, 0.58)'
         : preset === 'jade_ruins'
           ? 'rgba(30, 48, 42, 0.65)'
-          : 'rgba(148, 118, 78, 0.42)';
+          : 'rgba(128, 98, 62, 0.54)';
   ctx.beginPath();
   ctx.moveTo(0, h);
-  ctx.lineTo(0, h * 0.67);
-  for (let x = 0; x <= w; x += 24) {
+  ctx.lineTo(0, h * 0.68);
+  for (let x = 0; x <= w; x += 18) {
     const ridge =
-      Math.sin(x * 0.014) * 18 + Math.cos(x * 0.037) * 9 + (preset === 'frostbite' ? Math.abs(Math.sin(x * 0.025)) * 26 : 0);
-    ctx.lineTo(x, h * 0.67 - ridge);
+      preset === 'cs16_desert' || preset === 'sandstorm'
+        ? Math.sin(x * 0.02) * 22 + Math.cos(x * 0.052) * 11 + Math.sin(x * 0.1) * 6
+        : Math.sin(x * 0.014) * 18 + Math.cos(x * 0.037) * 9 + (preset === 'frostbite' ? Math.abs(Math.sin(x * 0.025)) * 26 : 0);
+    ctx.lineTo(x, h * 0.68 - ridge);
   }
   ctx.lineTo(w, h);
   ctx.closePath();

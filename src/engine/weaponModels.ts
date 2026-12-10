@@ -809,8 +809,13 @@ export function buildWeaponModel(
     flashY = 0.012;
   } else if (weaponId === 'm4a1') {
     // =========================================================================
-    // TRUE-TO-LIFE M4A1-S CARBINE (AR-15 Split Receiver + KAC Quad Rail + NT4)
+    // TRUE-TO-LIFE M4A1-S CARBINE (Classic CS 1.6 GoldSrc Textures & Colors)
     // =========================================================================
+    const isCs16M4 = weaponId === 'm4a1' && isDefaultSkin;
+    const m4ReceiverMat = isCs16M4 ? new THREE.MeshStandardMaterial({ color: 0x363c45, roughness: 0.65, metalness: 0.25 }) : skinMat;
+    const m4PolyMat = isCs16M4 ? new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.85, metalness: 0.05 }) : secondaryMat;
+    const m4MagMat = isCs16M4 ? new THREE.MeshStandardMaterial({ color: 0x5c6570, roughness: 0.4, metalness: 0.6 }) : accentMat;
+
     // 1. Slim AR-15 forged Upper & Lower receiver (32mm width)
     addPart(
       makeProfileGeo(
@@ -823,13 +828,13 @@ export function buildWeaponModel(
         0.031,
         0.0018
       ),
-      skinMat,
+      m4ReceiverMat,
       0,
       0,
       0
     );
     // Beveled magazine well + bolt catch + magazine release button
-    addPart(new THREE.BoxGeometry(0.032, 0.042, 0.072), skinMat, 0, -0.036, -0.088);
+    addPart(new THREE.BoxGeometry(0.032, 0.042, 0.072), m4ReceiverMat, 0, -0.036, -0.088);
     // Brass deflector + Forward assist plunger on right side (+X)
     addPart(new THREE.BoxGeometry(0.012, 0.018, 0.022), darkSteelMat, 0.018, 0.01, 0.03);
     addPart(new THREE.CylinderGeometry(0.006, 0.007, 0.024, 10), darkSteelMat, 0.018, 0.008, 0.065, Math.PI / 2 - 0.15, 0, -0.25);
@@ -876,7 +881,7 @@ export function buildWeaponModel(
         0.032,
         0.003
       ),
-      secondaryMat,
+      m4PolyMat,
       0,
       0,
       0
@@ -884,7 +889,7 @@ export function buildWeaponModel(
     addPart(new THREE.BoxGeometry(0.036, 0.104, 0.012), gripMat, 0, -0.026, 0.37);
 
     // 5. Slim KAC RAS Quad-Rail Handguard (0.042m wide) + Vertical Tactical Foregrip
-    addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.21, 14), skinMat, 0, 0.01, -0.24, Math.PI / 2);
+    addPart(new THREE.CylinderGeometry(0.021, 0.021, 0.21, 14), m4PolyMat, 0, 0.01, -0.24, Math.PI / 2);
     [-0.022, 0.022].forEach((rx) => {
       addPart(new THREE.BoxGeometry(0.006, 0.014, 0.195), darkSteelMat, rx, 0.01, -0.24);
     });
@@ -967,7 +972,7 @@ export function buildWeaponModel(
         0.023,
         0.0015
       ),
-      accentMat,
+      m4MagMat,
       0,
       0,
       0

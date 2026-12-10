@@ -20,7 +20,7 @@ export const DEFAULT_CAREER_PROGRESS: PlayerCareerProgress = {
   matchesWon: 0,
   c4Plants: 0,
   c4Defuses: 0,
-  lastPlayedMap: 'sandstorm',
+  lastPlayedMap: 'dust2_classic',
   updatedAt: 0,
 };
 

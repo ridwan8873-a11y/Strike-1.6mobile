@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapId } from '../types/game';
 import { applyChristmasDecorations } from './christmasDecor';
+import { MeshCollisionIndex } from './meshCollision';
 import {
   createMapPBRTextures,
   createProceduralSkyDome,
@@ -66,8 +68,11 @@ export interface BuiltMap {
   ctSpawnYaw?: number;
   tSpawnYaw?: number;
   envMap?: THREE.Texture;
+  meshCollision?: MeshCollisionIndex;
   update?: (elapsed: number, dt: number) => void;
   getFloorHeightAt: (x: number, z: number, currentY?: number) => number;
+  getCeilingHeightAt?: (x: number, z: number, feetY: number) => number;
+  raycastWall?: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => number;
   dispose: () => void;
 }
 
@@ -6406,15 +6411,12 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     if (currentY !== undefined) {
       for (let i = 0; i < colliders.length; i++) {
         const c = colliders[i];
-        const height = c.maxY - c.minY;
         if (
-          height <= 3.2 &&
-          c.minY < 3.5 &&
-          currentY >= c.maxY - 0.24 &&
-          x + 0.42 > c.minX &&
-          x - 0.42 < c.maxX &&
-          z + 0.42 > c.minZ &&
-          z - 0.42 < c.maxZ
+          currentY >= c.maxY - 0.28 &&
+          x + 0.40 > c.minX &&
+          x - 0.40 < c.maxX &&
+          z + 0.40 > c.minZ &&
+          z - 0.40 < c.maxZ
         ) {
           if (c.maxY > bestH) bestH = c.maxY;
         }
@@ -6450,3 +6452,262 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     },
   };
 }
+
+// Calibrated transform constants for public/assets/maps/de_dust2.glb
+// Viewer GLB uses 1/75 Hammer units (72u player = 0.96u).
+// Scaling by 2.70 produces a full-scale 161m x 191m x 21.9m tactical arena matching Strike 1.6 Mobile's
+// sprint speed (6.7-7.5 m/s) and 1.85m character models: 64u crates = 2.30m cover, 128u doors = 4.61m,
+// tunnels = 5.2m-5.8m clearance, and perimeter walls tower up to 9.2m-21.9m.
+const DUST2_SCALE = 2.70;
+const DUST2_COORD_RATIO = DUST2_SCALE / 1.85;
+const DUST2_VIEWER_CENTER_X = -4.266667;
+const DUST2_VIEWER_BASE_Y = 1006.328;
+const DUST2_VIEWER_CENTER_Z = 1217.066667;
+
+async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
+  const group = new THREE.Group();
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+  const occluders: THREE.Mesh[] = [];
+
+  const sky = createProceduralSkyDome('cs16_desert', 420);
+  group.add(sky.mesh);
+  geometries.push(sky.geometry);
+  materials.push(sky.material);
+  textures.push(...sky.textures);
+
+  const response = await fetch('/assets/maps/de_dust2.glb');
+  if (!response.ok) {
+    throw new Error(`Gagal mengunduh model peta de_dust2.glb (HTTP ${response.status})`);
+  }
+  const glbBuffer = await response.arrayBuffer();
+
+  const loader = new GLTFLoader();
+  let gltf;
+  try {
+    gltf = await loader.parseAsync(glbBuffer, '');
+  } catch {
+    // Fallback for older Android WebViews where createImageBitmap fails on embedded GLB blobs
+    const origCreateImageBitmap = (window as unknown as { createImageBitmap?: unknown }).createImageBitmap;
+    try {
+      (window as unknown as { createImageBitmap?: unknown }).createImageBitmap = undefined;
+      gltf = await new GLTFLoader().parseAsync(glbBuffer, '');
+    } finally {
+      (window as unknown as { createImageBitmap?: unknown }).createImageBitmap = origCreateImageBitmap;
+    }
+  }
+
+  const modelWrap = new THREE.Group();
+  modelWrap.scale.setScalar(DUST2_SCALE);
+  modelWrap.position.set(
+    -DUST2_VIEWER_CENTER_X * DUST2_SCALE,
+    -DUST2_VIEWER_BASE_Y * DUST2_SCALE,
+    -DUST2_VIEWER_CENTER_Z * DUST2_SCALE
+  );
+  modelWrap.add(gltf.scene);
+  modelWrap.updateMatrixWorld(true);
+  group.add(modelWrap);
+
+  const seenGeos = new Set<THREE.BufferGeometry>();
+  const seenMats = new Set<THREE.Material>();
+  const seenTexs = new Set<THREE.Texture>();
+
+  gltf.scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
+    if (mesh.geometry) {
+      mesh.geometry.computeBoundingBox();
+      mesh.geometry.computeBoundingSphere();
+      if (!seenGeos.has(mesh.geometry)) {
+        seenGeos.add(mesh.geometry);
+        geometries.push(mesh.geometry);
+      }
+    }
+    occluders.push(mesh);
+
+    const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (let i = 0; i < matList.length; i++) {
+      const m = matList[i];
+      if (!m) continue;
+      m.side = THREE.DoubleSide;
+      if (m instanceof THREE.MeshStandardMaterial) {
+        // Authentic CS 1.6 GoldSrc matte diffuse shading: no metallic sheen or glossy plastic reflections
+        m.roughness = 1.0;
+        m.metalness = 0.0;
+        m.envMapIntensity = 0.0;
+        const mapCandidates = [m.map, m.normalMap, m.roughnessMap, m.emissiveMap, m.aoMap];
+        for (let t = 0; t < mapCandidates.length; t++) {
+          const tex = mapCandidates[t];
+          if (tex) {
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.magFilter = THREE.LinearFilter;
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            tex.anisotropy = 2; // Crisp classic GoldSrc texture filtering
+            if (!seenTexs.has(tex)) {
+              seenTexs.add(tex);
+              textures.push(tex);
+            }
+          }
+        }
+        m.needsUpdate = true;
+      }
+      if (!seenMats.has(m)) {
+        seenMats.add(m);
+        materials.push(m);
+      }
+    }
+  });
+
+  const meshCollision = new MeshCollisionIndex(modelWrap, -2.0);
+  const minimapWalls = meshCollision.generateMinimapRects(2.2, 1.5, 14.5);
+
+  const d2Pt = (x: number, yHint: number, z: number): THREE.Vector3 => {
+    const sx = x * DUST2_COORD_RATIO;
+    const sz = z * DUST2_COORD_RATIO;
+    const sy = meshCollision.getFloorHeightAt(sx, sz, yHint * DUST2_COORD_RATIO, 0.68);
+    return new THREE.Vector3(sx, sy, sz);
+  };
+
+  const ctSpawns = [
+    d2Pt(-4.0, 0.2, -30.0),
+    d2Pt(-6.5, 0.2, -30.5),
+    d2Pt(-1.5, 0.2, -30.0),
+    d2Pt(-5.0, 0.2, -27.5),
+    d2Pt(-2.5, 0.2, -27.5),
+  ];
+
+  const tSpawns = [
+    d2Pt(-24.0, 6.4, 48.0),
+    d2Pt(-27.5, 6.4, 48.0),
+    d2Pt(-20.5, 6.4, 48.0),
+    d2Pt(-26.0, 6.4, 45.0),
+    d2Pt(-22.0, 6.4, 45.0),
+  ];
+
+  const bombsiteA: BombSiteZone = {
+    id: 'A',
+    center: d2Pt(33.8, 5.6, -37.1),
+    radius: 7.5,
+  };
+  const bombsiteB: BombSiteZone = {
+    id: 'B',
+    center: d2Pt(-38.4, 3.2, -26.0),
+    radius: 7.5,
+  };
+
+  // Floor decals at Bombsite A & B for unmistakable visual clarity
+  const decalConfigs: Array<{ site: BombSiteZone; letter: 'A' | 'B'; color: string }> = [
+    { site: bombsiteA, letter: 'A', color: 'rgba(239, 68, 68, 0.92)' },
+    { site: bombsiteB, letter: 'B', color: 'rgba(245, 158, 11, 0.92)' },
+  ];
+  for (let i = 0; i < decalConfigs.length; i++) {
+    const cfg = decalConfigs[i];
+    const decalTex = createSiteDecalTexture(cfg.letter, cfg.color);
+    textures.push(decalTex);
+    const decalGeo = new THREE.PlaneGeometry(6.4, 6.4);
+    geometries.push(decalGeo);
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: decalTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    materials.push(decalMat);
+    const decal = new THREE.Mesh(decalGeo, decalMat);
+    decal.rotation.x = -Math.PI / 2;
+    decal.position.set(cfg.site.center.x, cfg.site.center.y + 0.04, cfg.site.center.z);
+    group.add(decal);
+  }
+
+  // Verified walkable navigation graph mapped cleanly to de_dust2 corridors
+  const rawNodes: Array<{
+    id: number;
+    name: string;
+    x: number;
+    yHint: number;
+    z: number;
+    neighbors: number[];
+    zone: NavNode['zone'];
+    isHoldSpot?: boolean;
+  }> = [
+    { id: 0, name: 'T Spawn', x: -24.0, yHint: 6.25, z: 48.0, neighbors: [1, 2], zone: 'T' },
+    { id: 1, name: 'T Ramp B', x: -35.5, yHint: 6.25, z: 41.5, neighbors: [0, 3], zone: 'T' },
+    { id: 2, name: 'T Mid Plat', x: -8.0, yHint: 6.25, z: 44.0, neighbors: [0, 7], zone: 'T' },
+    { id: 3, name: 'Outside Upper B', x: -41.5, yHint: 3.1, z: 26.5, neighbors: [1, 4], zone: 'B' },
+    { id: 4, name: 'Upper B Entry', x: -34.0, yHint: 3.9, z: 8.5, neighbors: [3, 5], zone: 'B' },
+    { id: 5, name: 'Upper B Hall', x: -34.0, yHint: 3.9, z: -0.5, neighbors: [4, 6], zone: 'B', isHoldSpot: true },
+    { id: 6, name: 'B Tunnel Exit', x: -42.0, yHint: 3.9, z: -12.0, neighbors: [5, 10], zone: 'B', isHoldSpot: true },
+    { id: 7, name: 'T Outside Long', x: 12.0, yHint: 3.1, z: 36.0, neighbors: [2, 8, 14], zone: 'MID' },
+    { id: 8, name: 'Top of Mid', x: 2.0, yHint: 3.1, z: 12.0, neighbors: [7, 9], zone: 'MID', isHoldSpot: true },
+    { id: 9, name: 'Mid Center', x: -4.0, yHint: 0.0, z: -4.0, neighbors: [8, 11, 12], zone: 'MID', isHoldSpot: true },
+    { id: 10, name: 'Bombsite B', x: -38.4, yHint: 3.1, z: -26.0, neighbors: [6, 13], zone: 'B', isHoldSpot: true },
+    { id: 11, name: 'Lower B Tunnel', x: -16.0, yHint: 0.35, z: -6.0, neighbors: [9], zone: 'MID', isHoldSpot: true },
+    { id: 12, name: 'Mid Doors', x: -4.0, yHint: 0.0, z: -20.0, neighbors: [9, 19], zone: 'MID' },
+    { id: 13, name: 'B Doors', x: -26.0, yHint: 3.1, z: -26.0, neighbors: [10, 19], zone: 'B', isHoldSpot: true },
+    { id: 14, name: 'Long Doors Entry', x: 24.0, yHint: 3.1, z: 20.0, neighbors: [7, 15], zone: 'MID' },
+    { id: 15, name: 'Long Doors', x: 23.3, yHint: 3.1, z: 12.3, neighbors: [14, 16], zone: 'A' },
+    { id: 16, name: 'Long Pit Outside', x: 36.0, yHint: 3.1, z: 0.0, neighbors: [15, 17], zone: 'A', isHoldSpot: true },
+    { id: 17, name: 'Long A Road', x: 40.0, yHint: 3.1, z: -16.0, neighbors: [16, 18], zone: 'A' },
+    { id: 18, name: 'A Ramp', x: 42.0, yHint: 3.8, z: -32.0, neighbors: [17, 21, 22], zone: 'A', isHoldSpot: true },
+    { id: 19, name: 'CT Mid', x: -8.0, yHint: 0.0, z: -28.0, neighbors: [12, 13, 20], zone: 'CT', isHoldSpot: true },
+    { id: 20, name: 'CT Spawn', x: -4.0, yHint: 0.1, z: -30.0, neighbors: [19, 21], zone: 'CT' },
+    { id: 21, name: 'CT Elevator', x: 20.0, yHint: 0.0, z: -28.0, neighbors: [18, 20], zone: 'CT', isHoldSpot: true },
+    { id: 22, name: 'Bombsite A', x: 33.8, yHint: 5.5, z: -37.1, neighbors: [18, 23], zone: 'A', isHoldSpot: true },
+    { id: 23, name: 'A Short Plat', x: 18.0, yHint: 5.5, z: -34.0, neighbors: [22], zone: 'A', isHoldSpot: true },
+  ];
+
+  const navNodes: NavNode[] = rawNodes.map((n) => ({
+    id: n.id,
+    name: n.name,
+    pos: d2Pt(n.x, n.yHint, n.z),
+    neighbors: n.neighbors,
+    zone: n.zone,
+    isHoldSpot: n.isHoldSpot,
+  }));
+
+  const skyColor = 0x82b2e4;
+  const fogColor = 0xd8caa8;
+  const fogDensity = 0.0008;
+
+  return {
+    group,
+    colliders: [],
+    occluders,
+    ctSpawns,
+    tSpawns,
+    waypoints: navNodes.map((n) => n.pos),
+    navNodes,
+    bombsiteA,
+    bombsiteB,
+    minimapWalls,
+    skyColor,
+    fogColor,
+    fogDensity,
+    ctSpawnYaw: Math.PI,
+    tSpawnYaw: 0,
+    envMap: sky.envMap,
+    meshCollision,
+    getFloorHeightAt: (x: number, z: number, currentY?: number) =>
+      meshCollision.getFloorHeightAt(x, z, currentY, 0.68),
+    getCeilingHeightAt: (x: number, z: number, feetY: number) =>
+      meshCollision.getCeilingHeightAt(x, z, feetY),
+    raycastWall: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) =>
+      meshCollision.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist),
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+    },
+  };
+}
+
+export async function buildMapAsync(_mapId?: MapId | string, maxAnisotropy = 4): Promise<BuiltMap> {
+  // de_dust2 is the exclusive, definitive map for Strike 1.6 Mobile
+  return buildDust2ClassicAsync(maxAnisotropy);
+}
+

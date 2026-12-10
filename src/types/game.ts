@@ -2,7 +2,14 @@ export type TeamId = 'CT' | 'T';
 
 export type GameMode = 'bomb' | 'deathmatch';
 
-export type MapId = 'sandstorm' | 'kasbah' | 'jade_ruins' | 'frostbite' | 'terminal' | 'hangar_nexus';
+export type MapId =
+  | 'dust2_classic'
+  | 'sandstorm'
+  | 'kasbah'
+  | 'jade_ruins'
+  | 'frostbite'
+  | 'terminal'
+  | 'hangar_nexus';
 
 export type WeaponId =
   // Equipment / Special
