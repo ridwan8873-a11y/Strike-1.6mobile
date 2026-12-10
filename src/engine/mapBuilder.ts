@@ -6624,51 +6624,151 @@ async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
     group.add(decal);
   }
 
-  // Verified walkable navigation graph mapped cleanly to de_dust2 corridors
-  const rawNodes: Array<{
-    id: number;
-    name: string;
-    x: number;
-    yHint: number;
-    z: number;
-    neighbors: number[];
-    zone: NavNode['zone'];
-    isHoldSpot?: boolean;
-  }> = [
-    { id: 0, name: 'T Spawn', x: -24.0, yHint: 6.25, z: 48.0, neighbors: [1, 2], zone: 'T' },
-    { id: 1, name: 'T Ramp B', x: -35.5, yHint: 6.25, z: 41.5, neighbors: [0, 3], zone: 'T' },
-    { id: 2, name: 'T Mid Plat', x: -8.0, yHint: 6.25, z: 44.0, neighbors: [0, 7], zone: 'T' },
-    { id: 3, name: 'Outside Upper B', x: -41.5, yHint: 3.1, z: 26.5, neighbors: [1, 4], zone: 'B' },
-    { id: 4, name: 'Upper B Entry', x: -34.0, yHint: 3.9, z: 8.5, neighbors: [3, 5], zone: 'B' },
-    { id: 5, name: 'Upper B Hall', x: -34.0, yHint: 3.9, z: -0.5, neighbors: [4, 6], zone: 'B', isHoldSpot: true },
-    { id: 6, name: 'B Tunnel Exit', x: -42.0, yHint: 3.9, z: -12.0, neighbors: [5, 10], zone: 'B', isHoldSpot: true },
-    { id: 7, name: 'T Outside Long', x: 12.0, yHint: 3.1, z: 36.0, neighbors: [2, 8, 14], zone: 'MID' },
-    { id: 8, name: 'Top of Mid', x: 2.0, yHint: 3.1, z: 12.0, neighbors: [7, 9], zone: 'MID', isHoldSpot: true },
-    { id: 9, name: 'Mid Center', x: -4.0, yHint: 0.0, z: -4.0, neighbors: [8, 11, 12], zone: 'MID', isHoldSpot: true },
-    { id: 10, name: 'Bombsite B', x: -38.4, yHint: 3.1, z: -26.0, neighbors: [6, 13], zone: 'B', isHoldSpot: true },
-    { id: 11, name: 'Lower B Tunnel', x: -16.0, yHint: 0.35, z: -6.0, neighbors: [9], zone: 'MID', isHoldSpot: true },
-    { id: 12, name: 'Mid Doors', x: -4.0, yHint: 0.0, z: -20.0, neighbors: [9, 19], zone: 'MID' },
-    { id: 13, name: 'B Doors', x: -26.0, yHint: 3.1, z: -26.0, neighbors: [10, 19], zone: 'B', isHoldSpot: true },
-    { id: 14, name: 'Long Doors Entry', x: 24.0, yHint: 3.1, z: 20.0, neighbors: [7, 15], zone: 'MID' },
-    { id: 15, name: 'Long Doors', x: 23.3, yHint: 3.1, z: 12.3, neighbors: [14, 16], zone: 'A' },
-    { id: 16, name: 'Long Pit Outside', x: 36.0, yHint: 3.1, z: 0.0, neighbors: [15, 17], zone: 'A', isHoldSpot: true },
-    { id: 17, name: 'Long A Road', x: 40.0, yHint: 3.1, z: -16.0, neighbors: [16, 18], zone: 'A' },
-    { id: 18, name: 'A Ramp', x: 42.0, yHint: 3.8, z: -32.0, neighbors: [17, 21, 22], zone: 'A', isHoldSpot: true },
-    { id: 19, name: 'CT Mid', x: -8.0, yHint: 0.0, z: -28.0, neighbors: [12, 13, 20], zone: 'CT', isHoldSpot: true },
-    { id: 20, name: 'CT Spawn', x: -4.0, yHint: 0.1, z: -30.0, neighbors: [19, 21], zone: 'CT' },
-    { id: 21, name: 'CT Elevator', x: 20.0, yHint: 0.0, z: -28.0, neighbors: [18, 20], zone: 'CT', isHoldSpot: true },
-    { id: 22, name: 'Bombsite A', x: 33.8, yHint: 5.5, z: -37.1, neighbors: [18, 23], zone: 'A', isHoldSpot: true },
-    { id: 23, name: 'A Short Plat', x: 18.0, yHint: 5.5, z: -34.0, neighbors: [22], zone: 'A', isHoldSpot: true },
+  // 100% collision-verified dynamic navigation mesh generated from meshCollision
+  const step = 3.2;
+  const canStep = (
+    fromX: number,
+    fromY: number,
+    fromZ: number,
+    toX: number,
+    toZ: number
+  ): { ok: boolean; toY: number } => {
+    const dist = Math.hypot(toX - fromX, toZ - fromZ);
+    const steps = Math.max(3, Math.ceil(dist / 0.45));
+    let lastY = fromY;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = fromX + (toX - fromX) * t;
+      const z = fromZ + (toZ - fromZ) * t;
+      const fy = meshCollision.getFloorHeightAt(x, z, lastY, 0.74);
+      if (Math.abs(fy - lastY) > 0.65) return { ok: false, toY: fy };
+      if (meshCollision.collidesCylinder(x, fy, z, 0.35, 1.75, 0.45)) return { ok: false, toY: fy };
+      lastY = fy;
+    }
+    return { ok: true, toY: lastY };
+  };
+
+  const cellKey = (x: number, z: number) => `${Math.round(x / step)},${Math.round(z / step)}`;
+  const nodesMap = new Map<
+    string,
+    {
+      id: number;
+      pos: THREE.Vector3;
+      neighbors: number[];
+      zone: NavNode['zone'];
+      name: string;
+      isHoldSpot?: boolean;
+    }
+  >();
+  const queue: Array<{ x: number; y: number; z: number; keyStr: string }> = [];
+
+  const seedPoints = [
+    ctSpawns[0],
+    tSpawns[0],
+    bombsiteA.center,
+    bombsiteB.center,
+    d2Pt(-4.0, 0.0, -4.0),
   ];
 
-  const navNodes: NavNode[] = rawNodes.map((n) => ({
-    id: n.id,
-    name: n.name,
-    pos: d2Pt(n.x, n.yHint, n.z),
-    neighbors: n.neighbors,
-    zone: n.zone,
-    isHoldSpot: n.isHoldSpot,
-  }));
+  seedPoints.forEach((sp) => {
+    const gx = Math.round(sp.x / step) * step;
+    const gz = Math.round(sp.z / step) * step;
+    const gy = meshCollision.getFloorHeightAt(gx, gz, sp.y, 0.74);
+    if (!meshCollision.collidesCylinder(gx, gy, gz, 0.35, 1.75, 0.45)) {
+      const k = cellKey(gx, gz);
+      if (!nodesMap.has(k)) {
+        nodesMap.set(k, {
+          id: nodesMap.size,
+          pos: new THREE.Vector3(gx, gy, gz),
+          neighbors: [],
+          zone: 'MID',
+          name: 'Corridor',
+        });
+        queue.push({ x: gx, y: gy, z: gz, keyStr: k });
+      }
+    }
+  });
+
+  const dirs = [
+    [step, 0],
+    [-step, 0],
+    [0, step],
+    [0, -step],
+    [step, step],
+    [-step, step],
+    [step, -step],
+    [-step, -step],
+  ];
+
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    const currNode = nodesMap.get(curr.keyStr)!;
+
+    for (let d = 0; d < dirs.length; d++) {
+      const nx = curr.x + dirs[d][0];
+      const nz = curr.z + dirs[d][1];
+      const nk = cellKey(nx, nz);
+
+      const res = canStep(curr.x, curr.y, curr.z, nx, nz);
+      if (!res.ok) continue;
+
+      let nbrNode = nodesMap.get(nk);
+      if (!nbrNode) {
+        nbrNode = {
+          id: nodesMap.size,
+          pos: new THREE.Vector3(nx, res.toY, nz),
+          neighbors: [],
+          zone: 'MID',
+          name: 'Corridor',
+        };
+        nodesMap.set(nk, nbrNode);
+        queue.push({ x: nx, y: res.toY, z: nz, keyStr: nk });
+      }
+
+      if (!currNode.neighbors.includes(nbrNode.id)) {
+        currNode.neighbors.push(nbrNode.id);
+      }
+      if (!nbrNode.neighbors.includes(currNode.id)) {
+        nbrNode.neighbors.push(currNode.id);
+      }
+    }
+  }
+
+  // Label semantic tactical zones and hold spots
+  const navNodes: NavNode[] = Array.from(nodesMap.values()).map((n) => {
+    const distA = Math.hypot(n.pos.x - bombsiteA.center.x, n.pos.z - bombsiteA.center.z);
+    const distB = Math.hypot(n.pos.x - bombsiteB.center.x, n.pos.z - bombsiteB.center.z);
+    const distCT = Math.hypot(n.pos.x - ctSpawns[0].x, n.pos.z - ctSpawns[0].z);
+    const distT = Math.hypot(n.pos.x - tSpawns[0].x, n.pos.z - tSpawns[0].z);
+
+    let zone: NavNode['zone'] = 'MID';
+    let name = 'Mid';
+
+    if (distA <= 22) {
+      zone = 'A';
+      name = distA <= 9 ? 'Bombsite A' : n.pos.z < bombsiteA.center.z ? 'A Ramp' : 'A Short';
+    } else if (distB <= 20) {
+      zone = 'B';
+      name = distB <= 9 ? 'Bombsite B' : 'Upper B Tunnel';
+    } else if (distCT <= 22) {
+      zone = 'CT';
+      name = 'CT Spawn';
+    } else if (distT <= 24) {
+      zone = 'T';
+      name = 'T Spawn';
+    }
+
+    const isHoldSpot =
+      n.neighbors.length <= 2 || (zone === 'A' && distA < 12) || (zone === 'B' && distB < 12);
+    return {
+      id: n.id,
+      pos: n.pos,
+      neighbors: n.neighbors,
+      zone,
+      name,
+      isHoldSpot,
+    };
+  });
 
   const skyColor = 0x82b2e4;
   const fogColor = 0xd8caa8;

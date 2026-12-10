@@ -15,6 +15,7 @@ import {
   loadAk47Cs16Parts,
   type Ak47Cs16Parts,
 } from './ak47Cs16Asset';
+import { buildViewmodelHands, type ViewmodelHands } from './weaponHands';
 
 export interface BuiltWeaponModel {
   group: THREE.Group;
@@ -389,12 +390,19 @@ function buildGrenadeGeometryParts(
 export function buildWeaponModel(
   weaponId: WeaponId,
   skin: WeaponSkin,
-  maxAnisotropy = 4
+  maxAnisotropy = 4,
+  options?: { viewmodelTeam?: 'CT' | 'T' | string }
 ): BuiltWeaponModel {
   const group = new THREE.Group();
   const magGroup = new THREE.Group();
   const boltGroup = new THREE.Group();
   group.add(magGroup, boltGroup);
+
+  let viewmodelHands: ViewmodelHands | null = null;
+  if (options?.viewmodelTeam) {
+    viewmodelHands = buildViewmodelHands(weaponId, options.viewmodelTeam as any);
+    group.add(viewmodelHands.group);
+  }
 
   let disposed = false;
   const geometries: THREE.BufferGeometry[] = [];
@@ -1811,6 +1819,10 @@ export function buildWeaponModel(
 
     boltGroup.position.set(0, 0, boltPull * (isPistolSlide ? 0.068 : 0.105));
     boltGroup.rotation.set(0, 0, isBoltSniper ? boltPull * 0.65 : 0);
+
+    if (viewmodelHands) {
+      viewmodelHands.updateReload(progress);
+    }
   };
 
   return {
@@ -1838,6 +1850,10 @@ export function buildWeaponModel(
     dispose: () => {
       disposed = true;
       readyCallbacks = [];
+      if (viewmodelHands) {
+        viewmodelHands.dispose();
+        viewmodelHands = null;
+      }
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((t) => t.dispose());

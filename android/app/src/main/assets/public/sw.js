@@ -87,7 +87,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "revision": "06b5240a8fe337ee9e1c268afe217133"
   }, {
     "url": "index.html",
-    "revision": "bac309c8c82b7d6d34dd65b9e4cbc87a"
+    "revision": "a80a097409815bfc69941be49461514f"
   }, {
     "url": "icon.svg",
     "revision": "378c433cca4e3362914a68f3789baa4c"
@@ -134,7 +134,7 @@ define(['./workbox-43e44e5a'], (function (workbox) { 'use strict';
     "url": "assets/map_dust2_classic_thumb.svg",
     "revision": null
   }, {
-    "url": "assets/index-Jf-aA9UK.js",
+    "url": "assets/index-GiHSPjCc.js",
     "revision": null
   }, {
     "url": "assets/index-Cwlm2cK9.css",

@@ -450,8 +450,9 @@ function findNearestNodeId(pos: THREE.Vector3, navNodes: NavNode[]): number {
   let bestDistSq = Infinity;
   for (let i = 0; i < navNodes.length; i++) {
     const dx = navNodes[i].pos.x - pos.x;
+    const dy = (navNodes[i].pos.y - pos.y) * 2.8;
     const dz = navNodes[i].pos.z - pos.z;
-    const dSq = dx * dx + dz * dz;
+    const dSq = dx * dx + dy * dy + dz * dz;
     if (dSq < bestDistSq) {
       bestDistSq = dSq;
       bestId = navNodes[i].id;
@@ -465,26 +466,52 @@ function findNavPath(startPos: THREE.Vector3, goalNodeId: number, navNodes: NavN
   const startId = findNearestNodeId(startPos, navNodes);
   if (startId === goalNodeId) return [goalNodeId];
 
-  const queue: number[] = [startId];
-  const visited = new Set<number>([startId]);
+  const dist = new Map<number, number>();
   const parent = new Map<number, number>();
+  const visited = new Set<number>();
 
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
+  dist.set(startId, 0);
+  const frontier: number[] = [startId];
+
+  while (frontier.length > 0) {
+    let bestIdx = 0;
+    let bestDist = dist.get(frontier[0]) ?? Infinity;
+    for (let i = 1; i < frontier.length; i++) {
+      const d = dist.get(frontier[i]) ?? Infinity;
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    const curr = frontier.splice(bestIdx, 1)[0];
     if (curr === goalNodeId) break;
-    const node = navNodes[curr];
-    if (!node) continue;
-    for (let i = 0; i < node.neighbors.length; i++) {
-      const next = node.neighbors[i];
-      if (!visited.has(next)) {
-        visited.add(next);
-        parent.set(next, curr);
-        queue.push(next);
+    visited.add(curr);
+
+    const currNode = navNodes[curr];
+    if (!currNode) continue;
+    const currDist = dist.get(curr)!;
+
+    for (let i = 0; i < currNode.neighbors.length; i++) {
+      const nextId = currNode.neighbors[i];
+      if (visited.has(nextId)) continue;
+      const nextNode = navNodes[nextId];
+      if (!nextNode) continue;
+
+      const edgeCost = currNode.pos.distanceTo(nextNode.pos);
+      const newDist = currDist + edgeCost;
+      const oldDist = dist.get(nextId) ?? Infinity;
+
+      if (newDist < oldDist) {
+        dist.set(nextId, newDist);
+        parent.set(nextId, curr);
+        if (!frontier.includes(nextId)) {
+          frontier.push(nextId);
+        }
       }
     }
   }
 
-  if (!visited.has(goalNodeId)) return [goalNodeId];
+  if (!parent.has(goalNodeId) && startId !== goalNodeId) return [goalNodeId];
   const path: number[] = [];
   let trace: number | undefined = goalNodeId;
   while (trace !== undefined && trace !== startId) {
@@ -821,7 +848,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 450);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.02, 450);
         scene.add(camera);
 
         const renderer = new THREE.WebGLRenderer({
@@ -1074,7 +1101,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         isSkinWeaponId(weaponId) ? equippedSkins[weaponId] : undefined
       );
       playerState.inspectTimer = 0;
-      const built = buildWeaponModel(weaponId, skin, maxAniso);
+      const built = buildWeaponModel(weaponId, skin, maxAniso, {
+        viewmodelTeam: matchConfig.team,
+      });
       const wSlot = WEAPONS[weaponId].slot;
       if (weaponId === 'knife') {
         built.group.position.set(0.22, -0.22, -0.34);
@@ -2313,7 +2342,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       bots.forEach((b) => {
         b.hasC4 = false;
         if (b.team === 'CT' && b.alive) {
-          b.pathQueue = [];
+          b.state = 'retake';
+          b.holdTimer = 0;
+          const gNode = findNearestNodeId(bombPos, builtMap.navNodes);
+          b.pathQueue = findNavPath(b.pos, gNode, builtMap.navNodes);
+        } else if (b.team === 'T' && b.alive) {
+          b.state = 'guard_bomb';
           b.holdTimer = 0;
         }
       });
@@ -3990,13 +4024,33 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
           let effX = moveX;
           let effZ = moveZ;
+
+          // Soft bot-to-bot separation to avoid doorway bottlenecks
+          let sepX = 0;
+          let sepZ = 0;
+          for (let b = 0; b < bots.length; b++) {
+            const other = bots[b];
+            if (other === bot || !other.alive) continue;
+            const dx = bot.pos.x - other.pos.x;
+            const dz = bot.pos.z - other.pos.z;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < 0.72 && distSq > 0.0001) {
+              const d = Math.sqrt(distSq);
+              const force = (0.85 - d) / 0.85;
+              sepX += (dx / d) * force * 0.04;
+              sepZ += (dz / d) * force * 0.04;
+            }
+          }
+          effX += sepX;
+          effZ += sepZ;
+
           if (tracker.sidestepTimer > 0) {
             const nx = moveX / stepLen;
             const nz = moveZ / stepLen;
             const perpX = -nz * tracker.sidestepDir;
             const perpZ = nx * tracker.sidestepDir;
-            effX = (nx * 0.35 + perpX * 0.9) * stepLen;
-            effZ = (nz * 0.35 + perpZ * 0.9) * stepLen;
+            effX = (nx * 0.35 + perpX * 0.9) * stepLen + sepX;
+            effZ = (nz * 0.35 + perpZ * 0.9) * stepLen + sepZ;
           }
 
           const bx0 = bot.pos.x;
@@ -4215,19 +4269,29 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
             // 2. Tactical Finite State Machine (with CT Defuse & T Bomb Priority)
             const dBomb = Math.hypot(bot.pos.x - bombPos.x, bot.pos.z - bombPos.z);
-            const isDesignatedDefuser =
-              matchConfig.gameMode === 'bomb' &&
-              bombState === 'planted' &&
-              bot.team === 'CT' &&
-              (activeDefusingBotId ? activeDefusingBotId === bot.id : closestCTBotId === bot.id);
-
+            const isDefuserAvailable =
+              !activeDefusingBotId || activeDefusingBotId === bot.id;
             const canStickDefuse =
-              isDesignatedDefuser &&
-              dBomb < 3.4 &&
-              (!nearestEnemyPos || bestDist > 6.5 || bombTimerSec < 11);
+              bot.team === 'CT' &&
+              bombState === 'planted' &&
+              isDefuserAvailable &&
+              dBomb < 3.5 &&
+              (!nearestEnemyPos || bestDist > 4.8 || bombTimerSec < 15);
 
             if (canStickDefuse) {
               bot.state = 'defuse_c4';
+            } else if (
+              matchConfig.gameMode === 'bomb' &&
+              bombState === 'planted' &&
+              bot.team === 'CT'
+            ) {
+              if (dBomb < 3.5 && isDefuserAvailable) {
+                bot.state = 'defuse_c4';
+              } else if (nearestEnemyPos && bestDist < 10) {
+                bot.state = 'engage';
+              } else {
+                bot.state = 'retake';
+              }
             } else if (nearestEnemyPos) {
               bot.lastKnownEnemyPos.copy(nearestEnemyPos);
               bot.enemyMemoryTimer = 4.2;
@@ -4251,12 +4315,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             } else if (
               matchConfig.gameMode === 'bomb' &&
               bombState === 'planted' &&
-              bot.team === 'CT'
-            ) {
-              bot.state = dBomb < 3.4 && isDesignatedDefuser ? 'defuse_c4' : 'retake';
-            } else if (
-              matchConfig.gameMode === 'bomb' &&
-              bombState === 'planted' &&
               bot.team === 'T'
             ) {
               bot.state = 'guard_bomb';
@@ -4277,7 +4335,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 bot.pos.x - targetSite.center.x,
                 bot.pos.z - targetSite.center.z
               );
-              bot.state = dSite < 3.4 ? 'plant_c4' : 'advance';
+              bot.state = dSite < 4.8 ? 'plant_c4' : 'advance';
             } else if (bot.enemyMemoryTimer > 0) {
               bot.state = 'investigate';
             } else if (bot.holdTimer > 0) {
@@ -4653,7 +4711,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                       st.sidestepDir *= -1;
                     }
                     if (st && st.timer > 0.65) {
-                      bot.pathQueue = findNavPath(bot.pos, pickClearRandomNodeId(bot.pos), builtMap.navNodes);
+                      const recoveryTarget =
+                        bot.state === 'retake'
+                          ? findNearestNodeId(bombPos, builtMap.navNodes)
+                          : bot.hasC4
+                            ? findNearestNodeId(
+                                (bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB).center,
+                                builtMap.navNodes
+                              )
+                            : bot.state === 'guard_bomb'
+                              ? findNearestNodeId(bombPos, builtMap.navNodes)
+                              : pickClearRandomNodeId(bot.pos);
+                      bot.pathQueue = findNavPath(bot.pos, recoveryTarget, builtMap.navNodes);
                     }
                   }
                 }
@@ -4705,7 +4774,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                         bestNode.pos.z
                       );
                     }
-                    bot.pathQueue = findNavPath(bot.pos, pickClearRandomNodeId(bot.pos), builtMap.navNodes);
+                    const recoveryTarget =
+                      bot.state === 'retake'
+                        ? findNearestNodeId(bombPos, builtMap.navNodes)
+                        : bot.hasC4
+                          ? findNearestNodeId(
+                              (bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB).center,
+                              builtMap.navNodes
+                            )
+                          : bot.state === 'guard_bomb'
+                            ? findNearestNodeId(bombPos, builtMap.navNodes)
+                            : pickClearRandomNodeId(bot.pos);
+                    bot.pathQueue = findNavPath(bot.pos, recoveryTarget, builtMap.navNodes);
                     tracker.lastX = bot.pos.x;
                     tracker.lastZ = bot.pos.z;
                     tracker.timer = 0;
