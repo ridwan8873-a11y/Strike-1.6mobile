@@ -655,6 +655,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     isReloading: false,
     isScoped: false,
     m4a1Suppressed: true,
+    uspsSuppressed: true,
     ctScore: 0,
     tScore: 0,
     timeRemainingSec: matchConfig.gameMode === 'bomb' ? 115 : 180,
@@ -1109,6 +1110,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       reloadMagDropped: false,
       scoped: false,
       m4a1Suppressed: true,
+      uspsSuppressed: true,
       recoilKick: 0,
       sprayHeat: 0,
       isCrouching: false,
@@ -1170,6 +1172,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       currentWeaponModel = built;
       if (weaponId === 'm4a1') {
         built.setSilencerVisible?.(playerState.m4a1Suppressed);
+      } else if (weaponId === 'usps') {
+        built.setSilencerVisible?.(playerState.uspsSuppressed);
       }
     };
 
@@ -1187,6 +1191,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       playerState.alive = true;
       playerState.scoped = false;
       playerState.m4a1Suppressed = true;
+      playerState.uspsSuppressed = true;
       currentWeaponModel?.setSilencerVisible?.(true);
       playerState.reloading = false;
       playerState.reloadMagDropped = false;
@@ -3045,7 +3050,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       soundEngine.playGunshot(
         weapon.id,
         1,
-        weapon.id === 'm4a1' ? playerState.m4a1Suppressed : undefined
+        weapon.id === 'm4a1'
+          ? playerState.m4a1Suppressed
+          : weapon.id === 'usps'
+            ? playerState.uspsSuppressed
+            : undefined
       );
 
       let spreadAmount = 0;
@@ -3500,6 +3509,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           playerState.activeWeaponId = wId;
           playerState.scoped = false;
           if (wId === 'm4a1') playerState.m4a1Suppressed = true;
+          if (wId === 'usps') playerState.uspsSuppressed = true;
           playerState.reloading = false;
           playerState.reloadMagDropped = false;
           soundEngine.stopReloadAudio();
@@ -3785,6 +3795,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               playerState.m4a1Suppressed = !playerState.m4a1Suppressed;
               currentWeaponModel?.setSilencerVisible?.(playerState.m4a1Suppressed);
               soundEngine.playM4a1SilencerToggle(playerState.m4a1Suppressed);
+            } else if (playerState.activeWeaponId === 'usps') {
+              playerState.uspsSuppressed = !playerState.uspsSuppressed;
+              currentWeaponModel?.setSilencerVisible?.(playerState.uspsSuppressed);
+              soundEngine.playUspsSilencerToggle(playerState.uspsSuppressed);
             }
           }
         }
@@ -4224,7 +4238,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const isSuppressedShot =
                 weaponCfg.id === 'm4a1'
                   ? playerState.m4a1Suppressed
-                  : Boolean(weaponCfg.suppressed);
+                  : weaponCfg.id === 'usps'
+                    ? playerState.uspsSuppressed
+                    : Boolean(weaponCfg.suppressed);
               muzzleLight.intensity = isSuppressedShot ? 1.6 : 4.2;
             } else {
               currentWeaponModel.muzzleFlash.visible = false;
@@ -5614,6 +5630,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           isReloading: playerState.reloading,
           isScoped: playerState.scoped,
           m4a1Suppressed: playerState.m4a1Suppressed,
+          uspsSuppressed: playerState.uspsSuppressed,
           ctScore,
           tScore,
           timeRemainingSec: Math.ceil(timeRemainingSec),
@@ -6553,8 +6570,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               />
               <div className="text-right font-mono-hud">
                 <div className="text-[10px] font-medium text-amber-400">
-                  {hud.weaponId === 'm4a1'
-                    ? `${hud.skinName} · ${hud.m4a1Suppressed ? 'SILENCED' : 'UNSILENCED'}`
+                  {hud.weaponId === 'm4a1' || hud.weaponId === 'usps'
+                    ? `${hud.skinName} · ${(hud.weaponId === 'm4a1' ? hud.m4a1Suppressed : hud.uspsSuppressed) ? 'SILENCED' : 'UNSILENCED'}`
                     : hud.skinName}
                 </div>
                 <div
@@ -6840,8 +6857,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 </span>
               </button>
 
-              {/* Modern Circular Scope / M4A1 Silencer Button */}
-              {(activeWeapon.hasScope || activeWeapon.id === 'm4a1') && (
+              {/* Modern Circular Scope / Silencer Button */}
+              {(activeWeapon.hasScope || activeWeapon.id === 'm4a1' || activeWeapon.id === 'usps') && (
                 <button
                   type="button"
                   onTouchStart={(e) => {
@@ -6855,7 +6872,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     transform: `translate(-50%, -50%) scale(${layout.elements.scope.scale})`,
                   }}
                   className={`fixed z-30 flex h-12 w-12 flex-col items-center justify-center rounded-full border shadow-lg backdrop-blur-md transition active:scale-90 ${
-                    (activeWeapon.hasScope ? hud.isScoped : hud.m4a1Suppressed)
+                    (activeWeapon.hasScope
+                      ? hud.isScoped
+                      : activeWeapon.id === 'usps'
+                        ? hud.uspsSuppressed
+                        : hud.m4a1Suppressed)
                       ? 'border-amber-200 bg-gradient-to-br from-amber-400 to-orange-500 text-stone-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
                       : 'border-amber-400/45 bg-slate-950/60 text-amber-300'
                   }`}

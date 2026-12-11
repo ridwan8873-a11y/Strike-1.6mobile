@@ -20,6 +20,11 @@ import {
   loadDeagleCs16Parts,
   type DeagleCs16Data,
 } from './deagleCs16Asset';
+import {
+  getCachedUspsCyrexParts,
+  loadUspsCyrexParts,
+  type UspsCyrexData,
+} from './uspsAsset';
 import { buildViewmodelHands, type ViewmodelHands } from './weaponHands';
 
 export interface BuiltWeaponModel {
@@ -595,9 +600,16 @@ export function buildWeaponModel(
   let flashY = 0.018;
 
   let readyCallbacks: (() => void)[] = [];
-  let isModelReady = weaponId !== 'ak47' && weaponId !== 'm4a1' && weaponId !== 'm4a4' && weaponId !== 'deagle';
+  let isModelReady =
+    weaponId !== 'ak47' &&
+    weaponId !== 'm4a1' &&
+    weaponId !== 'm4a4' &&
+    weaponId !== 'deagle' &&
+    weaponId !== 'usps';
   const m4SilencerMeshes: THREE.Mesh[] = [];
   let m4SilencerVisible = true;
+  const uspsSilencerMeshes: THREE.Mesh[] = [];
+  let uspsSilencerVisible = true;
   const markModelReady = () => {
     isModelReady = true;
     const cbs = readyCallbacks;
@@ -1093,8 +1105,73 @@ export function buildWeaponModel(
     addPart(new THREE.SphereGeometry(0.005, 8, 8), arcGlowMat, 0, 0.021, -0.194);
     flashZ = -0.21;
     flashY = 0.021;
+  } else if (weaponId === 'usps') {
+    // =========================================================================
+    // EXACT USP-S CYREX (Exact GLB Model, Unmodified Texture, Detachable Silencer)
+    // =========================================================================
+    const uspsPivotGroup = boltGroup;
+    const populateUspsCyrex = (data: UspsCyrexData) => {
+      if (disposed) return;
+      const clone = data.group.clone(true);
+      clone.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.name === 'usps_cyrex_silencer') {
+          mesh.visible = uspsSilencerVisible;
+          uspsSilencerMeshes.push(mesh);
+        }
+      });
+      uspsPivotGroup.add(clone);
+      markModelReady();
+    };
+
+    const cachedUsps = getCachedUspsCyrexParts();
+    if (cachedUsps) {
+      populateUspsCyrex(cachedUsps);
+    } else {
+      void loadUspsCyrexParts(maxAnisotropy).then(populateUspsCyrex).catch((err) => {
+        console.error('Failed to load USP-S Cyrex model:', err);
+      });
+    }
+
+    // Realistic .45 ACP steel magazine (shown ONLY during reload so idle USP-S stays 100% pure)
+    const uspMagMat = new THREE.MeshStandardMaterial({
+      color: 0x2d323b,
+      metalness: 0.86,
+      roughness: 0.3,
+    });
+    const uspBrassMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a83e,
+      metalness: 0.88,
+      roughness: 0.22,
+    });
+    const uspCopperMat = new THREE.MeshStandardMaterial({
+      color: 0xb86432,
+      metalness: 0.8,
+      roughness: 0.3,
+    });
+    materials.push(uspMagMat, uspBrassMat, uspCopperMat);
+
+    const uspMagPivot = new THREE.Group();
+    uspMagPivot.position.set(0, -0.068, 0.016);
+    uspMagPivot.rotation.set(-0.24, 0, 0);
+    magGroup.add(uspMagPivot);
+
+    addTo(uspMagPivot, new THREE.BoxGeometry(0.016, 0.084, 0.032), uspMagMat, 0, 0, 0);
+    addTo(uspMagPivot, new THREE.BoxGeometry(0.021, 0.011, 0.038), gripMat, 0, -0.045, 0.002);
+
+    const freshRoundGroup = new THREE.Group();
+    freshRoundGroup.position.set(0, 0.045, -0.002);
+    uspMagPivot.add(freshRoundGroup);
+    addTo(freshRoundGroup, new THREE.CylinderGeometry(0.0046, 0.0046, 0.019, 10), uspBrassMat, 0, 0, 0.002, Math.PI / 2, 0, 0);
+    addTo(freshRoundGroup, new THREE.ConeGeometry(0.0044, 0.01, 10), uspCopperMat, 0, 0, -0.012, -Math.PI / 2, 0, 0);
+
+    magGroup.visible = false;
+    (magGroup as THREE.Group & { userData: { freshRoundGroup?: THREE.Group } }).userData.freshRoundGroup =
+      freshRoundGroup;
+
+    flashZ = uspsSilencerVisible ? -0.33 : -0.175;
+    flashY = 0.026;
   } else if (
-    weaponId === 'usps' ||
     weaponId === 'glock18' ||
     weaponId === 'p250' ||
     weaponId === 'dual_berettas' ||
@@ -1193,8 +1270,7 @@ export function buildWeaponModel(
       flashZ = -0.28;
       flashY = 0.024;
     } else {
-      // USP-S / Glock-18 / P250 / Five-SeveN / CZ75-Auto
-      const hasSup = weaponId === 'usps';
+      // Glock-18 / P250 / Five-SeveN / CZ75-Auto
       const hasFrontSpareMag = weaponId === 'cz75';
       const slideLen = weaponId === 'fiveseven' ? 0.21 : 0.19;
       addPart(new THREE.BoxGeometry(0.027, 0.022, slideLen), gripMat, 0, 0.004, -0.072);
@@ -1240,17 +1316,9 @@ export function buildWeaponModel(
       if (hasFrontSpareMag) {
         addMagPart(new THREE.BoxGeometry(0.018, 0.085, 0.028), accentMat, 0, -0.05, -0.132, 0.14);
       }
-      if (hasSup) {
-        // Cylindrical OSP / KAC Suppressor on USP-S
-        addPart(new THREE.CylinderGeometry(0.0145, 0.0145, 0.165, 16), darkSteelMat, 0, 0.026, -0.255, Math.PI / 2);
-        addPart(new THREE.CircleGeometry(0.005, 10), boreVoidMat, 0, 0.026, -0.339, 0, Math.PI, 0);
-        flashZ = -0.35;
-        flashY = 0.026;
-      } else {
-        addPart(new THREE.CircleGeometry(0.0048, 10), boreVoidMat, 0, 0.027, -0.174, 0, Math.PI, 0);
-        flashZ = -0.19;
-        flashY = 0.027;
-      }
+      addPart(new THREE.CircleGeometry(0.0048, 10), boreVoidMat, 0, 0.027, -0.174, 0, Math.PI, 0);
+      flashZ = -0.19;
+      flashY = 0.027;
     }
   } else if (
     weaponId === 'ump45' ||
@@ -1710,10 +1778,10 @@ export function buildWeaponModel(
   }
 
   const updateReload = (progress: number) => {
-    const isDeagle = weaponId === 'deagle';
+    const isExactPistol = weaponId === 'deagle' || weaponId === 'usps';
 
     if (progress <= 0 || progress >= 1) {
-      magGroup.visible = !isDeagle;
+      magGroup.visible = !isExactPistol;
       magGroup.position.set(0, 0, 0);
       magGroup.rotation.set(0, 0, 0);
       boltGroup.position.set(0, 0, 0);
@@ -1724,7 +1792,7 @@ export function buildWeaponModel(
       return;
     }
 
-    if (isDeagle) {
+    if (isExactPistol) {
       // Realistic Desert Eagle reload synced with audio (0.08 drop, 0.48 mag slam, 0.74-0.84 rack & snap)
       const freshRound = (
         magGroup as THREE.Group & { userData: { freshRoundGroup?: THREE.Group } }
@@ -1795,7 +1863,6 @@ export function buildWeaponModel(
     }
 
     const isPistolSlide =
-      weaponId === 'usps' ||
       weaponId === 'glock18' ||
       weaponId === 'p250' ||
       weaponId === 'dual_berettas' ||
@@ -1879,7 +1946,15 @@ export function buildWeaponModel(
             });
             muzzleFlash.position.z = visible ? -0.71 : -0.58;
           }
-        : undefined,
+        : weaponId === 'usps'
+          ? (visible: boolean) => {
+              uspsSilencerVisible = visible;
+              uspsSilencerMeshes.forEach((m) => {
+                m.visible = visible;
+              });
+              muzzleFlash.position.z = visible ? -0.33 : -0.175;
+            }
+          : undefined,
     onReady: (cb: () => void) => {
       if (isModelReady) {
         cb();

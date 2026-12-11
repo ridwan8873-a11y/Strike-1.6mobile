@@ -313,6 +313,7 @@ export interface HudSnapshot {
   isReloading: boolean;
   isScoped: boolean;
   m4a1Suppressed: boolean;
+  uspsSuppressed: boolean;
   ctScore: number;
   tScore: number;
   timeRemainingSec: number;

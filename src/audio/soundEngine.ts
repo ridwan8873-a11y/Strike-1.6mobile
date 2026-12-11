@@ -23,6 +23,16 @@ const DEAGLE_CLIPOUT_URL = '/assets/aistudio/de_clipout_1c0bef96.wav';
 const CLIPIN1_URL = '/assets/aistudio/clipin1_019bb530.wav';
 const CLIPOUT1_URL = '/assets/aistudio/clipout1_669c8cec.wav';
 
+const USP_SILENCED_SHOT_1_URL = '/assets/aistudio/usp1_bfcc65e8.wav';
+const USP_SILENCED_SHOT_2_URL = '/assets/aistudio/usp2_bfcc65e8.wav';
+const USP_UNSIL_SHOT_URL = '/assets/aistudio/usp_unsil-1_26c4cc81.wav';
+const USP_CLIPOUT_URL = '/assets/aistudio/usp_clipout_6fd18562.wav';
+const USP_CLIPIN_URL = '/assets/aistudio/usp_clipin_37e8df12.wav';
+const USP_SLIDEBACK_URL = '/assets/aistudio/usp_slideback_e55ec3b4.wav';
+const USP_SLIDERELEASE_URL = '/assets/aistudio/usp_sliderelease_f020d13e.wav';
+const USP_SILENCER_ON_URL = '/assets/aistudio/usp_silencer_on_20819ef4.wav';
+const USP_SILENCER_OFF_URL = '/assets/aistudio/usp_silencer_off_3f3b9c8d.wav';
+
 const PRELOAD_AUDIO_URLS = [
   BOMB_PLANTED_AUDIO_URL,
   BOMB_DEFUSED_AUDIO_URL,
@@ -43,6 +53,15 @@ const PRELOAD_AUDIO_URLS = [
   DEAGLE_CLIPOUT_URL,
   CLIPIN1_URL,
   CLIPOUT1_URL,
+  USP_SILENCED_SHOT_1_URL,
+  USP_SILENCED_SHOT_2_URL,
+  USP_UNSIL_SHOT_URL,
+  USP_CLIPOUT_URL,
+  USP_CLIPIN_URL,
+  USP_SLIDEBACK_URL,
+  USP_SLIDERELEASE_URL,
+  USP_SILENCER_ON_URL,
+  USP_SILENCER_OFF_URL,
 ];
 
 interface ActiveBufferClip {
@@ -64,10 +83,11 @@ class SoundEngine {
   private bombDefuseVoiceUntil = 0;
   private delayedRoundWinTimer: number | null = null;
   private activeReloadClips: ActiveBufferClip[] = [];
-  private activeDrawClip: ActiveBufferClip | null = null;
+  private activeDrawClips: ActiveBufferClip[] = [];
   private unsilShotAlternator = 0;
   private ak47ShotAlternator = 0;
   private deagleShotAlternator = 0;
+  private uspsShotAlternator = 0;
   private masterVolume = 0.85;
   private cachedVoice: SpeechSynthesisVoice | null = null;
   private lastGrenadeVoiceAt = 0;
@@ -253,14 +273,14 @@ class SoundEngine {
     if (opts?.trackAs === 'reload') {
       this.activeReloadClips.push(clip);
     } else if (opts?.trackAs === 'draw') {
-      this.activeDrawClip = clip;
+      this.activeDrawClips.push(clip);
     }
 
     src.onended = () => {
       if (opts?.trackAs === 'reload') {
         this.activeReloadClips = this.activeReloadClips.filter((c) => c !== clip);
-      } else if (opts?.trackAs === 'draw' && this.activeDrawClip === clip) {
-        this.activeDrawClip = null;
+      } else if (opts?.trackAs === 'draw') {
+        this.activeDrawClips = this.activeDrawClips.filter((c) => c !== clip);
       }
     };
 
@@ -296,13 +316,15 @@ class SoundEngine {
   }
 
   private stopDrawAudio() {
-    if (!this.ctx || !this.activeDrawClip) {
-      this.activeDrawClip = null;
+    if (!this.ctx || this.activeDrawClips.length === 0) {
+      this.activeDrawClips = [];
       return;
     }
-    const clip = this.activeDrawClip;
-    this.activeDrawClip = null;
-    this.stopActiveClip(this.ctx, clip);
+    const clips = this.activeDrawClips;
+    this.activeDrawClips = [];
+    for (const clip of clips) {
+      this.stopActiveClip(this.ctx, clip);
+    }
   }
 
   private playBombAudioClip(url: string, delaySec: number, fallbackPhrase: string) {
@@ -934,28 +956,49 @@ class SoundEngine {
     }
 
     if (weaponId === 'usps' || weaponId === 'mp5sd') {
-      // Suppressed Pistol / SMG (USP-S / MP5-SD): Tight baffled air pop + mechanical bolt snap
-      const pitchMul = weaponId === 'usps' ? 1.08 : 0.96;
-      const supSrc = ctx.createBufferSource();
-      supSrc.buffer = this.pinkNoiseBuffer;
-      const supBp = ctx.createBiquadFilter();
-      supBp.type = 'bandpass';
-      supBp.frequency.setValueAtTime(2450 * pitchMul * jitter, now);
-      supBp.frequency.exponentialRampToValueAtTime(560, now + 0.062);
-      supBp.Q.value = 1.6;
-      const supGain = ctx.createGain();
-      supGain.gain.setValueAtTime(0.76 * dScale, now);
-      supGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      supSrc.connect(supBp).connect(supGain).connect(out);
-      supSrc.start(now, noiseOffset);
-      supSrc.stop(now + 0.085);
+      const isSuppressed = weaponId === 'usps' ? (suppressedOverride ?? true) : true;
 
-      this.playReceiverThud(ctx, out, now, 265 * pitchMul * jitter, 88, 0.055, 0.42 * dScale);
-      this.playMetalTransient(ctx, out, now + 0.008, 3600 * jitter, 4.8, 0.032, 0.32 * dScale, 1700);
-      if (dScale > 0.85) {
-        this.playShellCasing(ctx, out, now + 0.22, 0.1 * dScale, false);
+      if (weaponId === 'usps') {
+        const sampleUrl = isSuppressed
+          ? this.uspsShotAlternator++ % 2 === 0
+            ? USP_SILENCED_SHOT_1_URL
+            : USP_SILENCED_SHOT_2_URL
+          : USP_UNSIL_SHOT_URL;
+        const cachedShot = this.audioClipCache.get(sampleUrl);
+        if (cachedShot) {
+          this.playBufferClip(ctx, cachedShot, 0, (isSuppressed ? 0.94 : 0.98) * dScale, {
+            lowpassHz: dScale < 0.72 ? 1500 + dScale * 6500 : undefined,
+          });
+          return;
+        }
+        void this.loadAudioClip(sampleUrl, ctx);
       }
-      return;
+
+      if (isSuppressed) {
+        // Suppressed Pistol / SMG (USP-S / MP5-SD): Tight baffled air pop + mechanical bolt snap
+        const pitchMul = weaponId === 'usps' ? 1.08 : 0.96;
+        const supSrc = ctx.createBufferSource();
+        supSrc.buffer = this.pinkNoiseBuffer;
+        const supBp = ctx.createBiquadFilter();
+        supBp.type = 'bandpass';
+        supBp.frequency.setValueAtTime(2450 * pitchMul * jitter, now);
+        supBp.frequency.exponentialRampToValueAtTime(560, now + 0.062);
+        supBp.Q.value = 1.6;
+        const supGain = ctx.createGain();
+        supGain.gain.setValueAtTime(0.76 * dScale, now);
+        supGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+        supSrc.connect(supBp).connect(supGain).connect(out);
+        supSrc.start(now, noiseOffset);
+        supSrc.stop(now + 0.085);
+
+        this.playReceiverThud(ctx, out, now, 265 * pitchMul * jitter, 88, 0.055, 0.42 * dScale);
+        this.playMetalTransient(ctx, out, now + 0.008, 3600 * jitter, 4.8, 0.032, 0.32 * dScale, 1700);
+        if (dScale > 0.85) {
+          this.playShellCasing(ctx, out, now + 0.22, 0.1 * dScale, false);
+        }
+        return;
+      }
+      // Unsuppressed USP-S (.45 ACP) fallback if sample still decoding
     }
 
     if (
@@ -1396,6 +1439,55 @@ class SoundEngine {
       return;
     }
 
+    if (weaponId === 'usps') {
+      const clipOutBuf = this.audioClipCache.get(USP_CLIPOUT_URL);
+      const clipInBuf = this.audioClipCache.get(USP_CLIPIN_URL);
+      const slideBackBuf = this.audioClipCache.get(USP_SLIDEBACK_URL);
+      const slideReleaseBuf = this.audioClipCache.get(USP_SLIDERELEASE_URL);
+
+      const dOut = dur * 0.06;
+      const dIn = dur * 0.44;
+      const dSlideBack = dur * 0.70;
+      const dSlideRelease = dur * 0.85;
+
+      if (clipOutBuf && clipInBuf) {
+        this.playBufferClip(ctx, clipOutBuf, dOut, 0.94, {
+          maxDurationSec: Math.max(0.45, dIn - dOut + 0.02),
+          fadeOutSec: 0.035,
+          trackAs: 'reload',
+        });
+        this.playBufferClip(ctx, clipInBuf, dIn, 0.96, {
+          maxDurationSec: Math.max(0.42, dSlideBack - dIn + 0.04),
+          fadeOutSec: 0.035,
+          trackAs: 'reload',
+        });
+
+        if (slideBackBuf) {
+          this.playBufferClip(ctx, slideBackBuf, dSlideBack, 0.9, {
+            maxDurationSec: Math.max(0.2, dSlideRelease - dSlideBack + 0.03),
+            fadeOutSec: 0.03,
+            trackAs: 'reload',
+          });
+        } else {
+          this.playMechSlide(ctx, out, now + dSlideBack, 2100, 3150, 2.8, 0.08, 0.55);
+        }
+
+        if (slideReleaseBuf) {
+          this.playBufferClip(ctx, slideReleaseBuf, dSlideRelease, 0.94, {
+            trackAs: 'reload',
+          });
+        } else {
+          this.playMetalTransient(ctx, out, now + dSlideRelease, 3450, 5.4, 0.05, 0.68, 1500);
+        }
+        return;
+      }
+
+      void this.loadAudioClip(USP_CLIPOUT_URL, ctx);
+      void this.loadAudioClip(USP_CLIPIN_URL, ctx);
+      void this.loadAudioClip(USP_SLIDEBACK_URL, ctx);
+      void this.loadAudioClip(USP_SLIDERELEASE_URL, ctx);
+    }
+
     if (weaponId === 'nova' || weaponId === 'sawedoff' || weaponId === 'xm1014') {
       // Tube-fed Shotguns: Shell-by-shell thumb loading clicks + pump rack
       const shellCount = 4;
@@ -1552,7 +1644,34 @@ class SoundEngine {
       return;
     }
 
-    if (weaponId === 'usps' || weaponId === 'glock18' || weaponId === 'p250' || weaponId === 'dual_berettas' || weaponId === 'fiveseven' || weaponId === 'tec9' || weaponId === 'cz75' || weaponId === 'r8') {
+    if (weaponId === 'usps') {
+      const slideBackBuf = this.audioClipCache.get(USP_SLIDEBACK_URL);
+      const slideReleaseBuf = this.audioClipCache.get(USP_SLIDERELEASE_URL);
+      if (slideBackBuf && slideReleaseBuf) {
+        this.playBufferClip(ctx, slideBackBuf, 0, 0.88, {
+          maxDurationSec: 0.25,
+          fadeOutSec: 0.03,
+          trackAs: 'draw',
+        });
+        this.playBufferClip(ctx, slideReleaseBuf, 0.21, 0.92, {
+          trackAs: 'draw',
+        });
+        return;
+      }
+      if (slideReleaseBuf) {
+        this.playBufferClip(ctx, slideReleaseBuf, 0.06, 0.92, {
+          trackAs: 'draw',
+        });
+        return;
+      }
+      void this.loadAudioClip(USP_SLIDEBACK_URL, ctx);
+      void this.loadAudioClip(USP_SLIDERELEASE_URL, ctx);
+      this.playMechSlide(ctx, out, now, 1600, 2600, 2.4, 0.07, 0.34);
+      this.playMetalTransient(ctx, out, now + 0.06, 3550, 5.4, 0.04, 0.48, 1600);
+      return;
+    }
+
+    if (weaponId === 'glock18' || weaponId === 'p250' || weaponId === 'dual_berettas' || weaponId === 'fiveseven' || weaponId === 'tec9' || weaponId === 'cz75' || weaponId === 'r8') {
       this.playMechSlide(ctx, out, now, 1600, 2600, 2.4, 0.07, 0.34);
       this.playMetalTransient(ctx, out, now + 0.06, 3550, 5.4, 0.04, 0.48, 1600);
       return;
@@ -1600,6 +1719,7 @@ class SoundEngine {
   public playM4a1SilencerToggle(attached: boolean) {
     const ctx = this.ensureContext();
     if (!ctx || this.masterVolume <= 0.01) return;
+    this.stopDrawAudio();
     const cached = this.audioClipCache.get(M4A1_SILENCER_ON_URL);
     if (cached) {
       this.playBufferClip(ctx, cached, 0, 0.9, {
@@ -1614,6 +1734,27 @@ class SoundEngine {
         this.playBufferClip(ctx, decoded, 0, 0.9, {
           playbackRate: attached ? 1.0 : 0.92,
           maxDurationSec: 0.41,
+          trackAs: 'draw',
+        });
+      }
+    });
+  }
+
+  public playUspsSilencerToggle(attached: boolean) {
+    const ctx = this.ensureContext();
+    if (!ctx || this.masterVolume <= 0.01) return;
+    this.stopDrawAudio();
+    const sampleUrl = attached ? USP_SILENCER_ON_URL : USP_SILENCER_OFF_URL;
+    const cached = this.audioClipCache.get(sampleUrl);
+    if (cached) {
+      this.playBufferClip(ctx, cached, 0, 0.95, {
+        trackAs: 'draw',
+      });
+      return;
+    }
+    void this.loadAudioClip(sampleUrl, ctx).then((decoded) => {
+      if (decoded && this.masterVolume > 0.01) {
+        this.playBufferClip(ctx, decoded, 0, 0.95, {
           trackAs: 'draw',
         });
       }
