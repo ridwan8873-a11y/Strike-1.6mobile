@@ -58,11 +58,12 @@ export default defineConfig(({ command }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,glb,wav,woff,woff2}'],
+          globIgnores: ['assets/aistudio/**/*.html', 'assets/aistudio/**/*.png', 'assets/aistudio/**/*.jpg'],
           navigateFallbackDenylist: [/^\/api/, /^\/ws/],
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: /^\/(api|ws)(\/|$)/i,

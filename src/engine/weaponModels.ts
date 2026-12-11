@@ -15,6 +15,11 @@ import {
   loadAk47Cs16Parts,
   type Ak47Cs16Parts,
 } from './ak47Cs16Asset';
+import {
+  getCachedDeagleCs16Parts,
+  loadDeagleCs16Parts,
+  type DeagleCs16Data,
+} from './deagleCs16Asset';
 import { buildViewmodelHands, type ViewmodelHands } from './weaponHands';
 
 export interface BuiltWeaponModel {
@@ -590,7 +595,7 @@ export function buildWeaponModel(
   let flashY = 0.018;
 
   let readyCallbacks: (() => void)[] = [];
-  let isModelReady = weaponId !== 'ak47' && weaponId !== 'm4a1' && weaponId !== 'm4a4';
+  let isModelReady = weaponId !== 'ak47' && weaponId !== 'm4a1' && weaponId !== 'm4a4' && weaponId !== 'deagle';
   const m4SilencerMeshes: THREE.Mesh[] = [];
   let m4SilencerVisible = true;
   const markModelReady = () => {
@@ -889,138 +894,99 @@ export function buildWeaponModel(
     flashY = 0.024;
   } else if (weaponId === 'deagle') {
     // =========================================================================
-    // TRUE-TO-LIFE IMI DESERT EAGLE .50 AE (Iconic Tapered Triangle Barrel!)
+    // EXACT CSS DESERT EAGLE (Exact GLB Model & Original Texture)
     // =========================================================================
-    // 1. Slim forged steel frame + beaver tail + dust cover rail (31mm wide)
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.048, -0.018],
-          [0.195, -0.016],
-          [0.215, 0.004],
-          [0.215, 0.014],
-          [-0.048, 0.014],
-        ],
-        0.029,
-        0.0018
-      ),
-      darkSteelMat,
+    const deaglePivotGroup = boltGroup;
+    const populateDeagleCs = (data: DeagleCs16Data) => {
+      if (disposed) return;
+      const clone = data.group.clone(true);
+      deaglePivotGroup.add(clone);
+      markModelReady();
+    };
+
+    const cachedDeagle = getCachedDeagleCs16Parts();
+    if (cachedDeagle) {
+      populateDeagleCs(cachedDeagle);
+    } else {
+      void loadDeagleCs16Parts(maxAnisotropy).then(populateDeagleCs).catch((err) => {
+        console.error('Failed to load CSS Desert Eagle model:', err);
+      });
+    }
+
+    // Realistic .50 AE steel magazine (shown ONLY during reload so idle Deagle stays 100% pure)
+    const magBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x3b424d,
+      metalness: 0.88,
+      roughness: 0.28,
+    });
+    const brassRoundMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a83e,
+      metalness: 0.88,
+      roughness: 0.22,
+    });
+    const copperTipMat = new THREE.MeshStandardMaterial({
+      color: 0xb86432,
+      metalness: 0.8,
+      roughness: 0.3,
+    });
+    materials.push(magBodyMat, brassRoundMat, copperTipMat);
+
+    // Tilted at -0.31 rad to match the exact Desert Eagle grip angle
+    const deagleMagPivot = new THREE.Group();
+    deagleMagPivot.position.set(0, -0.072, 0.039);
+    deagleMagPivot.rotation.set(-0.31, 0, 0);
+    magGroup.add(deagleMagPivot);
+
+    const magBodyMesh = addTo(
+      deagleMagPivot,
+      new THREE.BoxGeometry(0.017, 0.088, 0.036),
+      magBodyMat,
       0,
       0,
       0
     );
-    // Contoured Hogue wrap-around rubber grip with finger grooves
-    addPart(
-      makeProfileGeo(
-        [
-          [-0.036, -0.014],
-          [0.018, -0.014],
-          [-0.01, -0.122],
-          [-0.062, -0.122],
-        ],
-        0.028,
-        0.0028
-      ),
+    void magBodyMesh;
+    // Extended tactical basepad
+    addTo(
+      deagleMagPivot,
+      new THREE.BoxGeometry(0.022, 0.013, 0.043),
       gripMat,
       0,
+      -0.048,
+      0.002
+    );
+    // Brass .50 AE top cartridge + copper hollow-point nose (revealed on fresh mag insert)
+    const freshRoundGroup = new THREE.Group();
+    freshRoundGroup.position.set(0, 0.047, -0.002);
+    deagleMagPivot.add(freshRoundGroup);
+    addTo(
+      freshRoundGroup,
+      new THREE.CylinderGeometry(0.0052, 0.0052, 0.022, 10),
+      brassRoundMat,
+      0,
+      0,
+      0.002,
+      Math.PI / 2,
       0,
       0
     );
-    // Squared Desert Eagle combat trigger guard + trigger
-    addPart(
-      makeTube(
-        [
-          [0, -0.014, 0.01],
-          [0, -0.046, -0.008],
-          [0, -0.046, -0.054],
-          [0, -0.014, -0.06],
-        ],
-        0.0032,
-        10,
-        6
-      ),
-      darkSteelMat,
+    addTo(
+      freshRoundGroup,
+      new THREE.ConeGeometry(0.0049, 0.012, 10),
+      copperTipMat,
       0,
+      0,
+      -0.015,
+      -Math.PI / 2,
       0,
       0
     );
-    addPart(new THREE.BoxGeometry(0.004, 0.016, 0.006), brightSteelMat, 0, -0.028, -0.022, 0.25, 0, 0);
+    magGroup.visible = false;
+    (magGroup as THREE.Group & { userData: { freshRoundGroup?: THREE.Group } }).userData.freshRoundGroup =
+      freshRoundGroup;
 
-    // 2. Iconic Fixed Triangular Tapered Front Barrel Shroud (wide base tapering to sleek top Picatinny rib!)
-    // Lower shroud layer
-    addPart(
-      makeProfileGeo(
-        [
-          [0.095, 0.012],
-          [0.24, 0.012],
-          [0.24, 0.034],
-          [0.095, 0.034],
-        ],
-        0.028,
-        0.0016
-      ),
-      accentMat,
-      0,
-      0,
-      0
-    );
-    // Upper tapered triangular shroud crown (narrower across X -> authentic Deagle wedge silhouette!)
-    addPart(
-      makeProfileGeo(
-        [
-          [0.095, 0.032],
-          [0.24, 0.032],
-          [0.24, 0.052],
-          [0.095, 0.052],
-        ],
-        0.019,
-        0.0016
-      ),
-      accentMat,
-      0,
-      0,
-      0
-    );
-    // Top barrel rib Weaver rail notches + recessed .50 AE muzzle bore + gas cylinder port
-    [-0.14, -0.17, -0.2, -0.225].forEach((rz) => {
-      addPart(new THREE.BoxGeometry(0.019, 0.003, 0.009), darkSteelMat, 0, 0.054, rz);
-    });
-    addPart(new THREE.CircleGeometry(0.0068, 12), boreVoidMat, 0, 0.034, -0.243, 0, Math.PI, 0);
-    addPart(new THREE.CircleGeometry(0.004, 10), boreVoidMat, 0, 0.016, -0.243, 0, Math.PI, 0);
-
-    // 3. Reciprocating Rear Open-Top Slide + Safety Wing Levers + Spurred Hammer + Combat Sights
-    addBoltPart(
-      makeProfileGeo(
-        [
-          [-0.044, 0.014],
-          [0.098, 0.014],
-          [0.098, 0.05],
-          [-0.038, 0.05],
-        ],
-        0.03,
-        0.0018
-      ),
-      skinMat,
-      0,
-      0,
-      0
-    );
-    // Slide rear cocking serrations + ambidextrous safety wing levers
-    [-0.005, 0.005, 0.015, 0.025].forEach((sz) => {
-      addBoltPart(new THREE.BoxGeometry(0.034, 0.024, 0.003), darkSteelMat, 0, 0.032, sz);
-    });
-    addBoltPart(new THREE.BoxGeometry(0.038, 0.009, 0.014), darkSteelMat, 0, 0.042, 0.02);
-    // Front blade sight + dovetail rear combat sight + spurred hammer
-    addBoltPart(new THREE.BoxGeometry(0.005, 0.01, 0.014), darkSteelMat, 0, 0.058, -0.225);
-    addBoltPart(new THREE.BoxGeometry(0.022, 0.01, 0.012), darkSteelMat, 0, 0.056, 0.024);
-    addBoltPart(new THREE.CylinderGeometry(0.006, 0.006, 0.014, 10), brightSteelMat, 0, 0.034, 0.045, -0.5);
-
-    // 4. Slim 7-rd .50 AE Magazine
-    addMagPart(new THREE.BoxGeometry(0.02, 0.105, 0.038), brightSteelMat, 0, -0.072, 0.014, -0.24, 0, 0);
-    addMagPart(new THREE.BoxGeometry(0.026, 0.012, 0.046), darkSteelMat, 0, -0.122, 0.026, -0.24, 0, 0);
-
-    flashZ = -0.27;
-    flashY = 0.034;
+    flashZ = -0.21;
+    flashY = 0.030;
   } else if (weaponId === 'c4') {
     const c4PackMat = new THREE.MeshStandardMaterial({
       map: knurledGrip.map,
@@ -1744,17 +1710,91 @@ export function buildWeaponModel(
   }
 
   const updateReload = (progress: number) => {
+    const isDeagle = weaponId === 'deagle';
+
     if (progress <= 0 || progress >= 1) {
-      magGroup.visible = true;
+      magGroup.visible = !isDeagle;
       magGroup.position.set(0, 0, 0);
       magGroup.rotation.set(0, 0, 0);
       boltGroup.position.set(0, 0, 0);
       boltGroup.rotation.set(0, 0, 0);
+      if (viewmodelHands) {
+        viewmodelHands.updateReload(0);
+      }
+      return;
+    }
+
+    if (isDeagle) {
+      // Realistic Desert Eagle reload synced with audio (0.08 drop, 0.48 mag slam, 0.74-0.84 rack & snap)
+      const freshRound = (
+        magGroup as THREE.Group & { userData: { freshRoundGroup?: THREE.Group } }
+      ).userData.freshRoundGroup;
+
+      if (progress < 0.07) {
+        magGroup.visible = false;
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+      } else if (progress < 0.34) {
+        // Old mag releases and slides cleanly out along the -0.31 rad grip angle
+        const t = (progress - 0.07) / 0.27;
+        const drop = t * t;
+        magGroup.visible = true;
+        if (freshRound) freshRound.visible = false;
+        magGroup.position.set(0, -0.32 * drop, 0.102 * drop);
+        magGroup.rotation.set(0.08 * t, 0, -0.05 * t);
+      } else if (progress < 0.40) {
+        magGroup.visible = false;
+      } else if (progress < 0.50) {
+        // Left hand inserts fresh .50 AE magazine (with brass round) up into the grip well
+        const t = (progress - 0.40) / 0.10;
+        const rem = 1 - t;
+        const easeRem = rem * rem;
+        magGroup.visible = true;
+        if (freshRound) freshRound.visible = true;
+        magGroup.position.set(-0.014 * easeRem, -0.26 * easeRem, 0.082 * easeRem);
+        magGroup.rotation.set(0.06 * easeRem, 0.08 * easeRem, 0);
+      } else {
+        // Seated flush inside grip after slap at 0.48-0.50 -> hide internal mag so GLB remains pure
+        magGroup.visible = false;
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+      }
+
+      // Pistol frame recoil/impulse responses on deaglePivotGroup (boltGroup):
+      // - Mag release micro-drop at 0.08
+      // - Firm mag slap kick-up at 0.48
+      // - Heavy .50 AE slide rack pull-back & crisp chamber snap (0.72 - 0.87)
+      const releaseJolt = Math.exp(-Math.pow((progress - 0.085) / 0.025, 2));
+      const slapJolt = Math.exp(-Math.pow((progress - 0.485) / 0.028, 2));
+
+      let rackCycle = 0;
+      if (progress >= 0.72 && progress < 0.82) {
+        const t = (progress - 0.72) / 0.10;
+        rackCycle = 1 - (1 - t) * (1 - t);
+      } else if (progress >= 0.82 && progress < 0.88) {
+        const t = (progress - 0.82) / 0.06;
+        rackCycle = 1 - t * t;
+      }
+      const snapJolt = Math.exp(-Math.pow((progress - 0.845) / 0.024, 2));
+
+      boltGroup.position.set(
+        -0.004 * rackCycle,
+        -0.005 * releaseJolt + 0.011 * slapJolt + 0.005 * rackCycle - 0.006 * snapJolt,
+        0.026 * rackCycle - 0.008 * snapJolt
+      );
+      boltGroup.rotation.set(
+        -0.04 * releaseJolt + 0.075 * slapJolt + 0.09 * rackCycle - 0.065 * snapJolt,
+        0.03 * rackCycle,
+        -0.05 * releaseJolt + 0.06 * rackCycle
+      );
+
+      if (viewmodelHands) {
+        viewmodelHands.updateReload(progress);
+      }
       return;
     }
 
     const isPistolSlide =
-      weaponId === 'deagle' ||
       weaponId === 'usps' ||
       weaponId === 'glock18' ||
       weaponId === 'p250' ||

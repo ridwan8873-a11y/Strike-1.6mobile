@@ -6624,8 +6624,8 @@ async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
     group.add(decal);
   }
 
-  // 100% collision-verified dynamic navigation mesh generated from meshCollision
-  const step = 3.2;
+  // 100% collision-verified 3D-aware dynamic navigation mesh generated from meshCollision
+  const step = 2.4;
   const canStep = (
     fromX: number,
     fromY: number,
@@ -6633,58 +6633,90 @@ async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
     toX: number,
     toZ: number
   ): { ok: boolean; toY: number } => {
+    if (Math.abs(toX) > 78 || Math.abs(toZ) > 95) return { ok: false, toY: fromY };
     const dist = Math.hypot(toX - fromX, toZ - fromZ);
-    const steps = Math.max(3, Math.ceil(dist / 0.45));
+    const steps = Math.max(5, Math.ceil(dist / 0.32));
     let lastY = fromY;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const x = fromX + (toX - fromX) * t;
       const z = fromZ + (toZ - fromZ) * t;
-      const fy = meshCollision.getFloorHeightAt(x, z, lastY, 0.74);
-      if (Math.abs(fy - lastY) > 0.65) return { ok: false, toY: fy };
-      if (meshCollision.collidesCylinder(x, fy, z, 0.35, 1.75, 0.45)) return { ok: false, toY: fy };
+      const fy = meshCollision.getFloorHeightAt(x, z, lastY, 0.72);
+      if (fy <= -1.9) return { ok: false, toY: fy };
+      if (Math.abs(fy - lastY) > 0.72) return { ok: false, toY: fy };
+      const ceil = meshCollision.getCeilingHeightAt(x, z, fy);
+      if (ceil - fy < 1.65) return { ok: false, toY: fy };
+      if (meshCollision.collidesCylinder(x, fy, z, 0.36, 1.72, 0.68)) {
+        return { ok: false, toY: fy };
+      }
       lastY = fy;
+    }
+    if (Math.abs(lastY - fromY) > 2.2) return { ok: false, toY: lastY };
+
+    // Verify reverse direction so bots never take a one-way cliff drop or merge overpass/underpass
+    let revY = lastY;
+    for (let i = steps - 1; i >= 0; i--) {
+      const t = i / steps;
+      const x = fromX + (toX - fromX) * t;
+      const z = fromZ + (toZ - fromZ) * t;
+      const fy = meshCollision.getFloorHeightAt(x, z, revY, 0.72);
+      if (Math.abs(fy - revY) > 0.72) return { ok: false, toY: lastY };
+      revY = fy;
+    }
+    if (Math.abs(revY - fromY) > 0.65) return { ok: false, toY: lastY };
+
+    const yCheck = Math.max(fromY, lastY);
+    if (meshCollision.isSegmentBlocked(fromX, yCheck + 1.05, fromZ, toX, yCheck + 1.05, toZ)) {
+      return { ok: false, toY: lastY };
     }
     return { ok: true, toY: lastY };
   };
 
-  const cellKey = (x: number, z: number) => `${Math.round(x / step)},${Math.round(z / step)}`;
-  const nodesMap = new Map<
-    string,
-    {
-      id: number;
-      pos: THREE.Vector3;
-      neighbors: number[];
-      zone: NavNode['zone'];
-      name: string;
-      isHoldSpot?: boolean;
+  interface RawNavNode {
+    id: number;
+    pos: THREE.Vector3;
+    neighbors: number[];
+  }
+  const rawNodes: RawNavNode[] = [];
+  const xzBuckets = new Map<string, number[]>();
+  const findOrCreateNode = (x: number, y: number, z: number): { id: number; created: boolean } => {
+    const k = `${Math.round(x / step)},${Math.round(z / step)}`;
+    const bucket = xzBuckets.get(k) || [];
+    for (let i = 0; i < bucket.length; i++) {
+      const id = bucket[i];
+      if (Math.abs(rawNodes[id].pos.y - y) < 1.5) {
+        return { id, created: false };
+      }
     }
-  >();
-  const queue: Array<{ x: number; y: number; z: number; keyStr: string }> = [];
+    const id = rawNodes.length;
+    rawNodes.push({ id, pos: new THREE.Vector3(x, y, z), neighbors: [] });
+    bucket.push(id);
+    xzBuckets.set(k, bucket);
+    return { id, created: true };
+  };
 
+  const queue: number[] = [];
   const seedPoints = [
     ctSpawns[0],
     tSpawns[0],
     bombsiteA.center,
     bombsiteB.center,
-    d2Pt(-4.0, 0.0, -4.0),
+    d2Pt(-4.0, 0.0, -4.0),   // Mid
+    d2Pt(36.0, 3.0, 0.0),    // Long A
+    d2Pt(44.0, 5.5, -39.0),  // A Ramp
+    d2Pt(14.5, 4.0, -15.0),  // Short A / Catwalk
+    d2Pt(-38.0, 4.0, 8.0),   // Upper Tunnels
+    d2Pt(-18.0, 1.0, 0.0),   // Lower Tunnels
   ];
 
   seedPoints.forEach((sp) => {
     const gx = Math.round(sp.x / step) * step;
     const gz = Math.round(sp.z / step) * step;
     const gy = meshCollision.getFloorHeightAt(gx, gz, sp.y, 0.74);
-    if (!meshCollision.collidesCylinder(gx, gy, gz, 0.35, 1.75, 0.45)) {
-      const k = cellKey(gx, gz);
-      if (!nodesMap.has(k)) {
-        nodesMap.set(k, {
-          id: nodesMap.size,
-          pos: new THREE.Vector3(gx, gy, gz),
-          neighbors: [],
-          zone: 'MID',
-          name: 'Corridor',
-        });
-        queue.push({ x: gx, y: gy, z: gz, keyStr: k });
+    if (gy > -1.9 && !meshCollision.collidesCylinder(gx, gy, gz, 0.36, 1.72, 0.68)) {
+      const created = findOrCreateNode(gx, gy, gz);
+      if (created.created) {
+        queue.push(created.id);
       }
     }
   });
@@ -6700,66 +6732,99 @@ async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
     [-step, -step],
   ];
 
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    const currNode = nodesMap.get(curr.keyStr)!;
+  while (queue.length > 0 && rawNodes.length < 4000) {
+    const currId = queue.shift()!;
+    const currNode = rawNodes[currId];
 
     for (let d = 0; d < dirs.length; d++) {
-      const nx = curr.x + dirs[d][0];
-      const nz = curr.z + dirs[d][1];
-      const nk = cellKey(nx, nz);
-
-      const res = canStep(curr.x, curr.y, curr.z, nx, nz);
+      const nx = currNode.pos.x + dirs[d][0];
+      const nz = currNode.pos.z + dirs[d][1];
+      const res = canStep(currNode.pos.x, currNode.pos.y, currNode.pos.z, nx, nz);
       if (!res.ok) continue;
 
-      let nbrNode = nodesMap.get(nk);
-      if (!nbrNode) {
-        nbrNode = {
-          id: nodesMap.size,
-          pos: new THREE.Vector3(nx, res.toY, nz),
-          neighbors: [],
-          zone: 'MID',
-          name: 'Corridor',
-        };
-        nodesMap.set(nk, nbrNode);
-        queue.push({ x: nx, y: res.toY, z: nz, keyStr: nk });
+      const nbr = findOrCreateNode(nx, res.toY, nz);
+      if (nbr.created) {
+        queue.push(nbr.id);
       }
-
-      if (!currNode.neighbors.includes(nbrNode.id)) {
-        currNode.neighbors.push(nbrNode.id);
+      if (!currNode.neighbors.includes(nbr.id)) {
+        currNode.neighbors.push(nbr.id);
       }
-      if (!nbrNode.neighbors.includes(currNode.id)) {
-        nbrNode.neighbors.push(currNode.id);
+      if (!rawNodes[nbr.id].neighbors.includes(currId)) {
+        rawNodes[nbr.id].neighbors.push(currId);
       }
     }
   }
 
-  // Label semantic tactical zones and hold spots
-  const navNodes: NavNode[] = Array.from(nodesMap.values()).map((n) => {
-    const distA = Math.hypot(n.pos.x - bombsiteA.center.x, n.pos.z - bombsiteA.center.z);
-    const distB = Math.hypot(n.pos.x - bombsiteB.center.x, n.pos.z - bombsiteB.center.z);
-    const distCT = Math.hypot(n.pos.x - ctSpawns[0].x, n.pos.z - ctSpawns[0].z);
-    const distT = Math.hypot(n.pos.x - tSpawns[0].x, n.pos.z - tSpawns[0].z);
+  // Label semantic tactical zones and hold spots across all Dust2 lanes
+  const navNodes: NavNode[] = rawNodes.map((n) => {
+    const { x, y, z } = n.pos;
+    const distA = Math.hypot(x - bombsiteA.center.x, z - bombsiteA.center.z);
+    const distB = Math.hypot(x - bombsiteB.center.x, z - bombsiteB.center.z);
+    const distCT = Math.hypot(x - ctSpawns[0].x, z - ctSpawns[0].z);
+    const distT = Math.hypot(x - tSpawns[0].x, z - tSpawns[0].z);
 
     let zone: NavNode['zone'] = 'MID';
     let name = 'Mid';
 
-    if (distA <= 22) {
+    if (distA <= 16 && y >= 6.8) {
       zone = 'A';
-      name = distA <= 9 ? 'Bombsite A' : n.pos.z < bombsiteA.center.z ? 'A Ramp' : 'A Short';
-    } else if (distB <= 20) {
+      name = distA <= 8.5 ? 'Bombsite A' : 'A Site Platform';
+    } else if (x >= 55 && z <= -34 && z >= -62) {
+      zone = 'A';
+      name = 'A Ramp';
+    } else if (x >= 26 && z > -38 && z <= 44) {
+      zone = 'A';
+      if (y < 3.6 && x >= 56) name = 'Long A Pit';
+      else if (z >= 18) name = 'A Long Doors';
+      else name = 'Long A';
+    } else if (x >= 8 && x <= 32 && z >= -36 && z <= 6 && y >= 4.2) {
+      zone = 'A';
+      name = 'Short A / Catwalk';
+    } else if (distB <= 16) {
       zone = 'B';
-      name = distB <= 9 ? 'Bombsite B' : 'Upper B Tunnel';
-    } else if (distCT <= 22) {
+      name = distB <= 8.5 ? 'Bombsite B' : 'B Site';
+    } else if (x <= -38 && z > -24 && z <= 32) {
+      zone = 'B';
+      name = 'Upper Tunnels';
+    } else if (x <= -28 && z > 32 && z < 56) {
+      zone = 'T';
+      name = 'Outside Tunnels';
+    } else if (x >= -36 && x <= -16 && z <= -22 && z >= -48) {
+      zone = 'B';
+      name = 'B Doors';
+    } else if (x >= -38 && x <= -12 && z >= -10 && z <= 6 && y < 5.0) {
+      zone = 'MID';
+      name = 'Lower Tunnels';
+    } else if (x >= 10 && x <= 54 && z <= -32 && z >= -48 && y < 4.5) {
       zone = 'CT';
-      name = 'CT Spawn';
-    } else if (distT <= 24) {
+      name = 'CT Ramp A';
+    } else if (distCT <= 18 && y < 2.5) {
+      zone = 'CT';
+      name = z > -32 ? 'CT Mid' : 'CT Spawn';
+    } else if (z >= 56 || distT <= 18) {
       zone = 'T';
       name = 'T Spawn';
+    } else if (x >= -14 && x <= 14 && z <= -12 && z >= -26) {
+      zone = 'MID';
+      name = 'Mid Doors';
+    } else if (z >= 18 && x >= -14 && x <= 26) {
+      zone = 'MID';
+      name = 'Top Mid';
     }
 
     const isHoldSpot =
-      n.neighbors.length <= 2 || (zone === 'A' && distA < 12) || (zone === 'B' && distB < 12);
+      n.neighbors.length <= 3 ||
+      name === 'Bombsite A' ||
+      name === 'Bombsite B' ||
+      name === 'A Ramp' ||
+      name === 'Long A Pit' ||
+      name === 'Short A / Catwalk' ||
+      name === 'Upper Tunnels' ||
+      name === 'Lower Tunnels' ||
+      name === 'B Doors' ||
+      name === 'Mid Doors' ||
+      name === 'CT Mid';
+
     return {
       id: n.id,
       pos: n.pos,

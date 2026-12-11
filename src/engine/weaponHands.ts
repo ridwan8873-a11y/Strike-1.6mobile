@@ -167,6 +167,13 @@ function getWeaponGripOffset(weaponId: WeaponId): GripOffset {
         leftHandPos: [-0.085, -0.052, 0.04],
         leftHandRot: [0.22, -0.02, 0.04],
       };
+    case 'deagle':
+      return {
+        rightHandPos: [0, -0.056, 0.044],
+        rightHandRot: [0.26, 0.02, -0.04],
+        leftHandPos: [-0.024, -0.066, 0.036],
+        leftHandRot: [0.16, 0.30, 0.42],
+      };
     default:
       // pistols and grenades
       if (getGripType(weaponId) === 'grenade') {
@@ -497,9 +504,11 @@ export function buildViewmodelHands(
   const leftArm = buildArm(grip.leftHandPos, leftOrigin, true);
   leftArmGroup.add(leftArm);
 
-  // Store base transform for left arm reload animation
+  // Store base transform for arm reload animation
   const baseLeftPos = new THREE.Vector3().copy(leftArmGroup.position);
   const baseLeftRot = new THREE.Euler().copy(leftArmGroup.rotation);
+  const baseRightPos = new THREE.Vector3().copy(rightArmGroup.position);
+  const baseRightRot = new THREE.Euler().copy(rightArmGroup.rotation);
 
   const updateReload = (progress: number) => {
     if (gripType === 'knife' || gripType === 'grenade' || gripType === 'c4') {
@@ -507,12 +516,104 @@ export function buildViewmodelHands(
     }
 
     const isPump = weaponId === 'nova';
+    const isDeagle = weaponId === 'deagle';
     const isPistol = gripType === 'pistol';
     const isSniperBolt = weaponId === 'awp' || weaponId === 'ssg08';
 
     if (progress <= 0 || progress >= 1) {
       leftArmGroup.position.copy(baseLeftPos);
       leftArmGroup.rotation.copy(baseLeftRot);
+      rightArmGroup.position.copy(baseRightPos);
+      rightArmGroup.rotation.copy(baseRightRot);
+      return;
+    }
+
+    if (isDeagle) {
+      // Right hand stays locked on Deagle grip and reacts subtly to mag release (0.08), mag slap (0.48), and slide rack (0.72-0.86)
+      const releaseJolt = Math.exp(-Math.pow((progress - 0.085) / 0.025, 2));
+      const slapJolt = Math.exp(-Math.pow((progress - 0.485) / 0.028, 2));
+      let rackCycle = 0;
+      if (progress >= 0.72 && progress < 0.82) {
+        const t = (progress - 0.72) / 0.10;
+        rackCycle = 1 - (1 - t) * (1 - t);
+      } else if (progress >= 0.82 && progress < 0.88) {
+        const t = (progress - 0.82) / 0.06;
+        rackCycle = 1 - t * t;
+      }
+      rightArmGroup.position.set(
+        -0.004 * rackCycle,
+        -0.005 * releaseJolt + 0.011 * slapJolt + 0.005 * rackCycle,
+        0.024 * rackCycle
+      );
+      rightArmGroup.rotation.set(
+        -0.04 * releaseJolt + 0.075 * slapJolt + 0.09 * rackCycle,
+        0.03 * rackCycle,
+        -0.05 * releaseJolt + 0.06 * rackCycle
+      );
+
+      // Left hand choreography:
+      // 0.00 - 0.09: Releases support grip as thumb hits mag catch
+      // 0.09 - 0.34: Drops to tactical belt pouch to draw fresh .50 AE magazine
+      // 0.34 - 0.48: Lifts fresh mag directly under Deagle grip well & slams home
+      // 0.48 - 0.56: Firm palm-slap follow-through under basepad
+      // 0.56 - 0.72: Sweeps up and grasps top rear slide serrations
+      // 0.72 - 0.84: Racks heavy .50 AE slide sharply back and releases
+      // 0.84 - 1.00: Returns smoothly to classic two-hand support grip
+      if (progress < 0.09) {
+        const t = progress / 0.09;
+        const e = t * t;
+        leftArmGroup.position.set(-0.02 * e, -0.05 * e, 0.03 * e);
+        leftArmGroup.rotation.set(-0.14 * e, 0.08 * e, 0.18 * e);
+      } else if (progress < 0.34) {
+        const t = (progress - 0.09) / 0.25;
+        const e = Math.sin((t * Math.PI) / 2);
+        leftArmGroup.position.set(-0.02 - 0.04 * e, -0.05 - 0.22 * e, 0.03 + 0.06 * e);
+        leftArmGroup.rotation.set(-0.14 - 0.28 * e, 0.08 + 0.14 * e, 0.18 + 0.24 * e);
+      } else if (progress < 0.48) {
+        const t = (progress - 0.34) / 0.14;
+        const rem = 1 - t;
+        const easeRem = rem * rem;
+        leftArmGroup.position.set(-0.055 * easeRem - 0.005, -0.25 * easeRem - 0.015, 0.085 * easeRem + 0.012);
+        leftArmGroup.rotation.set(-0.4 * easeRem - 0.04, 0.22 * easeRem + 0.04, 0.4 * easeRem + 0.06);
+      } else if (progress < 0.56) {
+        const t = (progress - 0.48) / 0.08;
+        const bounce = Math.sin(t * Math.PI);
+        leftArmGroup.position.set(-0.005, -0.015 + 0.014 * bounce, 0.012 - 0.006 * bounce);
+        leftArmGroup.rotation.set(-0.04 + 0.06 * bounce, 0.04, 0.06);
+      } else if (progress < 0.72) {
+        const t = (progress - 0.56) / 0.16;
+        const e = t * t * (3 - 2 * t);
+        leftArmGroup.position.set(
+          -0.005 + 0.026 * e,
+          -0.015 + 0.105 * e,
+          0.012 - 0.042 * e
+        );
+        leftArmGroup.rotation.set(
+          -0.04 + 0.26 * e,
+          0.04 - 0.18 * e,
+          0.06 - 0.36 * e
+        );
+      } else if (progress < 0.84) {
+        const t = (progress - 0.72) / 0.12;
+        const pull = t < 0.75 ? t / 0.75 : 1 - (t - 0.75) / 0.25;
+        const smoothPull = Math.sin((pull * Math.PI) / 2);
+        leftArmGroup.position.set(
+          0.021 - 0.01 * smoothPull,
+          0.09 + 0.014 * smoothPull,
+          -0.03 + 0.072 * smoothPull
+        );
+        leftArmGroup.rotation.set(
+          0.22 + 0.16 * smoothPull,
+          -0.14 + 0.08 * smoothPull,
+          -0.3 - 0.1 * smoothPull
+        );
+      } else {
+        const t = (progress - 0.84) / 0.16;
+        const inv = 1 - t;
+        const easeInv = inv * inv;
+        leftArmGroup.position.set(0.021 * easeInv, 0.09 * easeInv, -0.03 * easeInv);
+        leftArmGroup.rotation.set(0.22 * easeInv, -0.14 * easeInv, -0.3 * easeInv);
+      }
       return;
     }
 

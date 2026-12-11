@@ -16,6 +16,13 @@ const AK47_SHOT_2_URL = '/assets/aistudio/ak47-2_9b4441e4.wav';
 const AK47_CLIPOUT_URL = '/assets/aistudio/ak47_clipout_d38dfd63.wav';
 const AK47_CLIPIN_URL = '/assets/aistudio/ak47_clipin_eaab9edd.wav';
 
+const DEAGLE_SHOT_1_URL = '/assets/aistudio/deagle-1_a272b8b6.wav';
+const DEAGLE_SHOT_2_URL = '/assets/aistudio/deagle-2_a272b8b6.wav';
+const DEAGLE_DEPLOY_URL = '/assets/aistudio/de_deploy_f1644651.wav';
+const DEAGLE_CLIPOUT_URL = '/assets/aistudio/de_clipout_1c0bef96.wav';
+const CLIPIN1_URL = '/assets/aistudio/clipin1_019bb530.wav';
+const CLIPOUT1_URL = '/assets/aistudio/clipout1_669c8cec.wav';
+
 const PRELOAD_AUDIO_URLS = [
   BOMB_PLANTED_AUDIO_URL,
   BOMB_DEFUSED_AUDIO_URL,
@@ -30,6 +37,12 @@ const PRELOAD_AUDIO_URLS = [
   AK47_SHOT_2_URL,
   AK47_CLIPOUT_URL,
   AK47_CLIPIN_URL,
+  DEAGLE_SHOT_1_URL,
+  DEAGLE_SHOT_2_URL,
+  DEAGLE_DEPLOY_URL,
+  DEAGLE_CLIPOUT_URL,
+  CLIPIN1_URL,
+  CLIPOUT1_URL,
 ];
 
 interface ActiveBufferClip {
@@ -54,6 +67,7 @@ class SoundEngine {
   private activeDrawClip: ActiveBufferClip | null = null;
   private unsilShotAlternator = 0;
   private ak47ShotAlternator = 0;
+  private deagleShotAlternator = 0;
   private masterVolume = 0.85;
   private cachedVoice: SpeechSynthesisVoice | null = null;
   private lastGrenadeVoiceAt = 0;
@@ -66,6 +80,10 @@ class SoundEngine {
   private lobbyMusicStep = 0;
   private lobbyNextNoteTime = 0;
   private lobbyUnlockBound: (() => void) | null = null;
+  private lobbyAudioElement: HTMLAudioElement | null = null;
+  private lobbyFadeTimer: number | null = null;
+  // Calibrated gentle volume multiplier (0.22 of master volume) ensuring soothing background ambiance without overpowering
+  private readonly lobbyTargetGain = 0.22;
 
   private computeBusGain(): number {
     if (this.masterVolume <= 0.01) return 0;
@@ -350,6 +368,9 @@ class SoundEngine {
     this.masterVolume = Math.max(0, Math.min(1, vol));
     if (this.ctx && this.masterBus) {
       this.masterBus.gain.setTargetAtTime(this.computeBusGain(), this.ctx.currentTime, 0.02);
+    }
+    if (this.lobbyAudioElement && this.lobbyMusicPlaying && this.lobbyFadeTimer === null) {
+      this.lobbyAudioElement.volume = this.getLobbyTargetVolume();
     }
   }
 
@@ -1095,6 +1116,25 @@ class SoundEngine {
       return;
     }
 
+    if (weaponId === 'deagle') {
+      const sampleUrl =
+        this.deagleShotAlternator++ % 2 === 0 ? DEAGLE_SHOT_1_URL : DEAGLE_SHOT_2_URL;
+      const cachedShot = this.audioClipCache.get(sampleUrl);
+      if (cachedShot) {
+        this.playBufferClip(ctx, cachedShot, 0, 1.05 * dScale, {
+          maxDurationSec: 2.68,
+          fadeOutSec: 0.12,
+          playbackRate: 0.99 + Math.random() * 0.02,
+          lowpassHz: dScale < 0.72 ? 1500 + dScale * 6500 : undefined,
+        });
+        if (dScale > 0.78) {
+          this.playShellCasing(ctx, out, now + 0.24, 0.18 * dScale, true);
+        }
+        return;
+      }
+      void this.loadAudioClip(sampleUrl, ctx);
+    }
+
     // Pistols: Desert Eagle .50, R8 Revolver, Glock-18, P250, Dual Berettas, Five-SeveN, Tec-9, CZ75-Auto
     const isHeavyHandgun = weaponId === 'deagle' || weaponId === 'r8';
     const deSrc = ctx.createBufferSource();
@@ -1294,24 +1334,65 @@ class SoundEngine {
     }
 
     if (weaponId === 'deagle') {
-      // Desert Eagle: 1) Thumb mag release & steel drop, 2) Firm grip mag slam, 3) Heavy .50 slide rack & snap
-      const tOut = now + dur * 0.08;
-      const tIn = now + dur * 0.48;
-      const tRack = now + dur * 0.74;
-      const tSnap = now + dur * 0.84;
+      const clipOutBuf = this.audioClipCache.get(DEAGLE_CLIPOUT_URL);
+      const clipInBuf = this.audioClipCache.get(CLIPIN1_URL);
+      const clipOut1Buf = this.audioClipCache.get(CLIPOUT1_URL);
 
-      this.playMetalTransient(ctx, out, tOut, 3750, 6.2, 0.032, 0.48, 1850);
-      this.playMechSlide(ctx, out, tOut + 0.025, 2400, 1450, 2.8, 0.095, 0.48);
+      const dOut = dur * 0.08;
+      const dDropHit = Math.min(dur * 0.4, 0.42);
+      const dIn = dur * 0.48;
+      const dRack = dur * 0.74;
+      const dSnap = dur * 0.84;
 
-      // Steel mag slam into grip
-      this.playMechSlide(ctx, out, tIn - 0.04, 1500, 2500, 2.4, 0.06, 0.46);
-      this.playReceiverThud(ctx, out, tIn, 270, 110, 0.065, 0.7);
-      this.playMetalTransient(ctx, out, tIn + 0.012, 3150, 5.2, 0.045, 0.64, 1420);
+      if (clipOutBuf && clipInBuf) {
+        // 1. Authentic CS Deagle clipout sound
+        this.playBufferClip(ctx, clipOutBuf, dOut, 0.95, {
+          maxDurationSec: Math.max(0.38, dIn - dOut - 0.02),
+          fadeOutSec: 0.035,
+          trackAs: 'reload',
+        });
 
-      // Heavy pistol slide rack & snap forward
-      this.playMechSlide(ctx, out, tRack, 2100, 3150, 3.0, 0.08, 0.6);
-      this.playMetalTransient(ctx, out, tSnap, 3450, 5.5, 0.055, 0.76, 1500);
-      this.playReceiverThud(ctx, out, tSnap, 310, 125, 0.05, 0.46);
+        // 2. Spent steel magazine clatter hitting ground
+        this.playMetalTransient(ctx, out, now + dDropHit, 2600, 5.4, 0.028, 0.18, 1250);
+        this.playMetalTransient(ctx, out, now + dDropHit + 0.045, 2900, 5.8, 0.022, 0.1, 1400);
+
+        // 3. Authentic CS clipin slap sound
+        this.playBufferClip(ctx, clipInBuf, dIn, 0.98, {
+          maxDurationSec: Math.max(0.55, dRack - dIn + 0.03),
+          fadeOutSec: 0.035,
+          trackAs: 'reload',
+        });
+
+        // 4. Heavy pistol slide rack & snap forward
+        if (clipOut1Buf) {
+          this.playBufferClip(ctx, clipOut1Buf, dRack, 0.88, {
+            maxDurationSec: 0.55,
+            fadeOutSec: 0.04,
+            trackAs: 'reload',
+          });
+        } else {
+          this.playMechSlide(ctx, out, now + dRack, 2100, 3150, 3.0, 0.08, 0.6);
+          this.playMetalTransient(ctx, out, now + dSnap, 3450, 5.5, 0.055, 0.76, 1500);
+          this.playReceiverThud(ctx, out, now + dSnap, 310, 125, 0.05, 0.46);
+        }
+        return;
+      }
+
+      void this.loadAudioClip(DEAGLE_CLIPOUT_URL, ctx);
+      void this.loadAudioClip(CLIPIN1_URL, ctx);
+      void this.loadAudioClip(CLIPOUT1_URL, ctx);
+
+      // Procedural fallback if reload begins before audio finishes decoding
+      this.playMetalTransient(ctx, out, now + dOut, 3750, 6.2, 0.032, 0.48, 1850);
+      this.playMechSlide(ctx, out, now + dOut + 0.025, 2400, 1450, 2.8, 0.095, 0.48);
+      this.playMetalTransient(ctx, out, now + dDropHit, 2600, 5.4, 0.028, 0.18, 1250);
+      this.playMetalTransient(ctx, out, now + dDropHit + 0.045, 2900, 5.8, 0.022, 0.1, 1400);
+      this.playMechSlide(ctx, out, now + dIn - 0.04, 1500, 2500, 2.4, 0.06, 0.46);
+      this.playReceiverThud(ctx, out, now + dIn, 270, 110, 0.065, 0.7);
+      this.playMetalTransient(ctx, out, now + dIn + 0.012, 3150, 5.2, 0.045, 0.64, 1420);
+      this.playMechSlide(ctx, out, now + dRack, 2100, 3150, 3.0, 0.08, 0.6);
+      this.playMetalTransient(ctx, out, now + dSnap, 3450, 5.5, 0.055, 0.76, 1500);
+      this.playReceiverThud(ctx, out, now + dSnap, 310, 125, 0.05, 0.46);
       return;
     }
 
@@ -1455,7 +1536,23 @@ class SoundEngine {
       return;
     }
 
-    if (weaponId === 'deagle' || weaponId === 'usps' || weaponId === 'glock18' || weaponId === 'p250' || weaponId === 'dual_berettas' || weaponId === 'fiveseven' || weaponId === 'tec9' || weaponId === 'cz75' || weaponId === 'r8') {
+    if (weaponId === 'deagle') {
+      const deployBuf = this.audioClipCache.get(DEAGLE_DEPLOY_URL);
+      if (deployBuf) {
+        this.playBufferClip(ctx, deployBuf, 0, 0.95, {
+          maxDurationSec: 0.42,
+          fadeOutSec: 0.035,
+          trackAs: 'draw',
+        });
+        return;
+      }
+      void this.loadAudioClip(DEAGLE_DEPLOY_URL, ctx);
+      this.playMechSlide(ctx, out, now, 1600, 2600, 2.4, 0.07, 0.34);
+      this.playMetalTransient(ctx, out, now + 0.06, 3550, 5.4, 0.04, 0.48, 1600);
+      return;
+    }
+
+    if (weaponId === 'usps' || weaponId === 'glock18' || weaponId === 'p250' || weaponId === 'dual_berettas' || weaponId === 'fiveseven' || weaponId === 'tec9' || weaponId === 'cz75' || weaponId === 'r8') {
       this.playMechSlide(ctx, out, now, 1600, 2600, 2.4, 0.07, 0.34);
       this.playMetalTransient(ctx, out, now + 0.06, 3550, 5.4, 0.04, 0.48, 1600);
       return;
@@ -2104,6 +2201,53 @@ class SoundEngine {
     return this.lobbyMusicBus;
   }
 
+  private getLobbyTargetVolume(): number {
+    return Math.max(0, Math.min(1, this.masterVolume * this.lobbyTargetGain));
+  }
+
+  private cancelLobbyFade() {
+    if (this.lobbyFadeTimer !== null) {
+      window.clearInterval(this.lobbyFadeTimer);
+      this.lobbyFadeTimer = null;
+    }
+  }
+
+  private fadeLobbyAudio(targetVol: number, durationMs = 650, onComplete?: () => void) {
+    this.cancelLobbyFade();
+    if (!this.lobbyAudioElement) return;
+    const audio = this.lobbyAudioElement;
+    const startVol = audio.volume;
+    const startTime = performance.now();
+    const intervalMs = 25;
+
+    this.lobbyFadeTimer = window.setInterval(() => {
+      const elapsed = performance.now() - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      audio.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * progress));
+      if (progress >= 1) {
+        this.cancelLobbyFade();
+        audio.volume = targetVol;
+        onComplete?.();
+      }
+    }, intervalMs);
+  }
+
+  private ensureLobbyAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.lobbyAudioElement) {
+      try {
+        const audio = new Audio('/assets/aistudio/Senja_Tenang_Audio_9f76ee1f.mp3');
+        audio.loop = true;
+        audio.preload = 'auto';
+        audio.volume = 0;
+        this.lobbyAudioElement = audio;
+      } catch (err) {
+        console.warn('Lobby audio element init error:', err);
+      }
+    }
+    return this.lobbyAudioElement;
+  }
+
   private detachLobbyUnlockListeners() {
     if (typeof window === 'undefined' || !this.lobbyUnlockBound) return;
     window.removeEventListener('pointerdown', this.lobbyUnlockBound, true);
@@ -2115,23 +2259,10 @@ class SoundEngine {
   private attachLobbyUnlockListeners() {
     if (typeof window === 'undefined' || this.lobbyUnlockBound) return;
     const onUnlock = () => {
-      if (!this.lobbyMusicWanted || !this.lobbyMusicEnabled) {
-        this.detachLobbyUnlockListeners();
-        return;
+      this.detachLobbyUnlockListeners();
+      if (this.lobbyMusicWanted && this.lobbyMusicEnabled) {
+        this.startLobbyMusic();
       }
-      const ctx = this.ensureContext();
-      if (!ctx) return;
-      ctx
-        .resume()
-        .then(() => {
-          if (ctx.state === 'running' && this.lobbyMusicWanted && this.lobbyMusicEnabled) {
-            this.detachLobbyUnlockListeners();
-            if (!this.lobbyMusicPlaying) {
-              this.beginLobbyScheduler(ctx);
-            }
-          }
-        })
-        .catch(() => {});
     };
     this.lobbyUnlockBound = onUnlock;
     window.addEventListener('pointerdown', onUnlock, { capture: true, passive: true });
@@ -2362,27 +2493,35 @@ class SoundEngine {
   public startLobbyMusic() {
     this.lobbyMusicWanted = true;
     if (!this.lobbyMusicEnabled || typeof window === 'undefined') return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
 
-    if (ctx.state === 'running') {
-      this.detachLobbyUnlockListeners();
-      if (!this.lobbyMusicPlaying) {
-        this.beginLobbyScheduler(ctx);
-      }
-    } else {
-      this.attachLobbyUnlockListeners();
-      ctx
-        .resume()
+    const audio = this.ensureLobbyAudio();
+    if (!audio) return;
+
+    const targetVol = this.getLobbyTargetVolume();
+
+    if (this.lobbyMusicPlaying && !audio.paused && audio.volume > 0.01) {
+      return;
+    }
+
+    this.lobbyMusicPlaying = true;
+    audio.loop = true;
+
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      playPromise
         .then(() => {
-          if (ctx.state === 'running' && this.lobbyMusicWanted && this.lobbyMusicEnabled) {
-            this.detachLobbyUnlockListeners();
-            if (!this.lobbyMusicPlaying) {
-              this.beginLobbyScheduler(ctx);
-            }
+          this.detachLobbyUnlockListeners();
+          if (this.lobbyMusicWanted && this.lobbyMusicEnabled) {
+            this.fadeLobbyAudio(targetVol, 800);
+          } else {
+            audio.pause();
+            audio.volume = 0;
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          // Autoplay restricted by browser until user interaction
+          this.attachLobbyUnlockListeners();
+        });
     }
   }
 
@@ -2392,6 +2531,18 @@ class SoundEngine {
       this.detachLobbyUnlockListeners();
     }
     this.lobbyMusicPlaying = false;
+
+    if (this.lobbyAudioElement) {
+      const audio = this.lobbyAudioElement;
+      this.fadeLobbyAudio(0, 350, () => {
+        try {
+          audio.pause();
+        } catch {
+          // Ignore
+        }
+      });
+    }
+
     if (this.lobbyMusicTimer !== null) {
       window.clearInterval(this.lobbyMusicTimer);
       this.lobbyMusicTimer = null;

@@ -17,6 +17,7 @@ import {
   RotateCw,
   Shield,
   ShoppingBag,
+  Sparkles,
   Square,
   Trophy,
   Users,
@@ -115,6 +116,8 @@ interface BotActor {
   targetYaw: number;
   pathQueue: number[];
   targetSiteChoice: 'A' | 'B';
+  laneChoice: number;
+  routeSeed: number;
   holdTimer: number;
   strafeDir: number;
   strafeTimer: number;
@@ -214,6 +217,16 @@ interface FlashBurst {
   life: number;
   maxLife: number;
   maxScale: number;
+}
+
+interface DroppedMagazine {
+  group: THREE.Group;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  life: number;
+  bounced: boolean;
+  dispose: () => void;
 }
 
 // Reusable module-scope math objects (zero GC in render loop)
@@ -461,10 +474,27 @@ function findNearestNodeId(pos: THREE.Vector3, navNodes: NavNode[]): number {
   return bestId;
 }
 
-function findNavPath(startPos: THREE.Vector3, goalNodeId: number, navNodes: NavNode[]): number[] {
+interface NavPathOptions {
+  jitterSeed?: number;
+  avoidNodeIds?: Set<number>;
+  preferLaneNames?: string[];
+  avoidLaneNames?: string[];
+}
+
+function findNavPath(
+  startPos: THREE.Vector3,
+  goalNodeId: number,
+  navNodes: NavNode[],
+  options?: NavPathOptions
+): number[] {
   if (navNodes.length === 0) return [];
   const startId = findNearestNodeId(startPos, navNodes);
   if (startId === goalNodeId) return [goalNodeId];
+
+  const jitterSeed = options?.jitterSeed ?? 0;
+  const avoidNodeIds = options?.avoidNodeIds;
+  const preferSet = options?.preferLaneNames ? new Set(options.preferLaneNames) : null;
+  const avoidSet = options?.avoidLaneNames ? new Set(options.avoidLaneNames) : null;
 
   const dist = new Map<number, number>();
   const parent = new Map<number, number>();
@@ -497,7 +527,20 @@ function findNavPath(startPos: THREE.Vector3, goalNodeId: number, navNodes: NavN
       const nextNode = navNodes[nextId];
       if (!nextNode) continue;
 
-      const edgeCost = currNode.pos.distanceTo(nextNode.pos);
+      let edgeCost = currNode.pos.distanceTo(nextNode.pos);
+      if (jitterSeed !== 0) {
+        const h = (((nextId * 2654435761) ^ (jitterSeed * 40503)) >>> 0) % 100;
+        edgeCost *= 0.84 + (h / 100) * 0.44;
+      }
+      if (preferSet && preferSet.has(nextNode.name)) {
+        edgeCost *= 0.56;
+      } else if (avoidSet && avoidSet.has(nextNode.name)) {
+        edgeCost *= 1.85;
+      }
+      if (avoidNodeIds && avoidNodeIds.has(nextId)) {
+        edgeCost *= 6.0;
+      }
+
       const newDist = currDist + edgeCost;
       const oldDist = dist.get(nextId) ?? Infinity;
 
@@ -1063,6 +1106,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       fireCooldown: 0,
       reloading: false,
       reloadTimer: 0,
+      reloadMagDropped: false,
       scoped: false,
       m4a1Suppressed: true,
       recoilKick: 0,
@@ -1145,6 +1189,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       playerState.m4a1Suppressed = true;
       currentWeaponModel?.setSilencerVisible?.(true);
       playerState.reloading = false;
+      playerState.reloadMagDropped = false;
       soundEngine.stopReloadAudio();
       playerState.sprayHeat = 0;
       playerState.isCrouching = false;
@@ -1163,6 +1208,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         timer: number;
         sidestepDir: number;
         sidestepTimer: number;
+        avoidNodeIds: Set<number>;
       }
     >();
     const ctCount =
@@ -1183,14 +1229,170 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       return findNearestNodeId(target, builtMap.navNodes);
     };
 
-    const pickHoldNodeId = (team: TeamId, role: BotRole, site: 'A' | 'B'): number => {
+    const pickNodeByNames = (names: string[], seed: number): number | null => {
+      const nameSet = new Set(names);
+      const matches = builtMap.navNodes.filter((n) => nameSet.has(n.name));
+      if (matches.length === 0) return null;
+      return matches[Math.abs(seed) % matches.length].id;
+    };
+
+    const buildMultiStagePath = (
+      startPos: THREE.Vector3,
+      anchorNames: string[],
+      finalNodeId: number,
+      seed: number,
+      avoidNodeIds?: Set<number>,
+      preferLaneNames?: string[]
+    ): number[] => {
+      const anchorId = pickNodeByNames(anchorNames, seed);
+      if (anchorId !== null && anchorId !== finalNodeId) {
+        const leg1 = findNavPath(startPos, anchorId, builtMap.navNodes, {
+          jitterSeed: seed,
+          avoidNodeIds,
+          preferLaneNames,
+        });
+        const anchorNode = builtMap.navNodes[anchorId];
+        if (anchorNode) {
+          const leg2 = findNavPath(anchorNode.pos, finalNodeId, builtMap.navNodes, {
+            jitterSeed: seed + 17,
+            avoidNodeIds,
+            preferLaneNames,
+          });
+          if (leg1.length > 0 && leg2.length > 0) {
+            return [...leg1, ...leg2];
+          }
+        }
+      }
+      return findNavPath(startPos, finalNodeId, builtMap.navNodes, {
+        jitterSeed: seed,
+        avoidNodeIds,
+        preferLaneNames,
+      });
+    };
+
+    const pickHoldNodeId = (
+      team: TeamId,
+      role: BotRole,
+      site: 'A' | 'B',
+      laneChoice = 0,
+      seed = 0
+    ): number => {
+      const desiredNames =
+        team === 'CT'
+          ? site === 'A'
+            ? [
+                ['Bombsite A', 'A Site Platform', 'A Ramp'],
+                ['Long A', 'Long A Pit', 'A Ramp'],
+                ['Short A / Catwalk', 'CT Ramp A', 'A Site Platform'],
+              ][laneChoice % 3]
+            : [
+                ['Bombsite B', 'B Site'],
+                ['B Doors', 'CT Mid', 'Mid Doors'],
+                ['Upper Tunnels', 'Lower Tunnels', 'B Doors'],
+              ][laneChoice % 3]
+          : site === 'A'
+            ? ['Long A', 'Short A / Catwalk', 'A Ramp']
+            : ['Upper Tunnels', 'B Doors', 'Mid Doors'];
+
+      const lanePick = pickNodeByNames(desiredNames, seed);
+      if (lanePick !== null) return lanePick;
+
       const candidates = builtMap.navNodes.filter((n) => {
         if (role === 'anchor') return n.zone === site;
         if (role === 'lurker') return n.zone === 'MID' || n.isHoldSpot;
         return team === 'CT' ? n.zone === site || n.zone === 'MID' : n.zone === site;
       });
       if (candidates.length === 0) return Math.floor(Math.random() * builtMap.navNodes.length);
-      return candidates[Math.floor(Math.random() * candidates.length)].id;
+      return candidates[Math.abs(seed) % candidates.length].id;
+    };
+
+    const computeBotTacticalPath = (
+      pos: THREE.Vector3,
+      team: TeamId,
+      role: BotRole,
+      site: 'A' | 'B',
+      laneChoice: number,
+      routeSeed: number,
+      avoidNodeIds?: Set<number>
+    ): number[] => {
+      if (matchConfig.gameMode !== 'bomb') {
+        const randIdx = Math.floor(Math.random() * builtMap.navNodes.length);
+        return findNavPath(pos, randIdx, builtMap.navNodes, {
+          jitterSeed: routeSeed,
+          avoidNodeIds,
+        });
+      }
+
+      if (team === 'T') {
+        const siteNodeId = pickSiteNodeId(site);
+        const lane = Math.abs(laneChoice) % 3;
+        if (site === 'A') {
+          if (lane === 0) {
+            return buildMultiStagePath(
+              pos,
+              ['A Long Doors', 'Long A'],
+              siteNodeId,
+              routeSeed,
+              avoidNodeIds,
+              ['A Long Doors', 'Long A', 'A Ramp']
+            );
+          }
+          if (lane === 1) {
+            return buildMultiStagePath(
+              pos,
+              ['Top Mid', 'Short A / Catwalk'],
+              siteNodeId,
+              routeSeed,
+              avoidNodeIds,
+              ['Top Mid', 'Mid', 'Short A / Catwalk']
+            );
+          }
+          return buildMultiStagePath(
+            pos,
+            ['Mid Doors', 'CT Ramp A'],
+            siteNodeId,
+            routeSeed,
+            avoidNodeIds,
+            ['Mid', 'Mid Doors', 'CT Spawn', 'CT Ramp A']
+          );
+        } else {
+          if (lane === 0) {
+            return buildMultiStagePath(
+              pos,
+              ['Outside Tunnels', 'Upper Tunnels'],
+              siteNodeId,
+              routeSeed,
+              avoidNodeIds,
+              ['Outside Tunnels', 'Upper Tunnels', 'B Site']
+            );
+          }
+          if (lane === 1) {
+            return buildMultiStagePath(
+              pos,
+              ['Lower Tunnels', 'Mid Doors'],
+              siteNodeId,
+              routeSeed,
+              avoidNodeIds,
+              ['Lower Tunnels', 'Mid Doors', 'CT Mid', 'B Doors']
+            );
+          }
+          return buildMultiStagePath(
+            pos,
+            ['Top Mid', 'CT Mid'],
+            siteNodeId,
+            routeSeed,
+            avoidNodeIds,
+            ['Top Mid', 'Mid', 'Mid Doors', 'CT Mid', 'B Doors']
+          );
+        }
+      }
+
+      // CT wide defense & forward flank control
+      const holdGoal = pickHoldNodeId(team, role, site, laneChoice, routeSeed);
+      return findNavPath(pos, holdGoal, builtMap.navNodes, {
+        jitterSeed: routeSeed,
+        avoidNodeIds,
+      });
     };
 
     const createBot = (team: TeamId, idx: number) => {
@@ -1228,12 +1430,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ? ctPool[idx % ctPool.length]
             : tPool[idx % tPool.length];
       const targetSiteChoice: 'A' | 'B' = idx % 2 === 0 ? 'A' : 'B';
-      const goalNode =
-        matchConfig.gameMode === 'bomb'
-          ? team === 'T'
-            ? pickSiteNodeId(targetSiteChoice)
-            : pickHoldNodeId(team, role, targetSiteChoice)
-          : Math.floor(Math.random() * builtMap.navNodes.length);
+      const laneChoice = idx % 3;
+      const routeSeed = (idx + 1) * 137 + Math.floor(Math.random() * 1000);
+      const initPath = computeBotTacticalPath(
+        pos,
+        team,
+        role,
+        targetSiteChoice,
+        laneChoice,
+        routeSeed
+      );
 
       bots.push({
         id,
@@ -1248,8 +1454,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         pos,
         yaw: (team === 'CT' ? (builtMap.ctSpawnYaw ?? Math.PI) : (builtMap.tSpawnYaw ?? 0)) + Math.PI,
         targetYaw: (team === 'CT' ? (builtMap.ctSpawnYaw ?? Math.PI) : (builtMap.tSpawnYaw ?? 0)) + Math.PI,
-        pathQueue: findNavPath(pos, goalNode, builtMap.navNodes),
+        pathQueue: initPath,
         targetSiteChoice,
+        laneChoice,
+        routeSeed,
         holdTimer: 0,
         strafeDir: idx % 2 === 0 ? 1 : -1,
         strafeTimer: 0.5 + Math.random() * 0.4,
@@ -1405,6 +1613,69 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const molotovZones: MolotovZone[] = [];
     const decoyZones: DecoyZone[] = [];
     const flashBursts: FlashBurst[] = [];
+    const droppedMags: DroppedMagazine[] = [];
+
+    const spawnDroppedMagazine = (weaponId: WeaponId) => {
+      if (spectatorActive || !playerState.alive) return;
+      if (weaponId === 'r8' || weaponId === 'nova' || weaponId === 'xm1014') return;
+
+      const isDeagle = weaponId === 'deagle';
+      const magGroup3d = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: isDeagle ? 0x3b424d : 0x26292e,
+        metalness: 0.85,
+        roughness: 0.3,
+      });
+      const padMat = new THREE.MeshStandardMaterial({
+        color: 0x15171b,
+        metalness: 0.25,
+        roughness: 0.72,
+      });
+      const bodyGeo = isDeagle
+        ? new THREE.BoxGeometry(0.024, 0.115, 0.044)
+        : new THREE.BoxGeometry(0.024, 0.125, 0.052);
+      const padGeo = isDeagle
+        ? new THREE.BoxGeometry(0.03, 0.018, 0.052)
+        : new THREE.BoxGeometry(0.028, 0.015, 0.058);
+
+      const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+      const padMesh = new THREE.Mesh(padGeo, padMat);
+      padMesh.position.set(0, isDeagle ? -0.062 : -0.066, 0.002);
+      magGroup3d.add(bodyMesh, padMesh);
+
+      // Spawn directly below the viewmodel pistol/rifle grip in world space
+      _v1.set(0.18, -0.27, -0.31);
+      camera.updateMatrixWorld();
+      _v1.applyMatrix4(camera.matrixWorld);
+
+      const vel = new THREE.Vector3(-0.35 + (Math.random() - 0.5) * 0.25, -1.35, 0.18);
+      vel.applyQuaternion(camera.quaternion);
+      vel.x += playerState.moveSpeedRatio * 0.4 * (Math.random() - 0.5);
+
+      magGroup3d.position.copy(_v1);
+      magGroup3d.quaternion.copy(camera.quaternion);
+      magGroup3d.rotateX(-0.31);
+      scene.add(magGroup3d);
+
+      droppedMags.push({
+        group: magGroup3d,
+        pos: _v1.clone(),
+        vel,
+        rotVel: new THREE.Vector3(
+          4.5 + Math.random() * 4,
+          (Math.random() - 0.5) * 6,
+          -3.5 - Math.random() * 4
+        ),
+        life: 3.0,
+        bounced: false,
+        dispose: () => {
+          bodyGeo.dispose();
+          padGeo.dispose();
+          bodyMat.dispose();
+          padMat.dispose();
+        },
+      });
+    };
 
     const clearUtilities = () => {
       thrownGrenades.forEach((g) => {
@@ -1440,6 +1711,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       });
       flashBursts.length = 0;
+      droppedMags.forEach((m) => {
+        scene.remove(m.group);
+        m.dispose();
+      });
+      droppedMags.length = 0;
     };
 
     const assignRandomSinglePlayerBomb = () => {
@@ -1542,21 +1818,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         b.utilityUsed = false;
         b.targetSiteChoice =
           b.team === 'T'
-            ? idx % 2 === 0
+            ? idx % 3 === 0
               ? tRoundSite
-              : tRoundSite === 'A'
-                ? 'B'
-                : 'A'
-            : idx % 2 === 0
+              : Math.random() < 0.5
+                ? tRoundSite
+                : tRoundSite === 'A'
+                  ? 'B'
+                  : 'A'
+            : (idx + roundNumber) % 2 === 0
               ? 'A'
               : 'B';
-        const goalNode =
-          matchConfig.gameMode === 'bomb'
-            ? b.team === 'T'
-              ? pickSiteNodeId(b.targetSiteChoice)
-              : pickHoldNodeId(b.team, b.role, b.targetSiteChoice)
-            : Math.floor(Math.random() * builtMap.navNodes.length);
-        b.pathQueue = findNavPath(b.pos, goalNode, builtMap.navNodes);
+        b.laneChoice = (idx + roundNumber + Math.floor(Math.random() * 3)) % 3;
+        b.routeSeed = Math.floor(Math.random() * 10000);
+        b.pathQueue = computeBotTacticalPath(
+          b.pos,
+          b.team,
+          b.role,
+          b.targetSiteChoice,
+          b.laneChoice,
+          b.routeSeed
+        );
         b.hasC4 = false;
         const roundYaw =
           (b.team === 'CT' ? (builtMap.ctSpawnYaw ?? Math.PI) : (builtMap.tSpawnYaw ?? 0)) + Math.PI;
@@ -2353,8 +2634,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (b.team === 'CT' && b.alive) {
           b.state = 'retake';
           b.holdTimer = 0;
+          b.routeSeed = Math.floor(Math.random() * 10000);
           const gNode = findNearestNodeId(bombPos, builtMap.navNodes);
-          b.pathQueue = findNavPath(b.pos, gNode, builtMap.navNodes);
+          b.pathQueue = findNavPath(b.pos, gNode, builtMap.navNodes, {
+            jitterSeed: b.routeSeed,
+          });
         } else if (b.team === 'T' && b.alive) {
           b.state = 'guard_bomb';
           b.holdTimer = 0;
@@ -3105,6 +3389,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
           playerState.scoped = false;
           playerState.reloading = false;
+          playerState.reloadMagDropped = false;
           playerState.plantProgress = 0;
           playerState.defuseProgress = 0;
           playerState.flashBlindAlpha = 0;
@@ -3216,6 +3501,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           playerState.scoped = false;
           if (wId === 'm4a1') playerState.m4a1Suppressed = true;
           playerState.reloading = false;
+          playerState.reloadMagDropped = false;
           soundEngine.stopReloadAudio();
           equipWeaponModel(wId);
           return { ok: true, msg: `${wCfg.name} siap digunakan!` };
@@ -3539,6 +3825,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.activeWeaponId = nextId;
             playerState.scoped = false;
             playerState.reloading = false;
+            playerState.reloadMagDropped = false;
             equipWeaponModel(nextId);
             soundEngine.playWeaponDraw(nextId);
           }
@@ -3609,6 +3896,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.ammoRes[w.id] > 0
           ) {
             playerState.reloading = true;
+            playerState.reloadMagDropped = false;
             playerState.inspectTimer = 0;
             playerState.scoped = false;
             playerState.reloadTimer = w.reloadMs / 1000;
@@ -3625,6 +3913,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             playerState.ammoMag[w.id] += load;
             playerState.ammoRes[w.id] -= load;
             playerState.reloading = false;
+            playerState.reloadMagDropped = false;
           }
         }
 
@@ -3843,21 +4132,57 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               const p = THREE.MathUtils.clamp(1 - playerState.reloadTimer / reloadDur, 0, 1);
               currentWeaponModel.updateReload?.(p);
 
+              if (!playerState.reloadMagDropped && p >= 0.11) {
+                playerState.reloadMagDropped = true;
+                spawnDroppedMagazine(weaponCfg.id);
+              }
+
               const enter = Math.min(1, p / 0.14);
               const exit = p > 0.88 ? Math.max(0, (1 - p) / 0.12) : 1;
               const pose = Math.sin(Math.min(enter, exit) * (Math.PI / 2));
 
-              const magOutBump = Math.exp(-Math.pow((p - 0.13) / 0.035, 2));
-              const magSlapBump = Math.exp(-Math.pow((p - 0.61) / 0.035, 2));
-              const boltRackBump = Math.exp(-Math.pow((p - 0.82) / 0.045, 2));
+              if (weaponCfg.id === 'deagle') {
+                // Dedicated Desert Eagle .50 AE two-handed reload choreography
+                const magReleaseDip = Math.exp(-Math.pow((p - 0.085) / 0.028, 2));
+                const magSlamKick = Math.exp(-Math.pow((p - 0.485) / 0.03, 2));
+                const rackPull =
+                  p >= 0.71 && p < 0.86
+                    ? Math.sin(((p - 0.71) / 0.15) * Math.PI)
+                    : 0;
+                const slideSnapKick = Math.exp(-Math.pow((p - 0.845) / 0.025, 2));
 
-              reloadPosX = -0.04 * pose + 0.014 * boltRackBump;
-              reloadPosY = 0.035 * pose - 0.015 * magOutBump + 0.026 * magSlapBump - 0.012 * boltRackBump;
-              reloadPosZ = 0.05 * pose + 0.028 * boltRackBump;
+                reloadPosX = -0.026 * pose - 0.012 * rackPull + 0.008 * slideSnapKick;
+                reloadPosY =
+                  0.028 * pose -
+                  0.012 * magReleaseDip +
+                  0.022 * magSlamKick +
+                  0.01 * rackPull -
+                  0.01 * slideSnapKick;
+                reloadPosZ = 0.032 * pose + 0.024 * rackPull - 0.012 * slideSnapKick;
 
-              reloadRotX = 0.1 * pose - 0.06 * magOutBump + 0.11 * magSlapBump - 0.09 * boltRackBump;
-              reloadRotY = 0.36 * pose;
-              reloadRotZ = 0.44 * pose - 0.08 * boltRackBump;
+                reloadRotX =
+                  0.12 * pose -
+                  0.05 * magReleaseDip +
+                  0.095 * magSlamKick +
+                  0.08 * rackPull -
+                  0.08 * slideSnapKick;
+                reloadRotY = 0.28 * pose - 0.14 * rackPull;
+                reloadRotZ = 0.26 * pose - 0.28 * rackPull;
+              } else {
+                const magOutBump = Math.exp(-Math.pow((p - 0.13) / 0.035, 2));
+                const magSlapBump = Math.exp(-Math.pow((p - 0.61) / 0.035, 2));
+                const boltRackBump = Math.exp(-Math.pow((p - 0.82) / 0.045, 2));
+
+                reloadPosX = -0.04 * pose + 0.014 * boltRackBump;
+                reloadPosY =
+                  0.035 * pose - 0.015 * magOutBump + 0.026 * magSlapBump - 0.012 * boltRackBump;
+                reloadPosZ = 0.05 * pose + 0.028 * boltRackBump;
+
+                reloadRotX =
+                  0.1 * pose - 0.06 * magOutBump + 0.11 * magSlapBump - 0.09 * boltRackBump;
+                reloadRotY = 0.36 * pose;
+                reloadRotZ = 0.44 * pose - 0.08 * boltRackBump;
+              }
             } else {
               currentWeaponModel.updateReload?.(0);
             }
@@ -4024,6 +4349,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               timer: 0,
               sidestepDir: bot.strafeDir || 1,
               sidestepTimer: 0,
+              avoidNodeIds: new Set<number>(),
             };
             botStuckMap.set(bot.id, tracker);
           }
@@ -4034,7 +4360,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           let effX = moveX;
           let effZ = moveZ;
 
-          // Soft bot-to-bot separation to avoid doorway bottlenecks
+          // Soft separation from other bots AND alive player to avoid doorway bottlenecks
           let sepX = 0;
           let sepZ = 0;
           for (let b = 0; b < bots.length; b++) {
@@ -4043,11 +4369,22 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const dx = bot.pos.x - other.pos.x;
             const dz = bot.pos.z - other.pos.z;
             const distSq = dx * dx + dz * dz;
-            if (distSq < 0.72 && distSq > 0.0001) {
+            if (distSq < 0.81 && distSq > 0.0001) {
               const d = Math.sqrt(distSq);
-              const force = (0.85 - d) / 0.85;
-              sepX += (dx / d) * force * 0.04;
-              sepZ += (dz / d) * force * 0.04;
+              const force = (0.9 - d) / 0.9;
+              sepX += (dx / d) * force * 0.048;
+              sepZ += (dz / d) * force * 0.048;
+            }
+          }
+          if (playerState.alive && !spectatorActive) {
+            const pdx = bot.pos.x - playerState.pos.x;
+            const pdz = bot.pos.z - playerState.pos.z;
+            const pDistSq = pdx * pdx + pdz * pdz;
+            if (pDistSq < 0.81 && pDistSq > 0.0001) {
+              const d = Math.sqrt(pDistSq);
+              const force = (0.9 - d) / 0.9;
+              sepX += (pdx / d) * force * 0.05;
+              sepZ += (pdz / d) * force * 0.05;
             }
           }
           effX += sepX;
@@ -4287,6 +4624,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               dBomb < 3.5 &&
               (!nearestEnemyPos || bestDist > 4.8 || bombTimerSec < 15);
 
+            const carrierTargetSite =
+              bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB;
+            const dCarrierSite = Math.hypot(
+              bot.pos.x - carrierTargetSite.center.x,
+              bot.pos.z - carrierTargetSite.center.z
+            );
+            const dyCarrierSite = Math.abs(bot.pos.y - carrierTargetSite.center.y);
+            const canCommitPlant =
+              matchConfig.gameMode === 'bomb' &&
+              bot.hasC4 &&
+              bombState === 'carried' &&
+              dCarrierSite <= Math.max(5.8, carrierTargetSite.radius * 0.92) &&
+              dyCarrierSite < 2.2 &&
+              (!nearestEnemyPos || bestDist > 9.5 || bot.plantTimer > 0.65);
+
             if (canStickDefuse) {
               bot.state = 'defuse_c4';
             } else if (
@@ -4296,11 +4648,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ) {
               if (dBomb < 3.5 && isDefuserAvailable) {
                 bot.state = 'defuse_c4';
-              } else if (nearestEnemyPos && bestDist < 10) {
+              } else if (nearestEnemyPos && bestDist < 10.5) {
                 bot.state = 'engage';
               } else {
                 bot.state = 'retake';
               }
+            } else if (canCommitPlant) {
+              bot.state = 'plant_c4';
             } else if (nearestEnemyPos) {
               bot.lastKnownEnemyPos.copy(nearestEnemyPos);
               bot.enemyMemoryTimer = 4.2;
@@ -4338,15 +4692,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               bot.hasC4 &&
               bombState === 'carried'
             ) {
-              const targetSite =
-                bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB;
-              const dSite = Math.hypot(
-                bot.pos.x - targetSite.center.x,
-                bot.pos.z - targetSite.center.z
-              );
-              bot.state = dSite < 5.2 ? 'plant_c4' : 'advance';
+              bot.state = 'advance';
             } else if (matchConfig.gameMode === 'bomb' && bombState === 'carried' && bot.team === 'T') {
-              // If another bot carries C4, escort or advance toward alternate site for tactical spread
               bot.state = 'advance';
             } else if (bot.enemyMemoryTimer > 0) {
               bot.state = 'investigate';
@@ -4551,7 +4898,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             } else if (bot.state === 'plant_c4') {
               bot.crouching = true;
               bot.plantTimer += dt;
-              if (bot.plantTimer >= 2.4 && roundEndDelay === 0) {
+              if (bot.plantTimer >= 2.1 && roundEndDelay === 0) {
                 const targetSite =
                   bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB;
                 bot.hasC4 = false;
@@ -4670,17 +5017,47 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
                 if (desiredGoalPos && bot.pathQueue.length === 0) {
                   const gNode = findNearestNodeId(desiredGoalPos, builtMap.navNodes);
-                  bot.pathQueue = findNavPath(bot.pos, gNode, builtMap.navNodes);
+                  bot.pathQueue = findNavPath(bot.pos, gNode, builtMap.navNodes, {
+                    jitterSeed: bot.routeSeed,
+                    avoidNodeIds: botStuckMap.get(bot.id)?.avoidNodeIds,
+                  });
                 }
 
                 if (bot.pathQueue.length === 0) {
-                  const nextGoal =
-                    matchConfig.gameMode === 'bomb'
-                      ? bot.team === 'CT'
-                        ? pickHoldNodeId(bot.team, bot.role, idx % 2 === 0 ? 'A' : 'B')
-                        : pickSiteNodeId(bot.targetSiteChoice)
-                      : pickClearRandomNodeId(bot.pos);
-                  bot.pathQueue = findNavPath(bot.pos, nextGoal, builtMap.navNodes);
+                  // Rotate wide onto another lane or opposite site when a patrol finishes
+                  bot.laneChoice = (bot.laneChoice + 1 + Math.floor(Math.random() * 2)) % 3;
+                  bot.routeSeed = (bot.routeSeed + 193) % 10000;
+                  if (matchConfig.gameMode === 'bomb' && bot.team === 'CT') {
+                    bot.targetSiteChoice = Math.random() < 0.5 ? 'A' : 'B';
+                  } else if (matchConfig.gameMode === 'bomb' && bot.team === 'T' && !bot.hasC4) {
+                    bot.targetSiteChoice = Math.random() < 0.5 ? 'A' : 'B';
+                  }
+                  bot.pathQueue = computeBotTacticalPath(
+                    bot.pos,
+                    bot.team,
+                    bot.role,
+                    bot.targetSiteChoice,
+                    bot.laneChoice,
+                    bot.routeSeed,
+                    botStuckMap.get(bot.id)?.avoidNodeIds
+                  );
+                }
+
+                // Look-ahead node smoothing so bots glide around corners cleanly
+                if (bot.pathQueue.length > 1) {
+                  const nextObj = builtMap.navNodes[bot.pathQueue[1]];
+                  if (
+                    nextObj &&
+                    Math.abs(nextObj.pos.y - bot.pos.y) < 1.3 &&
+                    Math.hypot(nextObj.pos.x - bot.pos.x, nextObj.pos.z - bot.pos.z) < 4.2 &&
+                    hasLineOfSight(
+                      _v1.set(bot.pos.x, bot.pos.y + 1.15, bot.pos.z),
+                      _v2.set(nextObj.pos.x, nextObj.pos.y + 1.15, nextObj.pos.z),
+                      true
+                    )
+                  ) {
+                    bot.pathQueue.shift();
+                  }
                 }
 
                 const activeNodeId = bot.pathQueue[0];
@@ -4696,7 +5073,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const dz = dest.z - bot.pos.z;
                 const dist = Math.hypot(dx, dz);
 
-                if (dist < 1.65) {
+                if (dist < 1.85) {
                   bot.pathQueue.shift();
                   if (
                     bot.pathQueue.length === 0 &&
@@ -4704,12 +5081,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                     !bot.hasC4 &&
                     bot.state !== 'retake'
                   ) {
-                    bot.holdTimer = 1.6 + Math.random() * 2.2;
+                    bot.holdTimer = 1.4 + Math.random() * 2.0;
                   }
                 } else {
                   bot.targetYaw = Math.atan2(dx, dz);
                   bot.yaw = lerpAngle(bot.yaw, bot.targetYaw, diffTurnSpeed * dt);
-                  botMoveSpeed = bot.state === 'retake' ? 4.6 : 4.0;
+                  botMoveSpeed = bot.state === 'retake' ? 4.65 : 4.15;
                   const blocked = moveBotAlong(
                     bot,
                     (dx / dist) * botMoveSpeed * dt,
@@ -4719,22 +5096,48 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   if (blocked) {
                     const st = botStuckMap.get(bot.id);
                     if (st && st.sidestepTimer <= 0) {
-                      st.sidestepTimer = 0.6;
+                      st.sidestepTimer = 0.5;
                       st.sidestepDir *= -1;
                     }
-                    if (st && st.timer > 0.65) {
-                      const recoveryTarget =
-                        bot.state === 'retake'
-                          ? findNearestNodeId(bombPos, builtMap.navNodes)
-                          : bot.hasC4
-                            ? findNearestNodeId(
-                                (bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB).center,
-                                builtMap.navNodes
-                              )
-                            : bot.state === 'guard_bomb'
-                              ? findNearestNodeId(bombPos, builtMap.navNodes)
-                              : pickClearRandomNodeId(bot.pos);
-                      bot.pathQueue = findNavPath(bot.pos, recoveryTarget, builtMap.navNodes);
+                    if (st && st.timer > 0.55) {
+                      if (activeNodeId !== undefined) st.avoidNodeIds.add(activeNodeId);
+                      bot.routeSeed = (bot.routeSeed + 313) % 10000;
+                      if (bot.state === 'retake') {
+                        bot.pathQueue = findNavPath(
+                          bot.pos,
+                          findNearestNodeId(bombPos, builtMap.navNodes),
+                          builtMap.navNodes,
+                          { jitterSeed: bot.routeSeed, avoidNodeIds: st.avoidNodeIds }
+                        );
+                      } else if (bot.hasC4) {
+                        const siteCenter = (
+                          bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB
+                        ).center;
+                        bot.pathQueue = findNavPath(
+                          bot.pos,
+                          findNearestNodeId(siteCenter, builtMap.navNodes),
+                          builtMap.navNodes,
+                          { jitterSeed: bot.routeSeed, avoidNodeIds: st.avoidNodeIds }
+                        );
+                      } else if (bot.state === 'guard_bomb') {
+                        bot.pathQueue = findNavPath(
+                          bot.pos,
+                          findNearestNodeId(bombPos, builtMap.navNodes),
+                          builtMap.navNodes,
+                          { jitterSeed: bot.routeSeed, avoidNodeIds: st.avoidNodeIds }
+                        );
+                      } else {
+                        bot.laneChoice = (bot.laneChoice + 1) % 3;
+                        bot.pathQueue = computeBotTacticalPath(
+                          bot.pos,
+                          bot.team,
+                          bot.role,
+                          bot.targetSiteChoice,
+                          bot.laneChoice,
+                          bot.routeSeed,
+                          st.avoidNodeIds
+                        );
+                      }
                     }
                   }
                 }
@@ -4751,6 +5154,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   timer: 0,
                   sidestepDir: bot.strafeDir || 1,
                   sidestepTimer: 0,
+                  avoidNodeIds: new Set<number>(),
                 };
                 botStuckMap.set(bot.id, tracker);
               }
@@ -4759,18 +5163,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               }
               if (isMoving) {
                 tracker.timer += dt;
-                if (tracker.timer >= 0.45) {
+                if (tracker.timer >= 0.4) {
                   const progress = Math.hypot(bot.pos.x - tracker.lastX, bot.pos.z - tracker.lastZ);
-                  if (progress >= 0.3) {
+                  if (progress >= 0.35) {
                     tracker.lastX = bot.pos.x;
                     tracker.lastZ = bot.pos.z;
                     tracker.timer = 0;
-                  } else if (tracker.timer >= 1.25) {
+                    if (tracker.avoidNodeIds.size > 6) tracker.avoidNodeIds.clear();
+                  } else if (tracker.timer >= 0.95) {
+                    if (bot.pathQueue[0] !== undefined) tracker.avoidNodeIds.add(bot.pathQueue[0]);
                     let bestNode: NavNode | null = null;
                     let bestDistSq = Infinity;
                     for (let nIdx = 0; nIdx < builtMap.navNodes.length; nIdx++) {
                       const cand = builtMap.navNodes[nIdx];
-                      if (canBotOccupy(bot, cand.pos.x, cand.pos.z, 0.35)) {
+                      if (
+                        Math.abs(cand.pos.y - bot.pos.y) < 1.8 &&
+                        canBotOccupy(bot, cand.pos.x, cand.pos.z, 0.38)
+                      ) {
                         const dSq =
                           (cand.pos.x - bot.pos.x) ** 2 + (cand.pos.z - bot.pos.z) ** 2;
                         if (dSq < bestDistSq) {
@@ -4786,26 +5195,52 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                         bestNode.pos.z
                       );
                     }
-                    const recoveryTarget =
-                      bot.state === 'retake'
-                        ? findNearestNodeId(bombPos, builtMap.navNodes)
-                        : bot.hasC4
-                          ? findNearestNodeId(
-                              (bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB).center,
-                              builtMap.navNodes
-                            )
-                          : bot.state === 'guard_bomb'
-                            ? findNearestNodeId(bombPos, builtMap.navNodes)
-                            : pickClearRandomNodeId(bot.pos);
-                    bot.pathQueue = findNavPath(bot.pos, recoveryTarget, builtMap.navNodes);
+                    bot.routeSeed = (bot.routeSeed + 509) % 10000;
+                    if (bot.state === 'retake') {
+                      bot.pathQueue = findNavPath(
+                        bot.pos,
+                        findNearestNodeId(bombPos, builtMap.navNodes),
+                        builtMap.navNodes,
+                        { jitterSeed: bot.routeSeed, avoidNodeIds: tracker.avoidNodeIds }
+                      );
+                    } else if (bot.hasC4) {
+                      bot.pathQueue = findNavPath(
+                        bot.pos,
+                        findNearestNodeId(
+                          (bot.targetSiteChoice === 'A' ? builtMap.bombsiteA : builtMap.bombsiteB)
+                            .center,
+                          builtMap.navNodes
+                        ),
+                        builtMap.navNodes,
+                        { jitterSeed: bot.routeSeed, avoidNodeIds: tracker.avoidNodeIds }
+                      );
+                    } else if (bot.state === 'guard_bomb') {
+                      bot.pathQueue = findNavPath(
+                        bot.pos,
+                        findNearestNodeId(bombPos, builtMap.navNodes),
+                        builtMap.navNodes,
+                        { jitterSeed: bot.routeSeed, avoidNodeIds: tracker.avoidNodeIds }
+                      );
+                    } else {
+                      bot.laneChoice = (bot.laneChoice + 1) % 3;
+                      bot.pathQueue = computeBotTacticalPath(
+                        bot.pos,
+                        bot.team,
+                        bot.role,
+                        bot.targetSiteChoice,
+                        bot.laneChoice,
+                        bot.routeSeed,
+                        tracker.avoidNodeIds
+                      );
+                    }
                     tracker.lastX = bot.pos.x;
                     tracker.lastZ = bot.pos.z;
                     tracker.timer = 0;
                     tracker.sidestepDir *= -1;
-                    tracker.sidestepTimer = 0.55;
+                    tracker.sidestepTimer = 0.5;
                   } else if (tracker.sidestepTimer <= 0) {
                     tracker.sidestepDir *= -1;
-                    tracker.sidestepTimer = 0.65;
+                    tracker.sidestepTimer = 0.55;
                   }
                 }
               } else {
@@ -5063,6 +5498,40 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             tracers[i].line.geometry.dispose();
             (tracers[i].line.material as THREE.Material).dispose();
             tracers.splice(i, 1);
+          }
+        }
+
+        // Physical dropped magazines during reload
+        for (let i = droppedMags.length - 1; i >= 0; i--) {
+          const m = droppedMags[i];
+          m.life -= dt;
+          m.vel.y -= 17.5 * dt;
+          m.pos.addScaledVector(m.vel, dt);
+
+          const floorY = builtMap.getFloorHeightAt(m.pos.x, m.pos.z, m.pos.y + 0.4) + 0.03;
+          if (m.pos.y <= floorY) {
+            m.pos.y = floorY;
+            if (!m.bounced && Math.abs(m.vel.y) > 0.65) {
+              m.bounced = true;
+              m.vel.y = -m.vel.y * 0.28;
+              m.vel.x *= 0.48;
+              m.vel.z *= 0.48;
+              m.rotVel.multiplyScalar(0.35);
+            } else {
+              m.vel.set(0, 0, 0);
+              m.rotVel.set(0, 0, 0);
+            }
+          }
+
+          m.group.position.copy(m.pos);
+          m.group.rotation.x += m.rotVel.x * dt;
+          m.group.rotation.y += m.rotVel.y * dt;
+          m.group.rotation.z += m.rotVel.z * dt;
+
+          if (m.life <= 0) {
+            scene.remove(m.group);
+            m.dispose();
+            droppedMags.splice(i, 1);
           }
         }
       }
@@ -5707,9 +6176,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
       {/* Top Center HUD: Fixed Dead-Center CS2 Profile Avatars + Score / Timer */}
       <div className="pointer-events-none fixed left-1/2 top-2.5 z-30 flex -translate-x-1/2 flex-col items-center gap-1 sm:top-3.5">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-2">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 sm:gap-2">
           {/* CT Team Avatars (right-aligned against center clock) */}
-          <div className="flex min-w-[110px] items-center justify-end gap-1 sm:min-w-[178px]">
+          <div className="flex min-w-[64px] items-center justify-end gap-0.5 sm:min-w-[178px] sm:gap-1">
             {ctRoster.map((entry) => (
               <TeamProfileAvatar
                 key={entry.id}
@@ -5724,17 +6193,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           <button
             type="button"
             onClick={() => setShowScoreboard((s) => !s)}
-            className="pointer-events-auto flex w-[70px] shrink-0 flex-col items-center rounded-lg border border-white/20 bg-slate-950/80 px-2 py-1 text-center backdrop-blur-md transition hover:border-white/35 sm:w-[78px]"
+            className="pointer-events-auto flex w-[60px] shrink-0 flex-col items-center rounded-lg border border-white/20 bg-slate-950/80 px-1.5 py-1 text-center backdrop-blur-md transition hover:border-white/35 sm:w-[78px] sm:px-2"
             title="Papan Skor (Tab)"
           >
-            <div className="font-mono-hud text-xs font-bold leading-none text-white tabular-nums sm:text-sm">
+            <div className="font-mono-hud text-[11px] font-bold leading-none text-white tabular-nums sm:text-sm">
               {hud.bombState === 'planted' ? (
                 <span className="text-red-400">C4 {hud.bombTimerSec}s</span>
               ) : (
                 `${mins}:${secs}`
               )}
             </div>
-            <div className="mt-0.5 flex items-center gap-1.5 font-mono-hud text-xs font-extrabold leading-none tabular-nums">
+            <div className="mt-0.5 flex items-center gap-1.5 font-mono-hud text-[11px] font-extrabold leading-none tabular-nums sm:text-xs">
               <span className="text-sky-400">{hud.ctScore}</span>
               <span className="text-white/30">:</span>
               <span className="text-amber-400">{hud.tScore}</span>
@@ -5742,7 +6211,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           </button>
 
           {/* T Team Avatars (left-aligned against center clock) */}
-          <div className="flex min-w-[110px] items-center justify-start gap-1 sm:min-w-[178px]">
+          <div className="flex min-w-[64px] items-center justify-start gap-0.5 sm:min-w-[178px] sm:gap-1">
             {tRoster.map((entry) => (
               <TeamProfileAvatar
                 key={entry.id}
@@ -5884,18 +6353,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
           <button
             type="button"
+            onTouchStart={(e) => {
+              e.stopPropagation();
+            }}
             onClick={() => {
               soundEngine.playUiClick();
               setShowBuyMenu(true);
             }}
-            className={`flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold backdrop-blur-md transition ${
+            className={`flex items-center gap-1.5 rounded-lg border font-bold backdrop-blur-md transition active:scale-95 ${
+              isTouchUI ? 'min-h-[40px] px-2.5 sm:px-3 py-1.5 text-xs' : 'min-h-[34px] px-2.5 py-1 text-xs'
+            } ${
               hud.freezeTimeSec > 0
-                ? 'border-sky-400/70 bg-sky-500/25 text-sky-100 hover:bg-sky-500/35'
-                : 'border-amber-400/35 bg-slate-950/75 text-amber-300 hover:bg-slate-900/90'
+                ? 'border-amber-300/85 bg-amber-500/35 text-amber-100 hover:bg-amber-500/45 shadow-md'
+                : 'border-amber-400/55 bg-slate-950/85 text-amber-300 hover:bg-slate-900/90'
             }`}
             title="Beli Senjata (B)"
           >
-            <ShoppingBag className="h-3.5 w-3.5" />
+            <ShoppingBag className="h-4 w-4 shrink-0" />
+            {isTouchUI && (
+              <span className="whitespace-nowrap">
+                {hud.freezeTimeSec > 0 ? 'BELI' : 'TOKO'}
+              </span>
+            )}
             <span className="font-mono-hud tabular-nums">${hud.cash}</span>
           </button>
           <button
@@ -6145,6 +6624,43 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           </button>
         </div>
       )}
+
+      {/* Thumb-Zone Mobile Shop & 1-Tap Auto-Buy Bar during Buy Phase */}
+      {isTouchUI &&
+        hud.freezeTimeSec > 0 &&
+        !showBuyMenu &&
+        !showPauseMenu &&
+        !hud.matchWinner &&
+        !hud.isDead &&
+        !hud.isSpectating && (
+          <div
+            onTouchStart={(e) => e.stopPropagation()}
+            className="fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-400/45 bg-[#0e141c]/90 p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setShowBuyMenu(true);
+              }}
+              className="flex min-h-[46px] items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black tracking-wide text-slate-950 transition active:scale-95 whitespace-nowrap"
+            >
+              <ShoppingBag className="h-4 w-4 shrink-0" />
+              <span>TOKO SENJATA · ${hud.cash}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                inputRef.current.buyRequest = 'autobuy';
+              }}
+              className="flex min-h-[46px] items-center gap-1.5 rounded-xl border border-emerald-400/55 bg-emerald-500/20 px-3.5 py-2 text-xs font-extrabold text-emerald-200 transition active:scale-95 whitespace-nowrap"
+            >
+              <Sparkles className="h-4 w-4 shrink-0 text-emerald-300" />
+              <span>AUTO BELI</span>
+            </button>
+          </div>
+        )}
 
       {/* Modern Frosted-Glass Tactical Touch Controls (2/3/4-Finger & Custom Drag Layout) */}
       {isTouchUI && !showBuyMenu && !showPauseMenu && !hud.matchWinner && (
@@ -6454,13 +6970,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         </>
       )}
 
-      {/* CS2-Style 6-Column Buy Menu Overlay */}
+      {/* Responsive Buy Menu Overlay (Touch Tabs on Mobile, 6-Col Grid on Desktop) */}
       {showBuyMenu && (
         <BuyMenuModal
           hud={hud}
           team={matchConfig.team}
           equippedSkins={equippedSkins}
           buyFeedback={buyFeedback}
+          isTouchUI={isTouchUI}
           onBuy={(req) => {
             inputRef.current.buyRequest = req;
           }}

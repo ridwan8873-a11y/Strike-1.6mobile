@@ -6,6 +6,7 @@ import {
   Crosshair,
   Eye,
   Maximize2,
+  Music,
   Play,
   RotateCw,
   Settings,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   Users,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -259,6 +261,28 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       : 'bg-red-500'
                 }`}
               />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                const next = !(settings.lobbyMusicEnabled ?? true);
+                onChangeSettings({ ...settings, lobbyMusicEnabled: next });
+              }}
+              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition whitespace-nowrap ${
+                (settings.lobbyMusicEnabled ?? true)
+                  ? 'border-sky-400/35 bg-sky-500/12 text-sky-200 hover:bg-sky-500/20'
+                  : 'border-white/10 bg-white/5 text-slate-400 hover:text-slate-200'
+              }`}
+              title={`Musik Lobi: ${(settings.lobbyMusicEnabled ?? true) ? 'Senja Tenang (Aktif)' : 'Nonaktif'}`}
+            >
+              {(settings.lobbyMusicEnabled ?? true) ? (
+                <Music className="h-3.5 w-3.5 text-sky-400 animate-pulse" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+              )}
+              <span className="hidden md:inline text-[11px] font-medium">Senja Tenang</span>
             </button>
 
             <button
@@ -767,7 +791,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           : 'border-white/15 bg-white/5 text-slate-300'
                       }`}
                     >
-                      Musik Lobi: {(settings.lobbyMusicEnabled ?? true) ? 'AKTIF' : 'NONAKTIF'}
+                      Musik Lobi: {(settings.lobbyMusicEnabled ?? true) ? 'AKTIF (Senja Tenang)' : 'NONAKTIF'}
                     </button>
                   </div>
                 </div>
