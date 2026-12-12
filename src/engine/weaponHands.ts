@@ -214,50 +214,125 @@ export function buildViewmodelHands(
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
 
-  // Team-specific palettes matching CS 1.6 / Counter-Strike visual design
-  // CT: Navy blue/slate sleeve, tactical full-finger gloves with protective knuckle pads
-  // T: Desert tan/khaki sleeve, bare skin forearm, fingerless combat gloves with exposed fingertips
+  const makeMicroTex = (
+    baseHex: string,
+    altHex: string,
+    mode: 'weave' | 'leather' | 'skin',
+    repeat = 3
+  ): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 256, 256);
+    if (mode === 'weave') {
+      for (let y = 0; y < 256; y += 4) {
+        for (let x = 0; x < 256; x += 4) {
+          ctx.fillStyle = ((x >> 2) + (y >> 2)) & 1 ? altHex : baseHex;
+          ctx.fillRect(x, y, 2, 2);
+          ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          ctx.fillRect(x + 2, y + 2, 2, 2);
+        }
+      }
+    } else if (mode === 'leather') {
+      for (let y = 0; y < 256; y += 4) {
+        for (let x = 0; x < 256; x += 4) {
+          const v = ((x * 37 + y * 91) % 24) - 12;
+          ctx.fillStyle = v > 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.1)';
+          ctx.fillRect(x, y, 3, 3);
+        }
+      }
+    } else {
+      for (let y = 0; y < 256; y += 3) {
+        for (let x = 0; x < 256; x += 3) {
+          const v = (x * 53 + y * 107) % 19;
+          ctx.fillStyle = v < 6 ? 'rgba(255,235,220,0.06)' : 'rgba(120,65,40,0.05)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat, repeat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    textures.push(tex);
+    return tex;
+  };
+
+  const sleeveTex = makeMicroTex(
+    isCT ? '#233245' : '#857757',
+    isCT ? '#2d3f57' : '#968764',
+    'weave',
+    4
+  );
+  const gloveTex = makeMicroTex(
+    isCT ? '#1c2026' : '#222428',
+    '#2a2f38',
+    'leather',
+    4
+  );
+  const skinTex = makeMicroTex('#d49c79', '#c88d68', 'skin', 3);
+
   const sleeveMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x222a38 : 0x7e7050,
-    roughness: 0.82,
+    map: sleeveTex,
+    bumpMap: sleeveTex,
+    bumpScale: 0.0035,
+    roughness: 0.84,
     metalness: 0.04,
   });
 
   const sleeveCuffMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x181f2b : 0x61543b,
-    roughness: 0.88,
+    map: sleeveTex,
+    color: isCT ? 0x192330 : 0x6b5d43,
+    roughness: 0.8,
+    metalness: 0.06,
   });
 
   const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xcf9775,
+    map: skinTex,
+    bumpMap: skinTex,
+    bumpScale: 0.0018,
     roughness: 0.62,
     metalness: 0.02,
   });
 
   const gloveMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x1a1d22 : 0x212224,
-    roughness: 0.52,
-    metalness: 0.08,
+    map: gloveTex,
+    bumpMap: gloveTex,
+    bumpScale: 0.004,
+    roughness: 0.64,
+    metalness: 0.1,
   });
 
   const knuckleMat = new THREE.MeshStandardMaterial({
-    color: isCT ? 0x121417 : 0x2e3034,
-    roughness: 0.35,
-    metalness: 0.2,
+    color: isCT ? 0x14181f : 0x2f343b,
+    bumpMap: gloveTex,
+    bumpScale: 0.003,
+    roughness: 0.42,
+    metalness: 0.35,
   });
 
   const watchMat = new THREE.MeshStandardMaterial({
-    color: 0x181b20,
-    roughness: 0.4,
-    metalness: 0.6,
+    color: 0x20262e,
+    roughness: 0.3,
+    metalness: 0.82,
+    envMapIntensity: 1.35,
   });
 
   const watchScreenMat = new THREE.MeshStandardMaterial({
     color: 0x07150c,
     emissive: 0x10b981,
-    emissiveIntensity: 0.4,
-    roughness: 0.2,
+    emissiveIntensity: 0.75,
+    roughness: 0.18,
+    metalness: 0.15,
   });
 
   materials.push(
@@ -297,7 +372,7 @@ export function buildViewmodelHands(
 
     // Wrist strap / seam
     const wristStrapGeo = registerGeo(new THREE.BoxGeometry(0.044, 0.028, 0.016));
-    const wristStrap = new THREE.Mesh(wristStrapGeo, gloveMat);
+    const wristStrap = new THREE.Mesh(wristStrapGeo, knuckleMat);
     wristStrap.position.set(0, 0, 0.026);
     hand.add(wristStrap);
 
@@ -314,7 +389,7 @@ export function buildViewmodelHands(
       fingerGroup.position.set(f.x, 0, -0.026);
 
       // Proximal phalanx (glove)
-      const proxGeo = registerGeo(new THREE.CylinderGeometry(f.r, f.r * 1.05, f.len * 0.58, 8));
+      const proxGeo = registerGeo(new THREE.CylinderGeometry(f.r, f.r * 1.05, f.len * 0.58, 12));
       proxGeo.rotateX(-Math.PI / 2);
       const proxMesh = new THREE.Mesh(proxGeo, gloveMat);
       proxMesh.position.set(0, 0, -f.len * 0.28);
@@ -323,7 +398,7 @@ export function buildViewmodelHands(
 
       // Distal phalanx (curled in grip)
       // For T: fingertips are bare skin! For CT: full tactical glove.
-      const distGeo = registerGeo(new THREE.CylinderGeometry(f.r * 0.85, f.r, f.len * 0.48, 8));
+      const distGeo = registerGeo(new THREE.CylinderGeometry(f.r * 0.85, f.r, f.len * 0.48, 12));
       distGeo.rotateX(-Math.PI / 2);
       const distMesh = new THREE.Mesh(distGeo, !isCT ? skinMat : gloveMat);
       distMesh.position.set(0, -0.005, -f.len * 0.72);
@@ -351,13 +426,13 @@ export function buildViewmodelHands(
     thumbGroup.position.set(-0.025 * sign, -0.004, 0.006);
     thumbGroup.rotation.set(-0.3, sign * 0.6, sign * 0.4);
 
-    const thumbProxGeo = registerGeo(new THREE.CylinderGeometry(0.0065, 0.0075, 0.024, 8));
+    const thumbProxGeo = registerGeo(new THREE.CylinderGeometry(0.0065, 0.0075, 0.024, 12));
     thumbProxGeo.rotateX(-Math.PI / 2);
     const thumbProx = new THREE.Mesh(thumbProxGeo, gloveMat);
     thumbProx.position.set(0, 0, -0.012);
     thumbGroup.add(thumbProx);
 
-    const thumbDistGeo = registerGeo(new THREE.CylinderGeometry(0.0055, 0.0065, 0.022, 8));
+    const thumbDistGeo = registerGeo(new THREE.CylinderGeometry(0.0055, 0.0065, 0.022, 12));
     thumbDistGeo.rotateX(-Math.PI / 2);
     const thumbDist = new THREE.Mesh(thumbDistGeo, !isCT ? skinMat : gloveMat);
     thumbDist.position.set(0, -0.004, -0.03);
@@ -376,7 +451,6 @@ export function buildViewmodelHands(
     isLeft: boolean
   ) {
     const armGroup = new THREE.Group();
-    const sign = isLeft ? -1 : 1;
 
     // Vector from origin (near viewport corner) to wrist
     const p1 = new THREE.Vector3(...originPos);
@@ -399,7 +473,7 @@ export function buildViewmodelHands(
     if (isCT) {
       // CT has full sleeve down to wrist
       const sleeveGeo = registerGeo(
-        new THREE.CylinderGeometry(0.046, 0.062, totalDist * 0.72, 10)
+        new THREE.CylinderGeometry(0.046, 0.062, totalDist * 0.72, 16)
       );
       const sleeveMesh = new THREE.Mesh(sleeveGeo, sleeveMat);
       sleeveMesh.position.set(0, -totalDist * 0.14, 0);
@@ -407,13 +481,13 @@ export function buildViewmodelHands(
       forearm.add(sleeveMesh);
 
       // Sleeve cuff
-      const cuffGeo = registerGeo(new THREE.CylinderGeometry(0.048, 0.049, totalDist * 0.16, 10));
+      const cuffGeo = registerGeo(new THREE.CylinderGeometry(0.048, 0.049, totalDist * 0.16, 16));
       const cuffMesh = new THREE.Mesh(cuffGeo, sleeveCuffMat);
       cuffMesh.position.set(0, totalDist * 0.22, 0);
       forearm.add(cuffMesh);
 
       // Glove gauntlet / wrist
-      const wristGeo = registerGeo(new THREE.CylinderGeometry(0.041, 0.044, totalDist * 0.2, 10));
+      const wristGeo = registerGeo(new THREE.CylinderGeometry(0.041, 0.044, totalDist * 0.2, 16));
       const wristMesh = new THREE.Mesh(wristGeo, gloveMat);
       wristMesh.position.set(0, totalDist * 0.38, 0);
       forearm.add(wristMesh);
@@ -421,7 +495,7 @@ export function buildViewmodelHands(
       // T has rolled-up khaki sleeve + bare forearm + fingerless glove!
       // Upper sleeve
       const sleeveGeo = registerGeo(
-        new THREE.CylinderGeometry(0.052, 0.065, totalDist * 0.45, 10)
+        new THREE.CylinderGeometry(0.052, 0.065, totalDist * 0.45, 16)
       );
       const sleeveMesh = new THREE.Mesh(sleeveGeo, sleeveMat);
       sleeveMesh.position.set(0, -totalDist * 0.26, 0);
@@ -429,13 +503,13 @@ export function buildViewmodelHands(
       forearm.add(sleeveMesh);
 
       // Folded sleeve roll
-      const rollGeo = registerGeo(new THREE.CylinderGeometry(0.056, 0.054, totalDist * 0.12, 10));
+      const rollGeo = registerGeo(new THREE.CylinderGeometry(0.056, 0.054, totalDist * 0.12, 16));
       const rollMesh = new THREE.Mesh(rollGeo, sleeveCuffMat);
       rollMesh.position.set(0, -totalDist * 0.03, 0);
       forearm.add(rollMesh);
 
       // Bare skin forearm
-      const skinGeo = registerGeo(new THREE.CylinderGeometry(0.043, 0.049, totalDist * 0.38, 10));
+      const skinGeo = registerGeo(new THREE.CylinderGeometry(0.043, 0.049, totalDist * 0.38, 16));
       const skinMesh = new THREE.Mesh(skinGeo, skinMat);
       skinMesh.position.set(0, totalDist * 0.16, 0);
       skinMesh.castShadow = true;
@@ -443,7 +517,7 @@ export function buildViewmodelHands(
 
       // Glove cuff
       const gloveCuffGeo = registerGeo(
-        new THREE.CylinderGeometry(0.041, 0.043, totalDist * 0.18, 10)
+        new THREE.CylinderGeometry(0.041, 0.043, totalDist * 0.18, 16)
       );
       const gloveCuffMesh = new THREE.Mesh(gloveCuffGeo, gloveMat);
       gloveCuffMesh.position.set(0, totalDist * 0.38, 0);
@@ -452,7 +526,7 @@ export function buildViewmodelHands(
 
     // Classic tactical wrist watch on left arm
     if (isLeft) {
-      const watchRingGeo = registerGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.022, 12));
+      const watchRingGeo = registerGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.022, 16));
       const watchRing = new THREE.Mesh(watchRingGeo, watchMat);
       watchRing.position.set(0, totalDist * 0.32, 0);
       forearm.add(watchRing);
@@ -681,6 +755,7 @@ export function buildViewmodelHands(
   const dispose = () => {
     geometries.forEach((g) => g.dispose());
     materials.forEach((m) => m.dispose());
+    textures.forEach((t) => t.dispose());
   };
 
   return {

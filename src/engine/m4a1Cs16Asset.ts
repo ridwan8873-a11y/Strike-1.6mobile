@@ -93,7 +93,9 @@ export function loadM4a1Cs16Parts(maxAnisotropy = 4): Promise<M4a1Cs16Parts> {
 
             const tex = mat.map;
             tex.colorSpace = THREE.SRGBColorSpace;
-            tex.anisotropy = Math.max(1, maxAnisotropy);
+            tex.magFilter = THREE.LinearFilter;
+            tex.minFilter = THREE.LinearMipmapLinearFilter;
+            tex.anisotropy = Math.max(4, maxAnisotropy);
             tex.needsUpdate = true;
 
             parts[key] = { geometry: geo, texture: tex };

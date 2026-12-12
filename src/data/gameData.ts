@@ -35,19 +35,27 @@ export const APP_ICON_URL = '/src/assets/images/app_icon_cs_1796290630050.jpg';
 
 export const MAPS: MapInfo[] = [
   {
-    id: 'dust2_classic',
-    name: 'Dust II Classic (de_dust2)',
-    title: 'de_dust2 — Dust II Classic 3D (CS 1.6)',
-    environment: 'Pencahayaan & Tekstur Autentik CS 1.6 GoldSrc · Long A · Catwalk & Mid Doors · Terowongan B',
+    id: 'dust_line',
+    name: 'Dust Line (de_dustline)',
+    title: 'Dust Line · Siang / Malam',
+    environment: 'Rotasi Acak Siang & Malam (Senter Kepala) · PBR Sandstone · Jalur A/B Terbuka',
     description:
-      'Peta legendaris CS 1.6 de_dust2 dengan tata visual GoldSrc klasik, tekstur matte retro, langit desert CS 1.6, Long A, Catwalk/Short, Mid Doors, serta Upper & Lower B Tunnels.',
-    image: '/assets/map_dust2_classic_thumb.svg',
+      'Peta taktis Dust Line bergrafis HD PBR: setiap pertandingan memilih secara acak versi Siang gurun cerah atau versi Malam gelap gulita tanpa lampu peta dengan senter taktis di atas kepala.',
+    image: '/assets/map_dust_line_thumb.svg',
     recommendedMode: 'Mode Bom C4 5v5',
   },
 ];
 
-export function resolveMapId(_raw?: string | null): MapInfo['id'] {
-  return 'dust2_classic';
+export function resolveMapId(raw?: string | null): MapInfo['id'] {
+  return raw === 'dust_line_night' ? 'dust_line_night' : 'dust_line';
+}
+
+export function isNightMapId(raw?: string | null): boolean {
+  return raw === 'dust_line_night';
+}
+
+export function rollDustLineTimeOfDayMapId(): 'dust_line' | 'dust_line_night' {
+  return Math.random() < 0.5 ? 'dust_line' : 'dust_line_night';
 }
 
 export const WEAPONS: Record<WeaponId, WeaponConfig> = {
@@ -1251,7 +1259,7 @@ export const DEFAULT_MATCH_CONFIG: MatchConfig = {
   playerName: 'Player_ID',
   gameMode: 'bomb',
   team: 'T',
-  mapId: 'dust2_classic',
+  mapId: 'dust_line',
   botsPerTeam: 3,
   difficulty: 'normal',
   targetKills: 20,

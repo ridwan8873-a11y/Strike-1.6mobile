@@ -865,7 +865,9 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
 
                               {/* Map */}
                               <td className="px-2 py-1 text-amber-300 font-semibold">
-                                {MAPS.find((m) => m.id === resolveMapId(r.mapId))?.name || r.mapId}
+                                {r.mapId === 'dust_line_night'
+                                  ? 'Dust Line (Malam)'
+                                  : MAPS.find((m) => m.id === resolveMapId(r.mapId))?.name || r.mapId}
                               </td>
 
                               {/* Latency / Ping */}
@@ -1324,7 +1326,7 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   disabled={!isHost}
-                  value={resolveMapId(activeRoom.mapId)}
+                  value="dust_line"
                   onChange={(e) =>
                     mpClient.send({
                       type: 'room:update_config',

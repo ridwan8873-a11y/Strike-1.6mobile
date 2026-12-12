@@ -3,7 +3,8 @@ export type TeamId = 'CT' | 'T';
 export type GameMode = 'bomb' | 'deathmatch';
 
 export type MapId =
-  | 'dust2_classic'
+  | 'dust_line'
+  | 'dust_line_night'
   | 'sandstorm'
   | 'kasbah'
   | 'jade_ruins'
@@ -344,6 +345,7 @@ export interface HudSnapshot {
   isSpectating: boolean;
   spectatorFast: boolean;
   respawnInSec: number;
+  flashlightOn?: boolean;
   matchWinner: TeamId | null;
 }
 

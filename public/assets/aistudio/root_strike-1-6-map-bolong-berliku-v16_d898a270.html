@@ -1,0 +1,1350 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#201a13">
+  <title>Strike 1.6 — Map Bolong Berliku</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      background: #201a13;
+      color: #fff4dc;
+      font: 14px/1.4 system-ui, sans-serif;
+      touch-action: none;
+    }
+    #app { position: fixed; inset: 0; }
+    #app canvas { display: block; width: 100%; height: 100%; }
+    #toolbar {
+      position: absolute;
+      z-index: 2;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      display: flex;
+      gap: 8px;
+      width: max-content;
+      max-width: calc(100vw - 20px);
+      padding: 8px;
+      transform: translateX(-50%);
+      border: 1px solid #ffffff30;
+      border-radius: 12px;
+      background: #211a12d9;
+      backdrop-filter: blur(8px);
+    }
+    button {
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 1px solid #ffffff35;
+      border-radius: 8px;
+      background: #51402b;
+      color: inherit;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button.on { background: #b17c32; color: #160f08; }
+    #hint {
+      position: absolute;
+      z-index: 2;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 50%;
+      max-width: calc(100vw - 28px);
+      padding: 9px 13px;
+      transform: translateX(-50%);
+      border-radius: 9px;
+      background: #211a12d9;
+      text-align: center;
+      pointer-events: none;
+    }
+    #crosshair {
+      position: absolute;
+      z-index: 2;
+      top: 50%;
+      left: 50%;
+      display: none;
+      width: 12px;
+      height: 12px;
+      transform: translate(-50%, -50%);
+      border: 2px solid #fff;
+      border-radius: 50%;
+      box-shadow: 0 0 3px #000;
+      pointer-events: none;
+    }
+    #jump-btn {
+      position: absolute;
+      z-index: 2;
+      right: max(22px, env(safe-area-inset-right));
+      bottom: max(70px, calc(env(safe-area-inset-bottom) + 60px));
+      display: none;
+      width: 62px;
+      height: 62px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: #b17c32e8;
+      color: #160f08;
+      font-size: 15px;
+    }
+    @media (max-width: 520px) {
+      #toolbar { gap: 5px; padding: 6px; }
+      button { min-height: 38px; padding: 7px 9px; font-size: 12px; }
+      #hint { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main id="app" aria-label="Peta 3D Strike 1.6"></main>
+  <nav id="toolbar" aria-label="Kontrol peta">
+    <button id="b-orbit" class="on" type="button">Orbit</button>
+    <button id="b-top" type="button">Atas</button>
+    <button id="b-walk" type="button">Jalan</button>
+    <button id="b-roof" class="on" type="button">Atap</button>
+    <button id="b-label" class="on" type="button">Label</button>
+  </nav>
+  <div id="crosshair" aria-hidden="true"></div>
+  <button id="jump-btn" type="button" aria-label="Lompat">Lompat</button>
+  <div id="hint">Memuat peta…</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+const S = 0.30;
+const app = document.getElementById('app');
+const hint = document.getElementById('hint');
+const crosshair = document.getElementById('crosshair');
+const jumpBtn = document.getElementById('jump-btn');
+
+const scene = new THREE.Scene();
+(function() {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 256;
+  const q = c.getContext('2d');
+  const g = q.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#30649c');
+  g.addColorStop(0.55, '#8bb6dc');
+  g.addColorStop(1, '#ecd9b6');
+  q.fillStyle = g;
+  q.fillRect(0, 0, 4, 256);
+  scene.background = new THREE.CanvasTexture(c);
+})();
+scene.fog = new THREE.Fog(0xdfcfa9, 120, 360);
+
+const cam = new THREE.PerspectiveCamera(72, 1, 0.1, 500);
+cam.rotation.order = 'YXZ';
+
+const isMobile = window.matchMedia('(pointer: coarse)').matches;
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'low-power' });
+renderer.setPixelRatio(isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.shadowMap.enabled = !isMobile;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+app.insertBefore(renderer.domElement, app.firstChild);
+
+scene.add(new THREE.HemisphereLight(0xd0e4f8, 0x7a6646, 0.68));
+const sun = new THREE.DirectionalLight(0xfff1d4, 0.95);
+sun.position.set(60, 105, 45);
+sun.castShadow = renderer.shadowMap.enabled;
+sun.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
+const sc = sun.shadow.camera;
+sc.left = -95; sc.right = 95; sc.top = 105; sc.bottom = -105;
+sc.near = 10; sc.far = 320;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+function X(x) { return (x - 195) * S; }
+function Z(y) { return (y - 265) * S; }
+
+function makeTex(drawFn) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  drawFn(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+function addGrain(q, n, a) {
+  for (let i = 0; i < n; i++) {
+    const v = (65 + Math.random() * 175) | 0;
+    q.fillStyle = `rgba(${v},${v},${v},${a})`;
+    q.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+}
+
+function drawWallGraffitiAndTrim(q) {
+  q.fillStyle = '#bfa988';
+  q.fillRect(0, 198, 256, 58);
+  q.fillStyle = '#8f7550';
+  q.fillRect(0, 193, 256, 5);
+  q.fillStyle = '#ab926c';
+  q.fillRect(0, 0, 256, 12);
+
+  q.save();
+  q.strokeStyle = 'rgba(42, 34, 24, 0.34)';
+  q.lineWidth = 4;
+  q.strokeRect(24, 118, 56, 38);
+  q.beginPath();
+  q.moveTo(34, 137); q.lineTo(68, 137);
+  q.moveTo(58, 127); q.lineTo(68, 137); q.lineTo(58, 147);
+  q.stroke();
+
+  q.strokeStyle = 'rgba(178, 58, 42, 0.42)';
+  q.lineWidth = 5;
+  q.lineCap = 'round';
+  q.beginPath();
+  q.moveTo(126, 152);
+  q.bezierCurveTo(142, 118, 156, 166, 174, 126);
+  q.bezierCurveTo(188, 104, 198, 158, 224, 134);
+  q.stroke();
+
+  q.strokeStyle = 'rgba(38, 86, 118, 0.38)';
+  q.lineWidth = 3.5;
+  q.beginPath();
+  q.moveTo(122, 162); q.lineTo(228, 154);
+  q.stroke();
+
+  q.strokeStyle = 'rgba(55, 45, 32, 0.28)';
+  q.lineWidth = 2;
+  q.beginPath();
+  q.moveTo(92, 34); q.lineTo(104, 58); q.lineTo(96, 82); q.lineTo(110, 102);
+  q.stroke();
+  q.restore();
+}
+
+const TEX = {
+  sand: makeTex(q => {
+    q.fillStyle = '#e0d2b6'; q.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 38; i++) {
+      q.fillStyle = `rgba(110,88,58,${0.035 + Math.random() * 0.05})`;
+      q.beginPath(); q.arc(Math.random() * 256, Math.random() * 256, 10 + Math.random() * 26, 0, Math.PI * 2); q.fill();
+    }
+    addGrain(q, 3800, 0.2);
+  }),
+  wall: makeTex(q => {
+    q.fillStyle = '#e7ddc9'; q.fillRect(0, 0, 256, 256);
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 4; c++) {
+        if ((r + c) % 3 === 0 || Math.random() < 0.28) {
+          const g = (195 + Math.random() * 28) | 0;
+          q.fillStyle = `rgb(${g},${g - 15},${g - 34})`;
+          q.fillRect(c * 64 + (r % 2 ? 28 : 4), r * 24 + 16, 54, 18);
+          q.strokeStyle = 'rgba(95,75,50,0.28)';
+          q.lineWidth = 1.5;
+          q.strokeRect(c * 64 + (r % 2 ? 28 : 4), r * 24 + 16, 54, 18);
+        }
+      }
+    }
+    drawWallGraffitiAndTrim(q);
+    addGrain(q, 3600, 0.18);
+  }),
+  brickWall: makeTex(q => {
+    q.fillStyle = '#b9ab92'; q.fillRect(0, 0, 256, 256);
+    for (let r = 0; r < 8; r++) {
+      for (let c = -1; c < 4; c++) {
+        const g = (202 + Math.random() * 34) | 0;
+        q.fillStyle = `rgb(${g},${g - 12},${g - 28})`;
+        q.fillRect(c * 64 + (r % 2 ? 32 : 0) + 2, r * 32 + 2, 60, 28);
+      }
+    }
+    drawWallGraffitiAndTrim(q);
+    addGrain(q, 4000, 0.22);
+  }),
+  stone: makeTex(q => {
+    q.fillStyle = '#d1c5ae'; q.fillRect(0, 0, 256, 256);
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const g = (202 + Math.random() * 35) | 0;
+        q.fillStyle = `rgb(${g},${g - 8},${g - 20})`;
+        q.fillRect(c * 64 + 2, r * 64 + 2, 60, 60);
+      }
+    }
+    addGrain(q, 3000, 0.2);
+  }),
+  crate: makeTex(q => {
+    q.fillStyle = '#ab7f48'; q.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4; i++) {
+      const g = (158 + Math.random() * 35) | 0;
+      q.fillStyle = `rgb(${g},${g - 32},${g - 68})`;
+      q.fillRect(i * 64 + 2, 0, 60, 256);
+    }
+    q.strokeStyle = 'rgba(48,28,10,0.78)'; q.lineWidth = 10;
+    q.strokeRect(8, 8, 240, 240);
+    q.beginPath(); q.moveTo(8, 8); q.lineTo(248, 248); q.moveTo(248, 8); q.lineTo(8, 248); q.stroke();
+    addGrain(q, 1800, 0.2);
+  }),
+  cliff: makeTex(q => {
+    q.fillStyle = '#6f4c38'; q.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 65; i++) {
+      const v = (65 + Math.random() * 65) | 0;
+      q.fillStyle = `rgb(${v + 30},${v + 8},${v})`;
+      q.fillRect(Math.random() * 230, Math.random() * 230, 14 + Math.random() * 28, 10 + Math.random() * 24);
+    }
+    addGrain(q, 3500, 0.25);
+  }),
+  roof: makeTex(q => {
+    q.fillStyle = '#7e6a50'; q.fillRect(0, 0, 256, 256);
+    q.strokeStyle = '#d6b46c';
+    q.lineWidth = 10;
+    q.strokeRect(10, 10, 236, 236);
+    q.strokeStyle = 'rgba(235, 205, 138, 0.45)';
+    q.lineWidth = 3;
+    for (let i = 32; i < 224; i += 32) {
+      q.strokeRect(i, 32, 256 - i * 2, 256 - i * 2);
+    }
+    q.beginPath();
+    q.moveTo(128, 10); q.lineTo(246, 128); q.lineTo(128, 246); q.lineTo(10, 128); q.closePath();
+    q.stroke();
+    addGrain(q, 2400, 0.18);
+  })
+};
+
+const MAT_CACHE = {};
+function getMat(kind, col) {
+  const key = kind + '_' + col;
+  if (!MAT_CACHE[key]) {
+    const t = TEX[kind] || TEX.wall;
+    MAT_CACHE[key] = new THREE.MeshStandardMaterial({
+      color: col,
+      map: t,
+      bumpMap: t,
+      bumpScale: kind === 'cliff' ? 1.4 : (kind === 'roof' ? 0.85 : 0.65),
+      roughness: kind === 'crate' ? 0.78 : (kind === 'roof' ? 0.75 : 0.88),
+      metalness: 0.03
+    });
+  }
+  return MAT_CACHE[key];
+}
+
+function applyUV(geo, w, h, d, tile) {
+  const uv = geo.attributes.uv;
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) {
+    for (let i = 0; i < 4; i++) {
+      const idx = f * 4 + i;
+      uv.setXY(idx, uv.getX(idx) * dims[f][0] / tile, uv.getY(idx) * dims[f][1] / tile);
+    }
+  }
+}
+
+const colliders = [];
+const surfaces = [];
+const roofsGroup = new THREE.Group();
+const labelsGroup = new THREE.Group();
+scene.add(roofsGroup);
+scene.add(labelsGroup);
+
+let targetGroup = scene;
+const BASE_Y = -2.2;
+
+function addBox(x, y, w, h, ht, col, kind = 'wall', solid = true, y0 = 0, edgeAlpha = 0.04) {
+  const geo = new THREE.BoxGeometry(w * S, ht, h * S);
+  const tile = kind === 'crate' ? 1.5 : (kind === 'sand' ? 7.5 : (kind === 'roof' ? 4.8 : 4.2));
+  applyUV(geo, w * S, ht, h * S, tile);
+  const mesh = new THREE.Mesh(geo, getMat(kind, col));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.position.set(X(x + w / 2), y0 + ht / 2, Z(y + h / 2));
+  targetGroup.add(mesh);
+
+  if (edgeAlpha > 0) {
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x2b2318, transparent: true, opacity: edgeAlpha })
+    );
+    edges.position.copy(mesh.position);
+    targetGroup.add(edges);
+  }
+
+  if (solid) {
+    colliders.push([X(x), X(x + w), Z(y), Z(y + h), y0 + ht, y0]);
+  }
+  return mesh;
+}
+
+function addFloor(x, y, w, h, topY, thickness = 2.6, col = 0xe0d2b6, kind = 'sand', isRoof = false) {
+  const pad = isRoof ? 0 : 0.35;
+  const fx = x - pad, fy = y - pad, fw = w + pad * 2, fh = h + pad * 2;
+  const y0 = isRoof ? (topY - 0.55) : BASE_Y;
+  const actualThick = topY - y0;
+  const prev = targetGroup;
+  if (isRoof) targetGroup = roofsGroup;
+  addBox(fx, fy, fw, fh, actualThick, col, kind, !isRoof, y0, 0.03);
+  targetGroup = prev;
+  surfaces.push({ x0: x, x1: x + w, y0: y, y1: y + h, flat: true, h0: topY, roof: isRoof });
+}
+
+function addWallCrown(x, y, w, h, horizontal, baseTopY, style = 'arcade') {
+  const crownH = 1.65;
+  const col = 0xdcccb0;
+  const trimCol = 0xc9a65e;
+
+  if (style === 'dome') {
+    const rMain = Math.min(w, h) * S * 0.22;
+    const domeMain = new THREE.Mesh(
+      new THREE.SphereGeometry(rMain, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x358775, roughness: 0.36, metalness: 0.2 })
+    );
+    domeMain.position.set(X(x + w / 2), baseTopY, Z(y + h / 2));
+    domeMain.castShadow = true;
+    scene.add(domeMain);
+
+    const spire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.16, rMain * 0.65, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd9b35c, roughness: 0.3, metalness: 0.8 })
+    );
+    spire.position.set(X(x + w / 2), baseTopY + rMain + rMain * 0.3, Z(y + h / 2));
+    spire.castShadow = true;
+    scene.add(spire);
+    return;
+  }
+
+  const spacing = 10.5;
+  const postW = 2.6;
+  const overlapBase = 0.25;
+  if (horizontal) {
+    const cw = w + 1.0;
+    const cx = x - 0.5;
+    const ch = Math.max(2.2, h - 0.6);
+    const cy = y + (h - ch) / 2;
+    addBox(cx, cy, cw, ch, 0.36, trimCol, 'stone', false, baseTopY + crownH - 0.32, 0);
+    addBox(cx, cy, postW, ch, crownH + overlapBase, col, 'wall', false, baseTopY - overlapBase, 0.04);
+    addBox(cx + cw - postW, cy, postW, ch, crownH + overlapBase, col, 'wall', false, baseTopY - overlapBase, 0.04);
+    for (let px = cx + spacing; px < cx + cw - postW - 2; px += spacing) {
+      addBox(px, cy, postW, ch, crownH + overlapBase, col, 'wall', false, baseTopY - overlapBase, 0.04);
+    }
+    if (style === 'lattice') {
+      addBox(cx + postW, y + h / 2 - 0.55, cw - postW * 2, 1.1, 0.36, trimCol, 'stone', false, baseTopY + crownH * 0.5, 0);
+    }
+  } else {
+    const ch = h + 1.0;
+    const cy = y - 0.5;
+    const cw = Math.max(2.2, w - 0.6);
+    const cx = x + (w - cw) / 2;
+    addBox(cx, cy, cw, ch, 0.36, trimCol, 'stone', false, baseTopY + crownH - 0.32, 0);
+    addBox(cx, cy, cw, postW, crownH + overlapBase, col, 'wall', false, baseTopY - overlapBase, 0.04);
+    addBox(cx, cy + ch - postW, cw, postW, crownH + overlapBase, col, 'wall', false, baseTopY - overlapBase, 0.04);
+    for (let py = cy + spacing; py < cy + ch - postW - 2; py += spacing) {
+      addBox(cx, py, cw, postW, crownH + overlapBase, col, 'wall', false, baseTopY - overlapBase, 0.04);
+    }
+    if (style === 'lattice') {
+      addBox(x + w / 2 - 0.55, cy + postW, 1.1, ch - postW * 2, 0.36, trimCol, 'stone', false, baseTopY + crownH * 0.5, 0);
+    }
+  }
+}
+
+function addPillar(sx, sy, size = 6.8, topY = 6.8, col = 0xd3c3a4) {
+  const ht = topY - BASE_Y;
+  addBox(sx - size / 2, sy - size / 2, size, size, ht, col, 'brickWall', true, BASE_Y, 0.05);
+  addBox(sx - size / 2 - 0.6, sy - size / 2 - 0.6, size + 1.2, size + 1.2, 0.38, 0xb59c74, 'stone', false, topY, 0);
+}
+
+function addDecoratedRoof(x, y, w, h, topY, col = 0x8e795c, hasDome = false) {
+  addFloor(x - 0.5, y - 0.5, w + 1.0, h + 1.0, topY, 0.6, col, 'roof', true);
+  const prev = targetGroup;
+  targetGroup = roofsGroup;
+  const trimCol = 0xd6b46c;
+  addBox(x - 0.5, y - 0.5, w + 1.0, 2.8, 0.42, trimCol, 'stone', false, topY, 0);
+  addBox(x - 0.5, y + h - 2.3, w + 1.0, 2.8, 0.42, trimCol, 'stone', false, topY, 0);
+  addBox(x - 0.5, y + 2.3, 2.8, h - 4.6, 0.42, trimCol, 'stone', false, topY, 0);
+  addBox(x + w - 2.3, y + 2.3, 2.8, h - 4.6, 0.42, trimCol, 'stone', false, topY, 0);
+
+  if (hasDome) {
+    const r = Math.min(w, h) * S * 0.24;
+    const domeGeo = new THREE.SphereGeometry(r, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+    const domeMat = new THREE.MeshStandardMaterial({ color: 0x358775, roughness: 0.38, metalness: 0.18 });
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    dome.position.set(X(x + w / 2), topY + 0.3, Z(y + h / 2));
+    dome.castShadow = true;
+    roofsGroup.add(dome);
+  }
+  targetGroup = prev;
+}
+
+function addRamp(x, y, w, h, axis, h0, h1, col = 0xd6c7a9, kind = 'stone') {
+  surfaces.push({ x0: x, x1: x + w, y0: y, y1: y + h, flat: false, axis, h0, h1 });
+  const pad = 0.6;
+  const rx = axis === 'x' ? x - pad : x - 0.25;
+  const ry = axis === 'z' ? y - pad : y - 0.25;
+  const rw = axis === 'x' ? w + pad * 2 : w + 0.5;
+  const rh = axis === 'z' ? h + pad * 2 : h + 0.5;
+
+  const dh = h1 - h0;
+  const len = axis === 'z' ? Math.hypot(rh * S, dh) : Math.hypot(rw * S, dh);
+  const geo = axis === 'z' ? new THREE.BoxGeometry(rw * S, 0.85, len) : new THREE.BoxGeometry(len, 0.85, rh * S);
+  applyUV(geo, axis === 'z' ? rw * S : len, 0.85, axis === 'z' ? len : rh * S, 3.2);
+  const mesh = new THREE.Mesh(geo, getMat(kind, col));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (axis === 'z') mesh.rotation.x = -Math.atan(dh / (rh * S));
+  else mesh.rotation.z = Math.atan(dh / (rw * S));
+  mesh.position.set(X(rx + rw / 2), (h0 + h1) / 2 - 0.32, Z(ry + rh / 2));
+  scene.add(mesh);
+
+  const minH = Math.min(h0, h1);
+  const deckH = Math.max(1.0, minH - BASE_Y - 0.2);
+  const deckGeo = new THREE.BoxGeometry(rw * S, deckH, rh * S);
+  applyUV(deckGeo, rw * S, deckH, rh * S, 4.0);
+  const deckMesh = new THREE.Mesh(deckGeo, getMat('brickWall', 0xc2b092));
+  deckMesh.receiveShadow = true;
+  deckMesh.position.set(X(rx + rw / 2), BASE_Y + deckH / 2, Z(ry + rh / 2));
+  scene.add(deckMesh);
+}
+
+function addWall(x, y, w, h, horizontal, gaps, col = 0xe7ddc9, height = 5.4, baseY = 0, doorH = 2.95, kind = 'wall', crownStyle = null) {
+  const ext = 1.0;
+  const start = (horizontal ? x : y) - ext;
+  const end = (horizontal ? x + w : y + h) + ext;
+  let cursor = start;
+  const topY = baseY + height;
+  const totalH = topY - BASE_Y;
+
+  const seg = (p, q) => {
+    if (q <= p) return;
+    if (horizontal) addBox(p, y, q - p, h, totalH, col, kind, true, BASE_Y);
+    else addBox(x, p, w, q - p, totalH, col, kind, true, BASE_Y);
+  };
+  const gapFill = (p, q, ht, yOff) => {
+    if (q <= p) return;
+    if (horizontal) addBox(p, y, q - p, h, ht, col, kind, true, baseY + yOff);
+    else addBox(x, p, w, q - p, ht, col, kind, true, baseY + yOff);
+  };
+
+  gaps.slice().sort((a, b) => a[0] - b[0]).forEach(g => {
+    seg(cursor, g[0]);
+    if (g[2] === 'd') {
+      gapFill(g[0], g[1], height - doorH, doorH);
+    } else if (g[2] === 'w') {
+      const winBottom = baseY + 1.1;
+      gapFill(g[0], g[1], winBottom - BASE_Y, BASE_Y - baseY);
+      gapFill(g[0], g[1], height - 2.45, 2.45);
+    }
+    cursor = g[1];
+  });
+  seg(cursor, end);
+
+  if (crownStyle) {
+    addWallCrown(x - (horizontal ? ext : 0), y - (horizontal ? 0 : ext), w + (horizontal ? ext * 2 : 0), h + (horizontal ? 0 : ext * 2), horizontal, topY, crownStyle);
+  }
+}
+
+function addBombZone(sx, sy, yTop, labelText, colorHex) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const q = c.getContext('2d');
+  q.fillStyle = colorHex + '36';
+  q.fillRect(0, 0, 256, 256);
+  q.strokeStyle = colorHex;
+  q.lineWidth = 14;
+  q.setLineDash([22, 12]);
+  q.strokeRect(14, 14, 228, 228);
+  q.setLineDash([]);
+  q.fillStyle = colorHex;
+  q.font = 'bold 94px sans-serif';
+  q.textAlign = 'center';
+  q.textBaseline = 'middle';
+  q.fillText(labelText, 128, 134);
+
+  const tex = new THREE.CanvasTexture(c);
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(26 * S, 26 * S),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+  );
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.set(X(sx), yTop + 0.04, Z(sy));
+  scene.add(plane);
+
+  addBox(sx - 4, sy - 4, 8, 8, 0.75, 0x3b4d38, 'crate', false, yTop, 0.25);
+}
+
+// =========================================================================
+// 1. T SPAWN (Elevated High Terrace Y = 1.2 - Jalur A, B & Mid Terbuka Plong)
+// =========================================================================
+addFloor(145, 455, 100, 62, 1.2, 3.4, 0xe2d4b8, 'sand');
+addWall(145, 512, 100, 5, true, [], 0xd9cbb1, 5.4, 1.2, 2.95, 'brickWall');
+addWall(145, 455, 5, 62, false, [[466, 504, 'o']], 0xe4d9c4, 5.4, 1.2, 3.8, 'wall');
+addWall(240, 455, 5, 62, false, [[466, 504, 'o']], 0xe4d9c4, 5.4, 1.2, 3.8, 'wall');
+addWall(145, 455, 100, 5, true, [[168, 222, 'd']], 0xe4d9c4, 5.4, 1.2, 3.8);
+addPillar(147.5, 514.5, 7.2, 7.0);
+addPillar(242.5, 514.5, 7.2, 7.0);
+addPillar(147.5, 457.5, 7.2, 7.0);
+addPillar(242.5, 457.5, 7.2, 7.0);
+
+// =========================================================================
+// 2. JALUR BERLIKU KIRI (Turun -> Kelokan S -> Naik ke B Apartments)
+// =========================================================================
+addRamp(102, 466, 43, 38, 'x', 0.4, 1.2, 0xd2c2a3, 'stone');
+addFloor(62, 466, 40, 38, 0.4, 2.6, 0xd8c8aa, 'stone');
+addWall(62, 462, 83, 4, true, [], 0xd5c6aa, 6.2, 0.4, 2.95, 'brickWall');
+addWall(62, 504, 83, 4, true, [], 0xd5c6aa, 6.2, 0.4, 2.95, 'brickWall');
+addPillar(60, 506, 7.2, 7.0);
+
+addFloor(62, 360, 40, 106, 0.4, 2.6, 0xd8c8aa, 'stone');
+addWall(58, 322, 4, 186, false, [], 0xd5c6aa, 6.2, 0.4, 2.95, 'brickWall');
+addWall(102, 360, 4, 106, false, [], 0xe4d9c4, 5.4, 0.4);
+addPillar(60, 358, 7.2, 6.8);
+addPillar(104, 464, 7.0, 6.6);
+
+addFloor(62, 322, 74, 38, 0.4, 2.6, 0xd8c8aa, 'stone');
+addWall(58, 318, 38, 4, true, [], 0xe4d9c4, 5.4, 0.4, 2.95, 'wall');
+addWall(102, 360, 38, 4, true, [], 0xe4d9c4, 5.4, 0.4);
+addWall(136, 322, 4, 42, false, [], 0xd5c6aa, 5.6, 0.4, 2.95, 'brickWall');
+addPillar(138, 362, 7.0, 6.2);
+addPillar(94, 320, 6.8, 6.2);
+
+addRamp(96, 250, 40, 72, 'z', 2.1, 0.4, 0xcab898, 'stone');
+addWall(92, 247, 4, 75, false, [], 0xe4d9c4, 6.2, 0.4, 2.95, 'wall');
+addWall(136, 247, 4, 75, false, [[274, 298, 'w']], 0xe4d9c4, 6.2, 0.4);
+addPillar(94, 320, 6.8, 6.6);
+addPillar(138, 320, 6.8, 6.6);
+
+addFloor(88, 195, 52, 55, 2.1, 4.3, 0xcab898, 'stone');
+addDecoratedRoof(88, 195, 52, 55, 5.7, 0x8a7558, false);
+addWall(88, 195, 4, 56, false, [], 0xe4d9c4, 3.6, 2.1, 2.95, 'wall');
+addWall(136, 195, 4, 56, false, [[210, 232, 'w']], 0xe4d9c4, 3.6, 2.1);
+addWall(88, 195, 52, 4, true, [[100, 128, 'd']], 0xe4d9c4, 3.6, 2.1);
+addWall(88, 247, 52, 4, true, [[100, 128, 'd']], 0xe4d9c4, 3.6, 2.1);
+addPillar(90, 197, 6.2, 5.9);
+addPillar(138, 197, 6.2, 5.9);
+addPillar(90, 249, 6.2, 5.9);
+addPillar(138, 249, 6.2, 5.9);
+
+addRamp(96, 162, 36, 33, 'z', 0.4, 2.1, 0xd2c2a3, 'stone');
+addWall(92, 163, 4, 34, false, [], 0xe4d9c4, 5.4, 0.4);
+addWall(132, 163, 4, 34, false, [], 0xe4d9c4, 5.4, 0.4);
+
+// =========================================================================
+// 3. BOMBSITE B (Kiri Atas)
+// =========================================================================
+addFloor(45, 72, 115, 95, 0.4, 2.6, 0xe2d4b7, 'sand');
+addWall(41, 68, 119, 4, true, [], 0xd5c6aa, 6.0, 0.4, 2.95, 'brickWall');
+addWall(41, 68, 4, 99, false, [], 0xd5c6aa, 6.0, 0.4, 2.95, 'brickWall');
+addWall(41, 163, 55, 4, true, [], 0xe4d9c4, 5.4, 0.4);
+addWall(132, 163, 28, 4, true, [], 0xe4d9c4, 5.4, 0.4);
+addWall(156, 68, 4, 99, false, [
+  [88, 114, 'd'],
+  [132, 156, 'd']
+], 0xe4d9c4, 5.6, 0.4);
+addPillar(43, 70, 7.2, 6.8);
+addPillar(43, 165, 7.2, 6.4);
+addPillar(158, 70, 7.2, 6.8);
+addPillar(158, 165, 7.2, 6.4);
+
+addFloor(100, 96, 40, 44, 0.9, 3.1, 0xd4c3a4, 'stone');
+addRamp(86, 102, 14, 32, 'x', 0.4, 0.9, 0xcab898, 'stone');
+addBox(74, 128, 14, 14, 3.6, 0xd5c6aa, 'brickWall', true, 0.4);
+addBox(54, 84, 16, 14, 1.4, 0xab7f48, 'crate', true, 0.4);
+addBombZone(120, 118, 0.9, 'B', '#3b9eff');
+
+// =========================================================================
+// 4. JALUR TENGAH BERLIKU (Mid Lembah Y = -0.3)
+// =========================================================================
+addRamp(168, 385, 54, 70, 'z', -0.3, 1.2, 0xd2c2a3, 'stone');
+addWall(164, 385, 4, 72, false, [], 0xe4d9c4, 6.6, -0.3);
+addWall(222, 385, 4, 72, false, [], 0xe4d9c4, 6.6, -0.3);
+
+addFloor(146, 255, 74, 130, -0.3, 1.9, 0xd8c8a8, 'sand');
+addFloor(214, 246, 8, 54, -0.3, 1.9, 0xd8c8a8, 'sand');
+addWall(142, 255, 4, 134, false, [], 0xd5c6aa, 6.2, -0.3, 2.95, 'brickWall');
+addWall(214, 296, 4, 93, false, [], 0xe4d9c4, 6.2, -0.3);
+addWall(214, 246, 4, 10, false, [], 0xe4d9c4, 6.2, -0.3);
+addWall(142, 385, 26, 4, true, [], 0xe4d9c4, 6.2, -0.3);
+addWall(214, 385, 12, 4, true, [], 0xe4d9c4, 6.2, -0.3);
+addPillar(144, 387, 7.0, 6.3);
+addPillar(216, 387, 7.0, 6.3);
+addPillar(144, 255, 7.0, 6.3);
+addPillar(216, 250, 7.2, 6.4);
+
+addBox(174, 315, 18, 18, 1.4, 0xab7f48, 'crate', true, -0.3);
+addBox(174, 297, 16, 16, 2.3, 0x976d39, 'crate', true, -0.3);
+
+addRamp(155, 215, 36, 40, 'z', 0.4, -0.3, 0xd2c2a3, 'stone');
+addFloor(155, 195, 36, 20, 0.4, 2.6, 0xd6c6a8, 'stone');
+addFloor(155, 125, 24, 70, 0.4, 2.6, 0xd6c6a8, 'stone');
+addWall(151, 121, 4, 138, false, [], 0xe4d9c4, 5.6, -0.3);
+addWall(191, 195, 4, 62, false, [], 0xe4d9c4, 5.6, -0.3);
+addWall(191, 251, 27, 4, true, [], 0xe4d9c4, 5.8, -0.3);
+addPillar(193, 253, 7.0, 6.2);
+addWall(179, 195, 16, 4, true, [], 0xe4d9c4, 5.2, 0.4);
+addWall(179, 121, 4, 78, false, [], 0xe4d9c4, 5.2, 0.4);
+addPillar(153, 123, 7.0, 6.2);
+addPillar(153, 195, 6.8, 5.8);
+addPillar(193, 197, 6.8, 5.8);
+addPillar(181, 197, 6.8, 5.8);
+addPillar(181, 123, 7.0, 6.2);
+
+addRamp(218, 250, 42, 46, 'x', -0.3, 0.4, 0xd2c2a3, 'stone');
+addWall(213, 246, 47, 4, true, [], 0xe4d9c4, 5.8, -0.3);
+addWall(213, 296, 47, 4, true, [], 0xe4d9c4, 5.8, -0.3);
+addPillar(216, 296, 7.2, 6.4);
+
+// =========================================================================
+// 5. JALUR BERLIKU KANAN (Turun -> Kelokan S -> Naik ke Bom A)
+// =========================================================================
+addRamp(245, 466, 46, 38, 'x', 1.2, 0.4, 0xd2c2a3, 'stone');
+addFloor(291, 466, 40, 38, 0.4, 2.6, 0xd8c8aa, 'stone');
+addWall(245, 462, 86, 4, true, [], 0xd5c6aa, 6.2, 0.4, 2.95, 'brickWall');
+addWall(245, 504, 86, 4, true, [], 0xd5c6aa, 6.2, 0.4, 2.95, 'brickWall');
+addPillar(333, 506, 7.2, 7.0);
+
+addFloor(291, 355, 40, 111, 0.4, 2.6, 0xd8c8aa, 'stone');
+addWall(331, 316, 4, 192, false, [], 0xd5c6aa, 6.2, 0.4, 2.95, 'brickWall');
+addWall(287, 355, 4, 111, false, [], 0xe4d9c4, 5.4, 0.4);
+addPillar(333, 353, 7.2, 6.8);
+addPillar(289, 464, 7.0, 6.6);
+
+addFloor(258, 316, 73, 39, 0.4, 2.6, 0xd8c8aa, 'stone');
+addWall(295, 312, 40, 4, true, [], 0xe4d9c4, 5.4, 0.4, 2.95, 'wall');
+addWall(254, 355, 37, 4, true, [], 0xe4d9c4, 5.4, 0.4);
+addWall(254, 316, 4, 43, false, [], 0xd5c6aa, 5.6, 0.4, 2.95, 'brickWall');
+addPillar(256, 357, 7.0, 6.2);
+addPillar(297, 314, 6.8, 6.2);
+
+addRamp(260, 225, 42, 91, 'z', 1.8, 0.4, 0xcab898, 'stone');
+addWall(256, 225, 4, 91, false, [[252, 294, 'd']], 0xe4d9c4, 5.8, 0.4);
+addWall(302, 225, 4, 91, false, [], 0xe4d9c4, 5.8, 0.4, 2.95, 'wall');
+addPillar(258, 228, 7.0, 7.4);
+addPillar(304, 228, 7.0, 7.4);
+
+// =========================================================================
+// 6. BOMBSITE A (Kanan Atas - Dataran Tinggi Y = 1.8)
+// =========================================================================
+addFloor(245, 125, 98, 105, 1.8, 4.0, 0xe3d5b8, 'sand');
+addWall(245, 125, 4, 105, false, [], 0xe4d9c4, 5.6, 1.8);
+addWall(343, 121, 5, 109, false, [], 0xd5c6aa, 5.8, 1.8, 2.95, 'brickWall');
+addWall(245, 226, 15, 4, true, [], 0xe4d9c4, 5.4, 1.8);
+addWall(302, 226, 46, 4, true, [], 0xe4d9c4, 5.4, 1.8);
+addWall(245, 121, 103, 4, true, [[268, 302, 'd']], 0xe4d9c4, 5.6, 1.8, 2.95, 'wall');
+addPillar(345.5, 123, 7.2, 8.0);
+addPillar(345.5, 228, 7.2, 8.0);
+addPillar(247, 123, 7.0, 7.8);
+addPillar(247, 228, 7.0, 7.6);
+
+addBox(348, 120, 18, 115, 5.6, 0x7b5540, 'cliff', true, -0.4, 0);
+addBox(352, 145, 16, 70, 7.0, 0x674431, 'cliff', true, -0.4, 0);
+
+addBox(274, 182, 16, 16, 1.4, 0xab7f48, 'crate', true, 1.8);
+addBox(274, 168, 14, 14, 2.4, 0x976d39, 'crate', true, 1.8);
+addBombZone(312, 168, 1.8, 'A', '#ff5a4f');
+
+// =========================================================================
+// 7. CT SPAWN & KORIDOR ROTASI ATAS
+// =========================================================================
+addFloor(156, 72, 154, 53, 0.4, 2.6, 0xdfd0b4, 'sand');
+addWall(156, 68, 154, 4, true, [], 0xd5c6aa, 6.0, 0.4, 2.95, 'brickWall');
+addWall(305, 68, 5, 57, false, [], 0xd5c6aa, 6.0, 0.4, 2.95, 'brickWall');
+addWall(179, 121, 66, 4, true, [], 0xe4d9c4, 5.4, 0.4);
+addPillar(158, 70, 7.2, 6.8);
+addPillar(307.5, 70, 7.2, 6.8);
+addPillar(307.5, 123, 7.2, 7.8);
+
+addRamp(266, 95, 38, 30, 'z', 1.8, 0.4, 0xd2c2a3, 'stone');
+
+addBox(198, 77, 46, 26, 4.8, 0xe7ddc9, 'wall', true, 0.4);
+addDecoratedRoof(198, 77, 46, 26, 5.3, 0x7e6a50, true);
+addWallCrown(198, 77, 46, 26, true, 5.85, 'dome');
+
+// =========================================================================
+// 8. ARSITEKTUR BENTENG GURUN PADAT (Masjid & Menara Tinggi)
+// =========================================================================
+const archGroup = new THREE.Group();
+scene.add(archGroup);
+
+const DOME_MATS = [
+  new THREE.MeshStandardMaterial({ color: 0x5c7c8a, roughness: 0.42, metalness: 0.22 }),
+  new THREE.MeshStandardMaterial({ color: 0x457b78, roughness: 0.40, metalness: 0.20 }),
+  new THREE.MeshStandardMaterial({ color: 0x6c8794, roughness: 0.46, metalness: 0.18 })
+];
+const GOLD_MAT = new THREE.MeshStandardMaterial({ color: 0xd9b35c, roughness: 0.32, metalness: 0.78 });
+const PALM_TRUNK_MAT = new THREE.MeshStandardMaterial({ color: 0x6e5136, roughness: 0.92 });
+const PALM_LEAF_MAT = new THREE.MeshStandardMaterial({ color: 0x3b662b, roughness: 0.75, side: THREE.DoubleSide });
+const CLOTH_MATS = [
+  new THREE.MeshStandardMaterial({ color: 0xc9b48c, roughness: 0.88, side: THREE.DoubleSide }),
+  new THREE.MeshStandardMaterial({ color: 0x9c4636, roughness: 0.85, side: THREE.DoubleSide }),
+  new THREE.MeshStandardMaterial({ color: 0x396378, roughness: 0.85, side: THREE.DoubleSide })
+];
+
+function addPointedMerlons(x, y, w, h, horizontal, topY, step = 6.2) {
+  const merlonW = 2.5;
+  const merlonD = Math.max(2.0, (horizontal ? h : w) - 0.8);
+  const baseH = 0.85;
+  const capH = 0.75;
+  const col = 0xdccbb0;
+  const capGeo = new THREE.ConeGeometry(merlonW * S * 0.68, capH, 4);
+  capGeo.rotateY(Math.PI / 4);
+
+  if (horizontal) {
+    for (let px = x + 1.5; px <= x + w - 1.5; px += step) {
+      const cy = y + h / 2;
+      addBox(px - merlonW / 2, cy - merlonD / 2, merlonW, merlonD, baseH, col, 'wall', false, topY - 0.1, 0.03);
+      const cap = new THREE.Mesh(capGeo, getMat('stone', 0xd2be9c));
+      cap.position.set(X(px), topY + baseH + capH / 2 - 0.1, Z(cy));
+      cap.castShadow = true;
+      archGroup.add(cap);
+    }
+  } else {
+    for (let py = y + 1.5; py <= y + h - 1.5; py += step) {
+      const cx = x + w / 2;
+      addBox(cx - merlonD / 2, py - merlonW / 2, merlonD, merlonW, baseH, col, 'wall', false, topY - 0.1, 0.03);
+      const cap = new THREE.Mesh(capGeo, getMat('stone', 0xd2be9c));
+      cap.position.set(X(cx), topY + baseH + capH / 2 - 0.1, Z(py));
+      cap.castShadow = true;
+      archGroup.add(cap);
+    }
+  }
+}
+
+function addDomeStructure(sx, sy, baseY, radiusUnits, matIdx = 0) {
+  const r = radiusUnits * S;
+  const drumH = r * 0.38;
+  const cx = X(sx), cz = Z(sy);
+
+  const drum = new THREE.Mesh(
+    new THREE.CylinderGeometry(r * 1.03, r * 1.06, drumH, 20),
+    getMat('stone', 0xd8c6a6)
+  );
+  drum.position.set(cx, baseY + drumH / 2, cz);
+  drum.castShadow = true;
+  drum.receiveShadow = true;
+  archGroup.add(drum);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(r * 1.04, 0.14, 8, 24),
+    GOLD_MAT
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(cx, baseY + drumH, cz);
+  archGroup.add(ring);
+
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(r, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    DOME_MATS[matIdx % DOME_MATS.length]
+  );
+  dome.scale.set(1, 1.12, 1);
+  dome.position.set(cx, baseY + drumH - r * 0.06, cz);
+  dome.castShadow = true;
+  archGroup.add(dome);
+
+  const finial = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.18, r * 0.55, 8),
+    GOLD_MAT
+  );
+  finial.position.set(cx, baseY + drumH + r * 1.06 + r * 0.25, cz);
+  finial.castShadow = true;
+  archGroup.add(finial);
+}
+
+function addMinaretTower(sx, sy, baseY, totalHeight, sizeUnits = 11) {
+  const shaftH = totalHeight * 0.72;
+  const upperH = totalHeight * 0.28;
+  addBox(sx - sizeUnits / 2, sy - sizeUnits / 2, sizeUnits, sizeUnits, shaftH, 0xdfd0b4, 'brickWall', true, baseY, 0.05);
+  const balcSize = sizeUnits + 3.2;
+  addBox(sx - balcSize / 2, sy - balcSize / 2, balcSize, balcSize, 0.55, 0xc7af84, 'stone', false, baseY + shaftH, 0.05);
+  addPointedMerlons(sx - balcSize / 2, sy - balcSize / 2, balcSize, 1.6, true, baseY + shaftH + 0.55, 3.4);
+  addPointedMerlons(sx - balcSize / 2, sy + balcSize / 2 - 1.6, balcSize, 1.6, true, baseY + shaftH + 0.55, 3.4);
+  const topSize = sizeUnits * 0.74;
+  addBox(sx - topSize / 2, sy - topSize / 2, topSize, topSize, upperH, 0xe6d8be, 'wall', false, baseY + shaftH + 0.55, 0.05);
+  addDomeStructure(sx, sy, baseY + shaftH + upperH + 0.55, topSize * 0.48, 1);
+}
+
+function addDesertBuilding(x, y, w, h, baseY, height, col = 0xe2d4b8, opts = {}) {
+  const topY = baseY + height;
+  addBox(x, y, w, h, topY - BASE_Y, col, opts.kind || 'wall', true, BASE_Y, 0.04);
+
+  const pH = 0.75;
+  const pT = 1.8;
+  addBox(x, y, w, pT, pH, 0xd8c7a8, 'stone', false, topY, 0.03);
+  addBox(x, y + h - pT, w, pT, pH, 0xd8c7a8, 'stone', false, topY, 0.03);
+  addBox(x, y + pT, pT, h - pT * 2, pH, 0xd8c7a8, 'stone', false, topY, 0.03);
+  addBox(x + w - pT, y + pT, pT, h - pT * 2, pH, 0xd8c7a8, 'stone', false, topY, 0.03);
+
+  if (opts.merlons !== false) {
+    addPointedMerlons(x, y, w, pT, true, topY + pH, 6.4);
+    addPointedMerlons(x, y + h - pT, w, pT, true, topY + pH, 6.4);
+    addPointedMerlons(x, y, pT, h, false, topY + pH, 6.4);
+    addPointedMerlons(x + w - pT, y, pT, h, false, topY + pH, 6.4);
+  }
+
+  const beamStep = 8.5;
+  for (let bx = x + 5; bx < x + w - 4; bx += beamStep) {
+    addBox(bx - 0.5, y - 1.1, 1.0, h + 2.2, 0.28, 0x5c4026, 'crate', false, topY - 0.55, 0);
+  }
+
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x261f18, roughness: 0.9 });
+  const frameMat = getMat('stone', 0xc8b28c);
+  const rows = height > 7.5 ? 2 : 1;
+  for (let r = 0; r < rows; r++) {
+    const wy = baseY + 2.2 + r * 3.4;
+    if (wy + 1.4 < topY) {
+      for (let wx = x + 6; wx <= x + w - 6; wx += 9.5) {
+        [y - 0.15, y + h + 0.15].forEach(wz => {
+          const fr = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.55, 0.22), frameMat);
+          fr.position.set(X(wx), wy, Z(wz));
+          archGroup.add(fr);
+          const wn = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.25, 0.28), winMat);
+          wn.position.set(X(wx), wy, Z(wz));
+          archGroup.add(wn);
+        });
+      }
+      for (let wz = y + 6; wz <= y + h - 6; wz += 9.5) {
+        [x - 0.15, x + w + 0.15].forEach(wx => {
+          const fr = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.55, 1.15), frameMat);
+          fr.position.set(X(wx), wy, Z(wz));
+          archGroup.add(fr);
+          const wn = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.25, 0.82), winMat);
+          wn.position.set(X(wx), wy, Z(wz));
+          archGroup.add(wn);
+        });
+      }
+    }
+  }
+
+  if (opts.dome) {
+    addDomeStructure(x + w / 2, y + h / 2, topY, Math.min(w, h) * 0.34, opts.domeMat || 0);
+  } else if (opts.roofRoom) {
+    const rw = w * 0.46, rh = h * 0.46;
+    addBox(x + w * 0.27, y + h * 0.27, rw, rh, 2.4, 0xd8c8aa, 'brickWall', false, topY, 0.04);
+    if (opts.smallDome) {
+      addDomeStructure(x + w * 0.5, y + h * 0.5, topY + 2.4, Math.min(rw, rh) * 0.36, 2);
+    }
+  }
+}
+
+function addPalmTree(sx, sy, baseY, height = 11.5) {
+  const g = new THREE.Group();
+  g.position.set(X(sx), baseY, Z(sy));
+
+  const segs = 7;
+  let curX = 0, curY = 0, curZ = 0;
+  const leanX = (Math.random() - 0.5) * 0.8;
+  const leanZ = (Math.random() - 0.5) * 0.8;
+  for (let i = 0; i < segs; i++) {
+    const t = i / segs;
+    const rBot = 0.42 * (1 - t * 0.42);
+    const rTop = 0.42 * (1 - (t + 1 / segs) * 0.42);
+    const sh = height / segs;
+    const segMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTop, rBot, sh * 1.06, 8),
+      PALM_TRUNK_MAT
+    );
+    curX += leanX * (sh / height) * (1 + t);
+    curZ += leanZ * (sh / height) * (1 + t);
+    segMesh.position.set(curX, curY + sh / 2, curZ);
+    segMesh.castShadow = true;
+    g.add(segMesh);
+    curY += sh;
+  }
+
+  const frondCount = 11;
+  for (let f = 0; f < frondCount; f++) {
+    const ang = (f / frondCount) * Math.PI * 2 + (f % 2) * 0.18;
+    const frondLen = 3.6 + (f % 3) * 0.45;
+    const frond = new THREE.Mesh(
+      new THREE.ConeGeometry(0.68, frondLen, 4),
+      PALM_LEAF_MAT
+    );
+    frond.scale.set(1, 1, 0.16);
+    frond.position.set(
+      curX + Math.cos(ang) * (frondLen * 0.42),
+      curY - 0.25 - (f % 2) * 0.25,
+      curZ + Math.sin(ang) * (frondLen * 0.42)
+    );
+    frond.rotation.y = -ang;
+    frond.rotation.z = -Math.PI * 0.36 - (f % 2) * 0.14;
+    frond.castShadow = true;
+    g.add(frond);
+  }
+  archGroup.add(g);
+}
+
+function addMarketCanopy(sx, sy, w, h, baseY, colIdx = 0) {
+  const postH = 2.65;
+  [[sx - w / 2 + 0.8, sy - h / 2 + 0.8], [sx + w / 2 - 0.8, sy - h / 2 + 0.8],
+   [sx - w / 2 + 0.8, sy + h / 2 - 0.8], [sx + w / 2 - 0.8, sy + h / 2 - 0.8]].forEach(pt => {
+    addBox(pt[0] - 0.4, pt[1] - 0.4, 0.8, 0.8, postH, 0x5c4026, 'crate', false, baseY, 0);
+  });
+  const cloth = new THREE.Mesh(
+    new THREE.PlaneGeometry(w * S, h * S, 4, 4),
+    CLOTH_MATS[colIdx % CLOTH_MATS.length]
+  );
+  cloth.rotation.x = -Math.PI / 2;
+  cloth.rotation.z = 0.04;
+  cloth.position.set(X(sx), baseY + postH, Z(sy));
+  cloth.castShadow = true;
+  archGroup.add(cloth);
+}
+
+function addSandbags(sx, sy, baseY, count = 4, horizontal = true) {
+  for (let i = 0; i < count; i++) {
+    const ox = horizontal ? (i - count / 2) * 2.5 : 0;
+    const oz = horizontal ? 0 : (i - count / 2) * 2.5;
+    addBox(sx + ox - 1.1, sy + oz - 0.8, 2.2, 1.6, 0.55, 0xcab68c, 'sand', false, baseY, 0.05);
+    if (i < count - 1) {
+      addBox(sx + ox + 0.1, sy + oz - 0.7, 2.1, 1.4, 0.5, 0xbfa97e, 'sand', false, baseY + 0.52, 0.05);
+    }
+  }
+}
+
+function addBarrel(sx, sy, baseY) {
+  const b = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.52, 0.48, 1.25, 12),
+    getMat('crate', 0x7d5732)
+  );
+  b.position.set(X(sx), baseY + 0.625, Z(sy));
+  b.castShadow = true;
+  archGroup.add(b);
+}
+
+// Kompleks Masjid Utama Tengah
+addDesertBuilding(196, 130, 44, 58, 0.4, 10.6, 0xe3d4b6, { dome: true, domeMat: 0 });
+addDesertBuilding(196, 192, 44, 48, 0.4, 8.8, 0xd8c7a6, { dome: true, domeMat: 1 });
+addMinaretTower(194, 128, 0.4, 18.5, 10.5);
+addMinaretTower(242, 186, 0.4, 16.8, 9.5);
+
+// Kompleks Masjid & Bangunan Kiri
+addDesertBuilding(110, 368, 28, 86, 0.4, 8.2, 0xdfd0b2, { roofRoom: true, smallDome: true });
+addDesertBuilding(142, 394, 19, 54, 0.4, 7.0, 0xd6c5a4, { roofRoom: true });
+addDesertBuilding(46, 254, 40, 58, 0.4, 10.4, 0xe2d3b5, { dome: true, domeMat: 2 });
+addDesertBuilding(46, 174, 38, 74, 0.4, 8.4, 0xd7c6a5, { roofRoom: true, smallDome: true });
+addMinaretTower(86, 316, 0.4, 16.5, 9.5);
+
+// Kompleks Masjid & Bangunan Kanan
+addDesertBuilding(220, 304, 30, 74, 0.4, 8.6, 0xdfd0b2, { dome: true, domeMat: 1 });
+addDesertBuilding(254, 362, 29, 92, 0.4, 8.4, 0xd7c6a5, { roofRoom: true, smallDome: true });
+addDesertBuilding(228, 394, 22, 54, 0.4, 7.2, 0xe3d4b6, { roofRoom: true });
+addMinaretTower(256, 314, 0.4, 16.8, 9.5);
+
+// Kompleks Masjid Besar Belakang T-Spawn & Perimeter Luar
+addDesertBuilding(62, 514, 76, 32, 0.4, 10.8, 0xd9c8a8, { dome: true, domeMat: 2 });
+addDesertBuilding(252, 514, 78, 32, 0.4, 10.6, 0xe1d2b4, { dome: true, domeMat: 1 });
+addDesertBuilding(152, 522, 86, 32, 0.4, 11.4, 0xd7c6a5, { dome: true, domeMat: 0 });
+addMinaretTower(150, 522, 0.4, 18.8, 10.5);
+addMinaretTower(240, 522, 0.4, 18.8, 10.5);
+addDesertBuilding(314, 68, 36, 48, 0.4, 10.2, 0xdfd0b2, { dome: true, domeMat: 1 });
+
+// Tebing batu gurun berlapis
+addBox(22, 65, 16, 110, 8.2, 0x875e44, 'cliff', false, -1.2, 0);
+addBox(16, 85, 14, 70, 10.6, 0x734d36, 'cliff', false, -1.2, 0);
+addBox(348, 238, 18, 125, 7.6, 0x875e44, 'cliff', false, -1.2, 0);
+addBox(352, 260, 15, 80, 9.8, 0x734d36, 'cliff', false, -1.2, 0);
+addBox(105, 36, 135, 26, 7.4, 0x875e44, 'cliff', false, -1.2, 0);
+addBox(135, 30, 80, 22, 9.6, 0x734d36, 'cliff', false, -1.2, 0);
+
+// Pohon Palem Gurun
+addPalmTree(154, 466, 1.2, 11.2);
+addPalmTree(234, 466, 1.2, 11.8);
+addPalmTree(154, 266, -0.3, 12.4);
+addPalmTree(206, 374, -0.3, 11.5);
+addPalmTree(54, 152, 0.4, 11.6);
+addPalmTree(146, 82, 0.4, 12.0);
+addPalmTree(256, 136, 1.8, 11.4);
+addPalmTree(334, 216, 1.8, 12.2);
+addPalmTree(166, 82, 0.4, 11.8);
+addPalmTree(296, 82, 0.4, 11.2);
+addPalmTree(72, 334, 0.4, 10.8);
+addPalmTree(320, 328, 0.4, 11.0);
+
+// Properti detail di dalam jalur
+addMarketCanopy(160, 504, 14, 10, 1.2, 0);
+addMarketCanopy(230, 504, 14, 10, 1.2, 1);
+addMarketCanopy(62, 112, 16, 14, 0.4, 2);
+addMarketCanopy(324, 142, 16, 14, 1.8, 0);
+addMarketCanopy(182, 94, 16, 12, 0.4, 1);
+
+addSandbags(164, 344, -0.3, 4, true);
+addSandbags(196, 282, -0.3, 3, false);
+addSandbags(92, 134, 0.4, 3, true);
+addSandbags(294, 194, 1.8, 4, true);
+addSandbags(252, 98, 0.4, 3, false);
+
+addBarrel(154, 376, -0.3);
+addBarrel(156, 374, -0.3);
+addBarrel(208, 376, -0.3);
+addBarrel(52, 78, 0.4);
+addBarrel(55, 78, 0.4);
+addBarrel(336, 132, 1.8);
+addBarrel(336, 135, 1.8);
+addBarrel(164, 114, 0.4);
+
+// Struktur masjid & menara tinggi di ke-4 sudut luar
+addDesertBuilding(16, 36, 42, 30, 0.4, 11.0, 0xdfd0b2, { dome: true, domeMat: 0 });
+addDesertBuilding(62, 38, 40, 28, 0.4, 8.8, 0xd7c6a5, { roofRoom: true, smallDome: true });
+addMinaretTower(38, 66, 0.4, 18.2, 10.5);
+addPalmTree(26, 72, 0.4, 12.6);
+
+addDesertBuilding(312, 36, 56, 30, 0.4, 11.2, 0xe3d4b6, { dome: true, domeMat: 1 });
+addDesertBuilding(350, 70, 24, 48, 0.4, 9.2, 0xd8c7a6, { roofRoom: true, smallDome: true });
+addMinaretTower(312, 66, 0.4, 18.6, 10.5);
+addPalmTree(354, 116, 0.4, 12.8);
+
+addDesertBuilding(20, 464, 36, 44, 0.4, 10.2, 0xd8c7a6, { dome: true, domeMat: 2 });
+addDesertBuilding(20, 512, 40, 36, 0.4, 11.4, 0xe2d3b5, { dome: true, domeMat: 0 });
+addMinaretTower(56, 512, 0.4, 18.0, 10.5);
+addPalmTree(34, 456, 0.4, 12.5);
+
+addDesertBuilding(336, 464, 36, 44, 0.4, 10.4, 0xdfd0b2, { roofRoom: true, smallDome: true });
+addDesertBuilding(332, 512, 40, 36, 0.4, 11.6, 0xd7c6a5, { dome: true, domeMat: 1 });
+addMinaretTower(336, 512, 0.4, 18.4, 10.5);
+addPalmTree(354, 456, 0.4, 12.6);
+
+addDesertBuilding(24, 368, 32, 88, 0.4, 8.8, 0xd9c8a8, { roofRoom: true, smallDome: true });
+addDesertBuilding(336, 368, 32, 88, 0.4, 9.0, 0xe1d2b4, { dome: true, domeMat: 2 });
+
+// =========================================================================
+// LABEL LOKASI
+// =========================================================================
+function addLabel(text, sx, sy, height, col = '#fff0c4') {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const q = c.getContext('2d');
+  q.font = 'bold 31px sans-serif';
+  q.textAlign = 'center';
+  q.lineWidth = 6;
+  q.strokeStyle = 'rgba(20, 16, 10, 0.9)';
+  q.fillStyle = col;
+  q.strokeText(text, 128, 43);
+  q.fillText(text, 128, 43);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(c),
+    depthTest: false,
+    transparent: true
+  }));
+  sprite.scale.set(10.0, 2.5, 1);
+  sprite.position.set(X(sx), height, Z(sy));
+  labelsGroup.add(sprite);
+}
+
+addLabel('T SPAWN', 195, 486, 7.6);
+addLabel('JALUR B', 82, 412, 7.0);
+addLabel('B APPS', 114, 222, 7.6);
+addLabel('BOM B', 120, 118, 7.4, '#8ad0ff');
+addLabel('MID (LEMBAH)', 180, 315, 6.6);
+addLabel('CONNECTOR', 237, 270, 6.4);
+addLabel('JALUR A', 311, 410, 7.0);
+addLabel('BOM A', 312, 168, 8.2, '#ff9a92');
+addLabel('CT SPAWN', 225, 104, 7.8);
+
+// =========================================================================
+// KONTROL KAMERA, BERJALAN FPS & LOMPAT
+// =========================================================================
+let mode = 'orbit';
+let yaw = 0.68, pitch = 0.88, dist = 152;
+let player = { x: X(195), z: Z(486) };
+let walkYaw = 0, walkPitch = 0;
+let feetY = 1.2, velY = 0, grounded = true;
+let roofVisible = true, labelVisible = true;
+
+const keys = {};
+const pointers = {};
+let lastPinchDist = 0;
+
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+function setMode(m, y, p, d) {
+  mode = m;
+  document.getElementById('b-orbit').classList.toggle('on', m === 'orbit' && p < 1.3);
+  document.getElementById('b-top').classList.toggle('on', m === 'orbit' && p >= 1.3);
+  document.getElementById('b-walk').classList.toggle('on', m === 'walk');
+
+  if (m === 'orbit') {
+    yaw = y; pitch = p; dist = d;
+    crosshair.style.display = 'none';
+    jumpBtn.style.display = 'none';
+    hint.textContent = 'Geser 1 jari untuk putar map. Cubit 2 jari / scroll untuk zoom.';
+  } else {
+    player = { x: X(195), z: Z(486) };
+    walkYaw = 0; walkPitch = 0;
+    feetY = 1.2; velY = 0; grounded = true;
+    crosshair.style.display = 'block';
+    jumpBtn.style.display = 'flex';
+    hint.textContent = 'Kiri layar: jalan • Kanan layar: tengok • Desktop: WASD + Mouse + Spasi';
+  }
+}
+
+document.getElementById('b-orbit').onclick = () => setMode('orbit', 0.68, 0.88, 152);
+document.getElementById('b-top').onclick = () => setMode('orbit', 0, 1.52, 168);
+document.getElementById('b-walk').onclick = () => setMode('walk');
+document.getElementById('b-roof').onclick = function() {
+  roofVisible = !roofVisible;
+  roofsGroup.visible = roofVisible;
+  this.classList.toggle('on', roofVisible);
+};
+document.getElementById('b-label').onclick = function() {
+  labelVisible = !labelVisible;
+  labelsGroup.visible = labelVisible;
+  this.classList.toggle('on', labelVisible);
+};
+
+function doJump() {
+  if (mode === 'walk' && grounded) {
+    velY = 8.4;
+    grounded = false;
+  }
+}
+jumpBtn.addEventListener('pointerdown', e => { e.stopPropagation(); doJump(); });
+
+const canvas = renderer.domElement;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers[e.pointerId] = {
+    x: e.clientX, y: e.clientY,
+    sx: e.clientX, sy: e.clientY,
+    type: e.pointerType,
+    isLeft: e.clientX < app.clientWidth * 0.48
+  };
+});
+
+canvas.addEventListener('pointermove', e => {
+  const p = pointers[e.pointerId];
+  if (!p) return;
+  const dx = e.clientX - p.x;
+  const dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+
+  if (mode === 'orbit') {
+    const ids = Object.keys(pointers);
+    if (ids.length === 2) {
+      const a = pointers[ids[0]], b = pointers[ids[1]];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (lastPinchDist > 0) dist = clamp(dist * lastPinchDist / d, 32, 290);
+      lastPinchDist = d;
+    } else {
+      yaw -= dx * 0.006;
+      pitch = clamp(pitch + dy * 0.006, 0.12, 1.54);
+    }
+  } else if (p.type === 'mouse' || !p.isLeft) {
+    walkYaw -= dx * 0.0048;
+    walkPitch = clamp(walkPitch - dy * 0.0048, -1.25, 1.25);
+  }
+});
+
+function releasePointer(e) {
+  delete pointers[e.pointerId];
+  lastPinchDist = 0;
+}
+canvas.addEventListener('pointerup', releasePointer);
+canvas.addEventListener('pointercancel', releasePointer);
+canvas.addEventListener('wheel', e => {
+  if (mode === 'orbit') dist = clamp(dist * (1 + e.deltaY * 0.001), 32, 290);
+}, { passive: true });
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === ' ') doJump();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function getGroundHeight(x, z, currentFeet) {
+  const sx = x / S + 195;
+  const sy = z / S + 265;
+  let bestH = -999;
+
+  for (let i = 0; i < surfaces.length; i++) {
+    const s = surfaces[i];
+    if (sx >= s.x0 && sx <= s.x1 && sy >= s.y0 && sy <= s.y1) {
+      if (s.roof && !roofVisible) continue;
+      let h = s.flat
+        ? s.h0
+        : (s.axis === 'x'
+            ? s.h0 + (s.h1 - s.h0) * (sx - s.x0) / (s.x1 - s.x0)
+            : s.h0 + (s.h1 - s.h0) * (sy - s.y0) / (s.y1 - s.y0));
+      if (h <= currentFeet + 0.95 && h > bestH) {
+        bestH = h;
+      }
+    }
+  }
+  return bestH;
+}
+
+function checkBlocked(x, z, fY) {
+  const radius = 0.44;
+  const playerTop = fY + 1.75;
+  for (let i = 0; i < colliders.length; i++) {
+    const b = colliders[i];
+    if (x > b[0] - radius && x < b[1] + radius && z > b[2] - radius && z < b[3] + radius) {
+      if (fY < b[4] - 0.65 && playerTop > b[5] + 0.1) {
+        return true;
+      }
+    }
+  }
+  if (getGroundHeight(x, z, fY + 1.5) < -50) return true;
+  return false;
+}
+
+function onResize() {
+  const w = app.clientWidth, h = app.clientHeight;
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  cam.updateProjectionMatrix();
+}
+window.addEventListener('resize', onResize);
+onResize();
+setMode('orbit', 0.68, 0.88, 152);
+
+let lastTime = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  if (mode === 'walk') {
+    let forward = 0, strafe = 0;
+    if (keys['w'] || keys['arrowup']) forward += 1;
+    if (keys['s'] || keys['arrowdown']) forward -= 1;
+    if (keys['d'] || keys['arrowright']) strafe += 1;
+    if (keys['a'] || keys['arrowleft']) strafe -= 1;
+
+    for (const id in pointers) {
+      const p = pointers[id];
+      if (p.type !== 'mouse' && p.isLeft) {
+        strafe += clamp((p.x - p.sx) / 48, -1, 1);
+        forward -= clamp((p.y - p.sy) / 48, -1, 1);
+      }
+    }
+    forward = clamp(forward, -1, 1);
+    strafe = clamp(strafe, -1, 1);
+
+    const speed = 7.4 * dt;
+    const sinY = Math.sin(walkYaw), cosY = Math.cos(walkYaw);
+    const dx = (-sinY * forward + cosY * strafe) * speed;
+    const dz = (-cosY * forward - sinY * strafe) * speed;
+
+    if (!checkBlocked(player.x + dx, player.z, feetY)) player.x += dx;
+    if (!checkBlocked(player.x, player.z + dz, feetY)) player.z += dz;
+
+    const groundY = getGroundHeight(player.x, player.z, feetY);
+    if (groundY > -50 && feetY <= groundY + 0.05 && velY <= 0) {
+      feetY = groundY;
+      velY = 0;
+      grounded = true;
+    } else {
+      grounded = false;
+      velY -= 22 * dt;
+      feetY += velY * dt;
+      if (groundY > -50 && feetY <= groundY) {
+        feetY = groundY;
+        velY = 0;
+        grounded = true;
+      }
+    }
+
+    cam.position.set(player.x, feetY + 1.65, player.z);
+    cam.rotation.set(walkPitch, walkYaw, 0);
+  } else {
+    cam.position.set(
+      dist * Math.sin(yaw) * Math.cos(pitch),
+      dist * Math.sin(pitch),
+      dist * Math.cos(yaw) * Math.cos(pitch)
+    );
+    cam.lookAt(0, 0, 0);
+  }
+
+  renderer.render(scene, cam);
+}
+requestAnimationFrame(animate);
+
+
+  </script>
+</body>
+</html>

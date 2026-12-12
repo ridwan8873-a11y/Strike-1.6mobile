@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWeaponModel } from '../engine/weaponModels';
 import type { SkinWeaponId, TeamId, WeaponSkin } from '../types/game';
 
@@ -204,7 +203,9 @@ function createPodiumDeckPBR(maxAniso: number): {
   const setup = (canvas: HTMLCanvasElement, isColor: boolean) => {
     const t = new THREE.CanvasTexture(canvas);
     t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = maxAniso;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = Math.max(1, maxAniso);
     return t;
   };
 
@@ -250,7 +251,9 @@ function createHazardChevronTexture(maxAniso: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.repeat.set(3, 1);
-  tex.anisotropy = maxAniso;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = Math.max(1, maxAniso);
   return tex;
 }
 
@@ -343,7 +346,9 @@ function createUniformPBR(
     t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(3, 3);
-    t.anisotropy = maxAniso;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = Math.max(1, maxAniso);
     return t;
   };
 
@@ -419,7 +424,9 @@ function createVestCorduraPBR(
     t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(2, 2);
-    t.anisotropy = maxAniso;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = Math.max(1, maxAniso);
     return t;
   };
 
@@ -472,12 +479,16 @@ function createBootLeatherPBR(maxAniso: number): {
   const map = new THREE.CanvasTexture(cColor);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = maxAniso;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
 
   const bumpMap = new THREE.CanvasTexture(cBump);
   bumpMap.colorSpace = THREE.NoColorSpace;
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = maxAniso;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = Math.max(1, maxAniso);
 
   return { map, bumpMap };
 }
@@ -524,7 +535,9 @@ function createUnitPatchTexture(team: TeamId, maxAniso: number): THREE.CanvasTex
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAniso;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = Math.max(1, maxAniso);
   return tex;
 }
 
@@ -603,11 +616,15 @@ function createCorrugatedWallPBR(
 
   const map = new THREE.CanvasTexture(cColor);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = maxAniso;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
 
   const bumpMap = new THREE.CanvasTexture(cBump);
   bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.anisotropy = maxAniso;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = Math.max(1, maxAniso);
 
   return { map, bumpMap };
 }
@@ -669,11 +686,16 @@ function createSteelBeamPBR(maxAniso: number): {
 
   const map = new THREE.CanvasTexture(cColor);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = maxAniso;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
 
   const bumpMap = new THREE.CanvasTexture(cBump);
   bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.anisotropy = maxAniso;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = Math.max(1, maxAniso);
+
   return { map, bumpMap };
 }
 
@@ -725,11 +747,16 @@ function createMilitaryCratePBR(maxAniso: number): {
 
   const map = new THREE.CanvasTexture(cColor);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = maxAniso;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
 
   const bumpMap = new THREE.CanvasTexture(cBump);
   bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.anisotropy = maxAniso;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = Math.max(1, maxAniso);
+
   return { map, bumpMap };
 }
 
@@ -776,11 +803,16 @@ function createConcreteBarrierPBR(maxAniso: number): {
 
   const map = new THREE.CanvasTexture(cColor);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = maxAniso;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
 
   const bumpMap = new THREE.CanvasTexture(cBump);
   bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.anisotropy = maxAniso;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = Math.max(1, maxAniso);
+
   return { map, bumpMap };
 }
 
@@ -858,6 +890,9 @@ function createTwilightSkyTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -938,7 +973,9 @@ function createHangarFloorPBR(maxAniso: number): {
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(5, 5);
-    t.anisotropy = maxAniso;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.anisotropy = Math.max(1, maxAniso);
     return t;
   };
 
@@ -988,13 +1025,13 @@ function buildHangarBackdrop(
   // 1. Panoramic twilight sky dome
   const skyTex = createTwilightSkyTexture();
   texs.push(skyTex);
-  const skyGeo = new THREE.SphereGeometry(26, 32, 20);
+  const skyGeo = new THREE.SphereGeometry(26, 36, 20);
   const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
   geos.push(skyGeo);
   mats.push(skyMat);
   group.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // 2. Tactical concrete hangar deck floor with PBR bump & reflection sheen
+  // 2. High-detail concrete hangar deck floor with real bump & roughness PBR
   const floorPBR = createHangarFloorPBR(maxAniso);
   texs.push(floorPBR.map, floorPBR.bumpMap, floorPBR.roughnessMap);
   const floorGeo = new THREE.CircleGeometry(15, 48);
@@ -1003,9 +1040,8 @@ function buildHangarBackdrop(
     bumpMap: floorPBR.bumpMap,
     bumpScale: 0.018,
     roughnessMap: floorPBR.roughnessMap,
-    roughness: 0.72,
-    metalness: 0.28,
-    envMapIntensity: 1.25,
+    roughness: 0.56,
+    metalness: 0.24,
   });
   geos.push(floorGeo);
   mats.push(floorMat);
@@ -1070,35 +1106,35 @@ function buildHangarBackdrop(
   const steelMat = new THREE.MeshStandardMaterial({
     map: steelPBR.map,
     bumpMap: steelPBR.bumpMap,
-    bumpScale: 0.015,
+    bumpScale: 0.025,
+    roughness: 0.38,
     metalness: 0.72,
-    roughness: 0.36,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallPBR.map,
     bumpMap: wallPBR.bumpMap,
-    bumpScale: 0.025,
-    metalness: 0.32,
-    roughness: 0.62,
+    bumpScale: 0.032,
+    roughness: 0.48,
+    metalness: 0.58,
   });
   const concreteBarrierMat = new THREE.MeshStandardMaterial({
     map: concretePBR.map,
     bumpMap: concretePBR.bumpMap,
-    bumpScale: 0.02,
-    metalness: 0.08,
-    roughness: 0.86,
+    bumpScale: 0.03,
+    roughness: 0.88,
+    metalness: 0.05,
   });
   const crateMat = new THREE.MeshStandardMaterial({
     map: cratePBR.map,
     bumpMap: cratePBR.bumpMap,
-    bumpScale: 0.018,
-    metalness: 0.2,
-    roughness: 0.68,
+    bumpScale: 0.025,
+    roughness: 0.78,
+    metalness: 0.08,
   });
   const crateStripeMat = new THREE.MeshStandardMaterial({
     color: 0xd97706,
+    roughness: 0.45,
     metalness: 0.25,
-    roughness: 0.5,
   });
   const accentStripMat = new THREE.MeshBasicMaterial({
     color: team === 'CT' ? 0x38bdf8 : 0xf59e0b,
@@ -1213,8 +1249,8 @@ function buildHangarBackdrop(
 
   const darkTrimMat = new THREE.MeshStandardMaterial({
     color: 0x1e242b,
-    metalness: 0.72,
-    roughness: 0.38,
+    roughness: 0.44,
+    metalness: 0.55,
   });
   mats.push(darkTrimMat);
 
@@ -1273,10 +1309,10 @@ function buildHangarBackdrop(
   const treeBaseX = 2.15;
   const treeBaseZ = -2.45;
   const pineMat = new THREE.MeshStandardMaterial({ color: 0x1b3425, roughness: 0.88, metalness: 0.02 });
-  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xd9e2ec, roughness: 0.78, metalness: 0.02 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x473020, roughness: 0.94 });
-  const pelicanOliveMat = new THREE.MeshStandardMaterial({ color: 0x363f30, roughness: 0.62, metalness: 0.18 });
-  const pelicanTanMat = new THREE.MeshStandardMaterial({ color: 0x625846, roughness: 0.64, metalness: 0.15 });
+  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xd9e2ec, roughness: 0.82, metalness: 0.02 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x473020, roughness: 0.9, metalness: 0.02 });
+  const pelicanOliveMat = new THREE.MeshStandardMaterial({ color: 0x363f30, roughness: 0.62, metalness: 0.14 });
+  const pelicanTanMat = new THREE.MeshStandardMaterial({ color: 0x625846, roughness: 0.62, metalness: 0.14 });
   mats.push(pineMat, pineSnowMat, trunkMat, pelicanOliveMat, pelicanTanMat);
 
   const trunkGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.52, 8);
@@ -1464,58 +1500,56 @@ function buildOperativeWithWeapon(
   const clothMat = new THREE.MeshStandardMaterial({
     map: uniformPBR.map,
     bumpMap: uniformPBR.bumpMap,
-    bumpScale: 0.011,
+    bumpScale: 0.015,
     roughnessMap: uniformPBR.roughnessMap,
-    roughness: 0.82,
-    metalness: 0.08,
+    roughness: 0.86,
+    metalness: 0.04,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
     color: isCT ? 0xcad6e3 : 0xd6cfc2,
     map: uniformPBR.map,
     bumpMap: uniformPBR.bumpMap,
-    bumpScale: 0.012,
+    bumpScale: 0.015,
     roughnessMap: uniformPBR.roughnessMap,
     roughness: 0.86,
-    metalness: 0.06,
+    metalness: 0.04,
   });
   const vestMat = new THREE.MeshStandardMaterial({
     map: vestPBR.map,
     bumpMap: vestPBR.bumpMap,
-    bumpScale: 0.015,
+    bumpScale: 0.022,
     roughnessMap: vestPBR.roughnessMap,
-    roughness: 0.56,
-    metalness: 0.24,
+    roughness: 0.72,
+    metalness: 0.08,
   });
   const bootMat = new THREE.MeshStandardMaterial({
     map: bootPBR.map,
     bumpMap: bootPBR.bumpMap,
-    bumpScale: 0.012,
-    roughness: 0.46,
-    metalness: 0.26,
+    bumpScale: 0.015,
+    roughness: 0.56,
+    metalness: 0.14,
   });
   const gloveMat = new THREE.MeshStandardMaterial({
     map: bootPBR.map,
     bumpMap: bootPBR.bumpMap,
-    bumpScale: 0.008,
-    roughness: 0.58,
-    metalness: 0.16,
+    bumpScale: 0.014,
+    roughness: 0.62,
+    metalness: 0.08,
   });
   const skinToneMat = new THREE.MeshStandardMaterial({
     color: 0xc99c7c,
-    roughness: 0.6,
-    metalness: 0.04,
+    roughness: 0.66,
+    metalness: 0.02,
   });
   const gearMat = new THREE.MeshStandardMaterial({
     color: isCT ? 0x263547 : 0x8f3a2a,
-    bumpMap: vestPBR.bumpMap,
-    bumpScale: 0.012,
-    roughness: 0.52,
-    metalness: 0.28,
+    roughness: 0.54,
+    metalness: 0.22,
   });
   const patchMat = new THREE.MeshStandardMaterial({
     map: patchTex,
-    roughness: 0.6,
-    metalness: 0.15,
+    roughness: 0.72,
+    metalness: 0.06,
   });
   const chemLightMat = new THREE.MeshBasicMaterial({
     color: isCT ? 0x38bdf8 : 0xf59e0b,
@@ -1689,19 +1723,16 @@ function buildOperativeWithWeapon(
         upperBody
       );
     });
-    const visorMat = new THREE.MeshPhysicalMaterial({
+    const visorMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
-      metalness: 0.72,
-      roughness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      roughness: 0.14,
+      metalness: 0.65,
       emissive: 0x0c4a6e,
       emissiveIntensity: 0.42,
-      envMapIntensity: 1.8,
     });
     materials.push(visorMat);
     mkPart(
-      new THREE.CylinderGeometry(0.152, 0.152, 0.068, 16, 1, false, -0.78, 1.56),
+      new THREE.CylinderGeometry(0.152, 0.152, 0.068, 18, 1, false, -0.78, 1.56),
       visorMat,
       0,
       0.79,
@@ -1713,7 +1744,7 @@ function buildOperativeWithWeapon(
     );
   } else {
     mkPart(
-      new THREE.SphereGeometry(0.168, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      new THREE.SphereGeometry(0.168, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
       gearMat,
       0,
       0.82,
@@ -1723,17 +1754,16 @@ function buildOperativeWithWeapon(
       0,
       upperBody
     ).scale.set(0.98, 0.92, 1.05);
-    mkPart(new THREE.TorusGeometry(0.145, 0.032, 8, 18), gearMat, 0, 0.84, 0.02, Math.PI / 2 - 0.18, 0, -0.2, upperBody);
-    mkPart(new THREE.CapsuleGeometry(0.08, 0.14, 6, 10), gearMat, -0.02, 0.67, -0.11, 0.18, 0.2, 0, upperBody).scale.set(1.2, 1, 0.45);
-    const shadesMat = new THREE.MeshPhysicalMaterial({
+    mkPart(new THREE.TorusGeometry(0.145, 0.032, 10, 20), gearMat, 0, 0.84, 0.02, Math.PI / 2 - 0.18, 0, -0.2, upperBody);
+    mkPart(new THREE.CapsuleGeometry(0.08, 0.14, 6, 12), gearMat, -0.02, 0.67, -0.11, 0.18, 0.2, 0, upperBody).scale.set(1.2, 1, 0.45);
+    const shadesMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
-      metalness: 0.88,
-      roughness: 0.1,
-      clearcoat: 1.0,
+      roughness: 0.12,
+      metalness: 0.72,
     });
     materials.push(shadesMat);
     mkPart(
-      new THREE.CylinderGeometry(0.148, 0.148, 0.06, 16, 1, false, -0.72, 1.44),
+      new THREE.CylinderGeometry(0.148, 0.148, 0.06, 18, 1, false, -0.72, 1.44),
       shadesMat,
       0,
       0.79,
@@ -1854,24 +1884,22 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     container.appendChild(renderer.domElement);
-    maxAnisoRef.current = renderer.capabilities.getMaxAnisotropy();
+    maxAnisoRef.current = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    const ambient = new THREE.AmbientLight(0xd8e2ee, 0.52);
+    scene.add(ambient);
 
-    const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x201c18, 0.78);
+    const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x201c18, 0.72);
     scene.add(hemi);
 
-    // Warm front-right tactical key light casting soft ground & boot shadows
-    const keyLight = new THREE.DirectionalLight(0xffe6c0, 1.75);
+    // Warm front-right tactical key light casting soft studio ground & boot shadows
+    const keyLight = new THREE.DirectionalLight(0xffe6c0, 1.45);
     keyLight.position.set(2.5, 4.3, 3.0);
     keyLight.castShadow = !isSoftwareGl;
     if (keyLight.castShadow) {
@@ -1884,16 +1912,15 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       keyLight.shadow.camera.top = d;
       keyLight.shadow.camera.bottom = -d;
       keyLight.shadow.bias = -0.0004;
-      keyLight.shadow.normalBias = 0.018;
     }
     scene.add(keyLight);
 
-    // Overhead Dramatic Podium Spotlight casting crisp operative & boot shadows downward
+    // Overhead Dramatic Podium Spotlight casting operative & boot shadows downward
     const spotTarget = new THREE.Object3D();
     spotTarget.position.set(0, 0.45, 0);
     scene.add(spotTarget);
 
-    const podiumSpot = new THREE.SpotLight(0xfff4df, 32, 12, 0.42, 0.72, 1.5);
+    const podiumSpot = new THREE.SpotLight(0xfff4df, 18, 12, 0.42, 0.72, 1.5);
     podiumSpot.position.set(0.22, 4.65, 0.48);
     podiumSpot.target = spotTarget;
     podiumSpot.castShadow = !isSoftwareGl;
@@ -1902,18 +1929,17 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       podiumSpot.shadow.camera.near = 1.1;
       podiumSpot.shadow.camera.far = 9.0;
       podiumSpot.shadow.bias = -0.0004;
-      podiumSpot.shadow.normalBias = 0.018;
     }
     scene.add(podiumSpot);
     podiumSpotRef.current = podiumSpot;
 
-    // Strong Dual Rim Lights separating operative shoulders, helmet & rifle from hangar backdrop
-    const rimLight = new THREE.DirectionalLight(team === 'CT' ? 0x38bdf8 : 0xfb923c, 2.55);
+    // Dual Rim Lights separating operative shoulders, helmet & rifle from hangar backdrop
+    const rimLight = new THREE.DirectionalLight(team === 'CT' ? 0x38bdf8 : 0xfb923c, 1.65);
     rimLight.position.set(-2.6, 2.65, -2.5);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
 
-    const kickerLight = new THREE.DirectionalLight(team === 'CT' ? 0x93c5fd : 0xfcd34d, 1.55);
+    const kickerLight = new THREE.DirectionalLight(team === 'CT' ? 0x93c5fd : 0xfcd34d, 1.05);
     kickerLight.position.set(2.6, 2.25, -2.35);
     scene.add(kickerLight);
     kickerLightRef.current = kickerLight;
@@ -1930,36 +1956,36 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     const hazardTex = createHazardChevronTexture(maxAnisoRef.current);
     const spotPoolTex = createSpotlightPoolTexture();
 
-    const pedBaseGeo = new THREE.CylinderGeometry(1.04, 1.18, 0.06, 48);
+    const pedBaseGeo = new THREE.CylinderGeometry(1.04, 1.18, 0.06, 40);
     const pedBaseMat = new THREE.MeshStandardMaterial({
       color: 0x121923,
-      metalness: 0.78,
-      roughness: 0.34,
+      roughness: 0.46,
+      metalness: 0.58,
     });
     const pedBaseMesh = new THREE.Mesh(pedBaseGeo, pedBaseMat);
     pedBaseMesh.position.y = -0.11;
     pedBaseMesh.receiveShadow = true;
     stageGroup.add(pedBaseMesh);
 
-    const pedCollarGeo = new THREE.CylinderGeometry(0.92, 1.03, 0.055, 48);
+    const pedCollarGeo = new THREE.CylinderGeometry(0.92, 1.03, 0.055, 40);
     const pedCollarMat = new THREE.MeshStandardMaterial({
       map: hazardTex,
-      metalness: 0.38,
-      roughness: 0.48,
+      roughness: 0.62,
+      metalness: 0.24,
     });
     const pedCollarMesh = new THREE.Mesh(pedCollarGeo, pedCollarMat);
     pedCollarMesh.position.y = -0.058;
     pedCollarMesh.receiveShadow = true;
     stageGroup.add(pedCollarMesh);
 
-    const pedGeo = new THREE.CylinderGeometry(0.86, 0.91, 0.036, 48);
+    const pedGeo = new THREE.CylinderGeometry(0.86, 0.91, 0.036, 40);
     const pedMat = new THREE.MeshStandardMaterial({
       map: deckPBR.map,
       bumpMap: deckPBR.bumpMap,
-      bumpScale: 0.012,
+      bumpScale: 0.015,
       roughnessMap: deckPBR.roughnessMap,
-      metalness: 0.74,
-      roughness: 0.36,
+      roughness: 0.42,
+      metalness: 0.68,
     });
     const pedMesh = new THREE.Mesh(pedGeo, pedMat);
     pedMesh.position.y = -0.018;
@@ -2160,7 +2186,6 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       shadowTex.dispose();
       shadowGeo.dispose();
       shadowMat.dispose();
-      envTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

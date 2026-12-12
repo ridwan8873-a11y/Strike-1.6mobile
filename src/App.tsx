@@ -9,6 +9,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_SKINS,
   resolveMapId,
+  rollDustLineTimeOfDayMapId,
 } from './data/gameData';
 import {
   DEFAULT_WINTER_OPS_STATE,
@@ -118,6 +119,7 @@ export default function App() {
 
   const [activeMpRoom, setActiveMpRoom] = useState<RoomStateSnapshot | null>(null);
   const [playingMpRoom, setPlayingMpRoom] = useState<RoomStateSnapshot | null>(null);
+  const [singlePlayerMapId, setSinglePlayerMapId] = useState<'dust_line' | 'dust_line_night'>('dust_line');
 
   useEffect(() => {
     let active = true;
@@ -289,7 +291,10 @@ export default function App() {
           targetKills: playingMpRoom.targetKills,
           targetRounds: playingMpRoom.targetRounds,
         }
-      : matchConfig;
+      : {
+          ...matchConfig,
+          mapId: singlePlayerMapId,
+        };
 
     return (
       <GameCanvas
@@ -301,6 +306,14 @@ export default function App() {
         settings={settings}
         onChangeSettings={updateSettings}
         onWinterOpsProgress={handleWinterOpsProgress}
+        onRestartSinglePlayer={() => {
+          const nextRolled = rollDustLineTimeOfDayMapId();
+          if (nextRolled !== singlePlayerMapId) {
+            setSinglePlayerMapId(nextRolled);
+            return true;
+          }
+          return false;
+        }}
         onExitToLobby={() => {
           if (playingMpRoom) {
             mpClient.send({ type: 'room:leave' });
@@ -324,6 +337,7 @@ export default function App() {
           settings={settings}
           onChangeSettings={updateSettings}
           onStartMatch={(spectator) => {
+            setSinglePlayerMapId(rollDustLineTimeOfDayMapId());
             setStartInSpectator(Boolean(spectator));
             setPlayingMpRoom(null);
             setView('game');

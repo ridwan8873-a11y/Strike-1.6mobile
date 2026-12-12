@@ -3,7 +3,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { resolveMapId, WEAPONS } from './src/data/gameData.ts';
+import { resolveMapId, rollDustLineTimeOfDayMapId, WEAPONS } from './src/data/gameData.ts';
 import type { BombState, BotDifficulty, GameMode, MapId, TeamId, WeaponId } from './src/types/game.ts';
 import type {
   ClientToServerMessage,
@@ -282,6 +282,7 @@ function setupNewRound(room: InternalRoom, isMatchStart = false): void {
     room.ctScore = 0;
     room.tScore = 0;
     room.roundNumber = 1;
+    room.mapId = rollDustLineTimeOfDayMapId();
     room.matchWinner = null;
     for (const m of room.members) {
       m.kills = 0;

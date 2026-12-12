@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWeaponModel, type BuiltWeaponModel } from '../engine/weaponModels';
 import type { WeaponId, WeaponSkin } from '../types/game';
 
@@ -77,13 +76,12 @@ export const WeaponPreview3D: React.FC<WeaponPreview3DProps> = ({ weaponId, skin
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: false,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25));
     renderer.setSize(initialW, initialH);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -91,27 +89,21 @@ export const WeaponPreview3D: React.FC<WeaponPreview3DProps> = ({ weaponId, skin
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
-    maxAnisoRef.current = renderer.capabilities.getMaxAnisotropy();
+    maxAnisoRef.current = 1;
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+    scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight(0xddeaff, 0x38302a, 1.35);
+    const hemiLight = new THREE.HemisphereLight(0xddeaff, 0x38302a, 0.85);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffedcf, 2.2);
+    const keyLight = new THREE.DirectionalLight(0xffedcf, 1.45);
     keyLight.position.set(2.8, 3.8, 2.8);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xa9cfff, 1.0);
+    const fillLight = new THREE.DirectionalLight(0xa9cfff, 0.65);
     fillLight.position.set(-2.6, 1.2, -2.0);
     scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0xffffff, 1.25);
-    rimLight.position.set(0, 2.2, -3.5);
-    scene.add(rimLight);
 
     const holder = new THREE.Group();
     scene.add(holder);
@@ -239,7 +231,6 @@ export const WeaponPreview3D: React.FC<WeaponPreview3DProps> = ({ weaponId, skin
         builtModelRef.current.dispose();
         builtModelRef.current = null;
       }
-      envTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

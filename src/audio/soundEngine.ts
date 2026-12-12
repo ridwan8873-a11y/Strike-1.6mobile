@@ -1905,6 +1905,26 @@ class SoundEngine {
     osc.stop(now + 0.04);
   }
 
+  public playFlashlightClick(on: boolean) {
+    const ctx = this.ensureContext();
+    if (!ctx || this.masterVolume <= 0.01) return;
+    const out = this.getOutputNode(ctx);
+    const now = ctx.currentTime;
+    if (this.noiseBuffer) {
+      this.playMetalTransient(ctx, out, now, on ? 4200 : 2900, 5.2, 0.026, 0.42, on ? 2200 : 1500);
+    }
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(on ? 1580 : 1080, now);
+    osc.frequency.exponentialRampToValueAtTime(on ? 980 : 540, now + 0.032);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+    osc.connect(gain).connect(out);
+    osc.start(now);
+    osc.stop(now + 0.042);
+  }
+
   public playBuyPurchase() {
     const ctx = this.ensureContext();
     if (!ctx || this.masterVolume <= 0.01) return;

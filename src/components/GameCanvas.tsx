@@ -1,12 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
   ArrowDown,
   ArrowUp,
   Crosshair,
   Eye,
   EyeOff,
+  Flashlight,
   Gauge,
   LogOut,
   MessageSquare,
@@ -32,14 +36,16 @@ import {
   type RecordedVoiceNote,
   type VoiceRecorderSession,
 } from '../audio/voiceNote';
-import { CONTROL_LAYOUT_PRESETS, getSkinById, MAPS, resolveMapId, WEAPONS } from '../data/gameData';
+import {
+  CONTROL_LAYOUT_PRESETS,
+  getSkinById,
+  isNightMapId,
+  MAPS,
+  resolveMapId,
+  WEAPONS,
+} from '../data/gameData';
 import { buildBotModel, type BuiltBotModel } from '../engine/botModels';
 import { buildMapAsync, type AABB, type BuiltMap, type NavNode } from '../engine/mapBuilder';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createSoftParticleTexture } from '../engine/proceduralTextures';
 import {
   buildPlantedC4Mesh,
@@ -86,6 +92,7 @@ interface GameCanvasProps {
     matchesWon?: number;
     mapsPlayed?: number;
   }) => void;
+  onRestartSinglePlayer?: () => boolean;
   onExitToLobby: () => void;
 }
 
@@ -437,7 +444,7 @@ function moveActorWithCollision(
       if (Math.abs(dx) > 1e-6 && tryStep(startX + dx, startZ)) slid = true;
       if (Math.abs(dz) > 1e-6 && tryStep(pos.x, startZ + dz)) slid = true;
       if (!slid) {
-        // Diagonal tangential slide fallback so 45-degree Dust2 walls/corners never lock movement
+        // Diagonal tangential slide fallback so angled walls/corners never lock movement
         const cosA = 0.61566; // ~52 deg
         const sinA = 0.78801;
         const rx1 = dx * cosA - dz * sinA;
@@ -581,17 +588,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   settings,
   onChangeSettings,
   onWinterOpsProgress,
+  onRestartSinglePlayer,
   onExitToLobby,
 }) => {
   const normalizedMapId = resolveMapId(matchConfig.mapId);
+  const isNightMap = isNightMapId(normalizedMapId);
   const currentMapMeta = MAPS.find((m) => m.id === normalizedMapId);
-  const currentMapDisplayName = currentMapMeta?.name || normalizedMapId;
+  const currentMapDisplayName = isNightMap
+    ? 'Dust Line · Malam'
+    : currentMapMeta?.name || normalizedMapId;
   const mountRef = useRef<HTMLDivElement | null>(null);
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const initialMpRoomRef = useRef<RoomStateSnapshot | null>(multiplayerRoom);
   initialMpRoomRef.current = multiplayerRoom;
   const winterOpsProgressRef = useRef(onWinterOpsProgress);
   winterOpsProgressRef.current = onWinterOpsProgress;
+  const restartSinglePlayerRef = useRef(onRestartSinglePlayer);
+  restartSinglePlayerRef.current = onRestartSinglePlayer;
 
   const [isTouchUI, setIsTouchUI] = useState(() =>
     typeof window !== 'undefined'
@@ -604,7 +617,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [showPauseMenu, setShowPauseMenu] = useState(false);
   const [buyFeedback, setBuyFeedback] = useState<string | null>(null);
-  const [mapLoading, setMapLoading] = useState(() => normalizedMapId === 'dust2_classic');
+  const [mapLoading, setMapLoading] = useState(false);
   const [mapLoadError, setMapLoadError] = useState<string | null>(null);
 
   const isMpMatch = Boolean(multiplayerRoom);
@@ -686,6 +699,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     isSpectating: Boolean(initialSpectatorMode),
     spectatorFast: false,
     respawnInSec: 0,
+    flashlightOn: isNightMap,
     matchWinner: null,
   }));
 
@@ -722,6 +736,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     restartMatchQueued: false,
     toggleSpectatorQueued: false,
     specFastToggleQueued: false,
+    flashlightToggleQueued: false,
     specUp: false,
     specDown: false,
     yawDelta: 0,
@@ -880,10 +895,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let cleanupInner: (() => void) | null = null;
     let earlyBuiltMap: BuiltMap | null = null;
     let earlyRenderer: THREE.WebGLRenderer | null = null;
-    let earlyEnvTex: THREE.Texture | null = null;
 
     setMapLoadError(null);
-    setMapLoading(normalizedMapId === 'dust2_classic');
+    setMapLoading(false);
 
     const initScene = async () => {
       try {
@@ -892,7 +906,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         const height = container.clientHeight || window.innerHeight;
 
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(72, width / height, 0.02, 450);
+        const camera = new THREE.PerspectiveCamera(72, width / height, 0.02, 600);
         scene.add(camera);
 
         const renderer = new THREE.WebGLRenderer({
@@ -901,37 +915,34 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         });
         earlyRenderer = renderer;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
-        renderer.toneMapping = THREE.LinearToneMapping;
-        renderer.toneMappingExposure = 1.0;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.06;
         const gQuality = settingsRef.current.graphicsQuality || 'auto';
         const useShadows = !isSoftwareGl && gQuality !== 'low';
-        const usePostFx = !isSoftwareGl && (gQuality === 'auto' || gQuality === 'high');
+        const useBloom = !isSoftwareGl && gQuality !== 'low';
         const targetPr =
-          isSoftwareGl || gQuality === 'low'
-            ? 1
-            : gQuality === 'medium'
-              ? Math.min(window.devicePixelRatio, 1.25)
-              : gQuality === 'high'
-                ? Math.min(window.devicePixelRatio, 2)
-                : Math.min(window.devicePixelRatio, 1.75);
+          isSoftwareGl
+            ? 1.0
+            : gQuality === 'low'
+              ? 1.0
+              : gQuality === 'medium'
+                ? 1.5
+                : Math.min(window.devicePixelRatio, 2);
         renderer.setPixelRatio(targetPr);
         renderer.setSize(width, height);
         renderer.shadowMap.enabled = useShadows;
-        renderer.shadowMap.type = THREE.PCFShadowMap;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         container.appendChild(renderer.domElement);
 
-        const maxAniso = Math.min(2, renderer.capabilities.getMaxAnisotropy());
-
-        const pmremGenerator = new THREE.PMREMGenerator(renderer);
-        const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-        earlyEnvTex = envTex;
-        pmremGenerator.dispose();
+        const maxAniso =
+          isSoftwareGl || gQuality === 'low'
+            ? 1
+            : Math.min(16, renderer.capabilities.getMaxAnisotropy());
 
         const builtMap: BuiltMap = await buildMapAsync(normalizedMapId, maxAniso);
         earlyBuiltMap = builtMap;
         if (disposed) {
           builtMap.dispose();
-          envTex.dispose();
           renderer.dispose();
           if (renderer.domElement.parentNode === container) {
             container.removeChild(renderer.domElement);
@@ -940,105 +951,127 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         setMapLoading(false);
 
-        scene.environment = builtMap.envMap || envTex;
+        const pmremGen = new THREE.PMREMGenerator(renderer);
+        pmremGen.compileEquirectangularShader();
+        const envRT = builtMap.envMap
+          ? pmremGen.fromEquirectangular(builtMap.envMap)
+          : pmremGen.fromScene(new THREE.Scene(), 0.04);
+        pmremGen.dispose();
+        scene.environment = envRT.texture;
+
         scene.add(builtMap.group);
         scene.background = new THREE.Color(builtMap.skyColor);
         scene.fog = new THREE.FogExp2(builtMap.fogColor, builtMap.fogDensity);
 
-        // Authentic CS 1.6 GoldSrc Mediterranean desert lighting for de_dust2
-        const hemiLight = new THREE.HemisphereLight(0x8ebcf0, 0x8a7050, 0.82);
-        hemiLight.position.set(0, 80, 0);
+        // Lighting setup: bright UE5 golden-hour desert OR dark moonless night lit strictly by head-mounted flashlights
+        const hemiLight = new THREE.HemisphereLight(
+          isNightMap ? 0x16223b : 0xa4d2ff,
+          isNightMap ? 0x04060b : 0xc79f68,
+          isNightMap ? 0.11 : 0.78
+        );
+        hemiLight.position.set(0, 85, 0);
         scene.add(hemiLight);
 
-        const sunLight = new THREE.DirectionalLight(0xfff8d8, 2.25);
-        sunLight.position.set(54, 92, 36);
-        sunLight.castShadow = useShadows;
+        const sunLight = new THREE.DirectionalLight(
+          isNightMap ? 0x5d7bb0 : 0xfff0cc,
+          isNightMap ? 0.12 : 2.15
+        );
+        sunLight.position.set(58, 92, 34);
+        sunLight.target.position.set(0, 0, 12);
+        scene.add(sunLight.target);
+        sunLight.castShadow = useShadows && !isNightMap;
         if (sunLight.castShadow) {
           const shadowSize = gQuality === 'medium' ? 1024 : 2048;
           sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-          sunLight.shadow.camera.near = 5;
-          sunLight.shadow.camera.far = 245;
-          const d = 104;
+          sunLight.shadow.camera.near = 6;
+          sunLight.shadow.camera.far = 260;
+          const d = 92;
           sunLight.shadow.camera.left = -d;
           sunLight.shadow.camera.right = d;
           sunLight.shadow.camera.top = d;
           sunLight.shadow.camera.bottom = -d;
-          sunLight.shadow.bias = -0.0003;
-          sunLight.shadow.normalBias = 0.02;
+          sunLight.shadow.bias = -0.00035;
+          sunLight.shadow.normalBias = 0.025;
         }
         scene.add(sunLight);
 
-        // Soft classic GoldSrc ambient shadow fill so darker areas remain readable
-        const fillLight = new THREE.DirectionalLight(0x90b5df, 0.42);
-        fillLight.position.set(-45, 35, -25);
-        scene.add(fillLight);
+        const skyFillLight = new THREE.DirectionalLight(
+          isNightMap ? 0x1d3154 : 0x9bc4f0,
+          isNightMap ? 0.04 : 0.38
+        );
+        skyFillLight.position.set(-50, 42, -32);
+        scene.add(skyFillLight);
 
-        const rimLight = new THREE.DirectionalLight(0xffdfa8, 0.28);
-        rimLight.position.set(-20, 16, 42);
-        scene.add(rimLight);
+        const sandBounceLight = new THREE.DirectionalLight(
+          isNightMap ? 0x263044 : 0xffdda8,
+          isNightMap ? 0.02 : 0.24
+        );
+        sandBounceLight.position.set(-15, 18, 48);
+        scene.add(sandBounceLight);
 
-    // Shared procedural soft-particle textures for smoke, fire, and muzzle/blast flares
+        // Head-mounted tactical flashlight rig attached above player's eye level on camera
+        let playerFlashlightOn = isNightMap;
+        const headlampSpot = new THREE.SpotLight(0xfff3d8, 0, 62, Math.PI / 5.1, 0.56, 1.45);
+        headlampSpot.position.set(0, 0.22, -0.04);
+        const headlampTarget = new THREE.Object3D();
+        headlampTarget.position.set(0, -0.09, -18);
+        camera.add(headlampSpot);
+        camera.add(headlampTarget);
+        headlampSpot.target = headlampTarget;
+        headlampSpot.castShadow = useShadows && isNightMap;
+        if (useShadows) {
+          const hlShadowSize = gQuality === 'medium' ? 768 : 1024;
+          headlampSpot.shadow.mapSize.set(hlShadowSize, hlShadowSize);
+          headlampSpot.shadow.camera.near = 0.28;
+          headlampSpot.shadow.camera.far = 56;
+          headlampSpot.shadow.bias = -0.00025;
+          headlampSpot.shadow.normalBias = 0.02;
+        }
+
+        // Subtle close-range headlamp rim bounce so weapon viewmodel & nearby cover look crisp at night
+        const headlampSpill = new THREE.PointLight(0xffe7c2, 0, 3.2, 2.0);
+        headlampSpill.position.set(0.05, 0.20, -0.03);
+        camera.add(headlampSpill);
+
+        // Pooled dynamic SpotLight for closest nearby soldier headlamp beam on night maps
+        const pooledSoldierHeadlamp =
+          isNightMap && !isSoftwareGl && gQuality !== 'low'
+            ? new THREE.SpotLight(0xfff0cc, 0, 26, Math.PI / 5.4, 0.55, 1.65)
+            : null;
+        if (pooledSoldierHeadlamp) {
+          pooledSoldierHeadlamp.castShadow = false;
+          scene.add(pooledSoldierHeadlamp);
+          scene.add(pooledSoldierHeadlamp.target);
+        }
+
+        let composer: EffectComposer | null = null;
+        let composerTarget: THREE.WebGLRenderTarget | null = null;
+        let bloomPass: UnrealBloomPass | null = null;
+        if (useBloom) {
+          const pr = renderer.getPixelRatio();
+          composerTarget = new THREE.WebGLRenderTarget(
+            Math.max(1, Math.floor(width * pr)),
+            Math.max(1, Math.floor(height * pr)),
+            { type: THREE.HalfFloatType }
+          );
+          composer = new EffectComposer(renderer, composerTarget);
+          composer.setPixelRatio(pr);
+          composer.setSize(width, height);
+          composer.addPass(new RenderPass(scene, camera));
+          bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+            0.08,
+            0.22,
+            0.96
+          );
+          composer.addPass(bloomPass);
+          composer.addPass(new OutputPass());
+        }
+
+    // Shared procedural HD textures for smoke, fire, and muzzle flares
     const vfxSmokeTex = createSoftParticleTexture('smoke');
     const vfxFireTex = createSoftParticleTexture('fire');
     const vfxFlareTex = createSoftParticleTexture('flare');
-
-    // Unreal-style HDR Bloom + Filmic Contrast & Subtle Vignette Post-Processing (GPU only)
-    let composer: EffectComposer | null = null;
-    let composerTarget: THREE.WebGLRenderTarget | null = null;
-    let bloomPass: UnrealBloomPass | null = null;
-    let gradePass: ShaderPass | null = null;
-    if (usePostFx) {
-      const pr = renderer.getPixelRatio();
-      composerTarget = new THREE.WebGLRenderTarget(
-        Math.max(1, Math.floor(width * pr)),
-        Math.max(1, Math.floor(height * pr)),
-        { type: THREE.HalfFloatType }
-      );
-      composer = new EffectComposer(renderer, composerTarget);
-      composer.setPixelRatio(pr);
-      composer.setSize(width, height);
-      composer.addPass(new RenderPass(scene, camera));
-
-      bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-        0.08, // Subtle classic GoldSrc muzzle & flash glow without blurry modern wash
-        0.35,
-        0.92
-      );
-      composer.addPass(bloomPass);
-      composer.addPass(new OutputPass());
-
-      const CinematicGradeShader = {
-        uniforms: {
-          tDiffuse: { value: null },
-          uVignette: { value: 0.12 },
-          uContrast: { value: 1.02 },
-        },
-        vertexShader: `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `,
-        fragmentShader: `
-          uniform sampler2D tDiffuse;
-          uniform float uVignette;
-          uniform float uContrast;
-          varying vec2 vUv;
-          void main() {
-            vec4 col = texture2D(tDiffuse, vUv);
-            vec2 centered = vUv - 0.5;
-            float dist = dot(centered, centered);
-            float vig = 1.0 - smoothstep(0.18, 0.72, dist) * uVignette;
-            vec3 graded = (col.rgb - 0.5) * uContrast + 0.5;
-            gl_FragColor = vec4(clamp(graded * vig, 0.0, 1.0), col.a);
-          }
-        `,
-      };
-      gradePass = new ShaderPass(CinematicGradeShader);
-      composer.addPass(gradePass);
-    }
 
     // Planted & Dropped C4 3D meshes
     const plantedC4 = buildPlantedC4Mesh();
@@ -1286,18 +1319,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         team === 'CT'
           ? site === 'A'
             ? [
-                ['Bombsite A', 'A Site Platform', 'A Ramp'],
-                ['Long A', 'Long A Pit', 'A Ramp'],
-                ['Short A / Catwalk', 'CT Ramp A', 'A Site Platform'],
-              ][laneChoice % 3]
+                ['Bombsite A', 'A Site North Cover', 'A Site West Flank'],
+                ['A Entry South', 'A Lower Landing', 'A Bend West'],
+                ['CT Ramp A', 'Connector East', 'Mid Connector Mouth'],
+              ][Math.abs(laneChoice) % 3]
             : [
-                ['Bombsite B', 'B Site'],
-                ['B Doors', 'CT Mid', 'Mid Doors'],
-                ['Upper Tunnels', 'Lower Tunnels', 'B Doors'],
-              ][laneChoice % 3]
+                ['Bombsite B', 'B Platform North', 'B Back Pocket'],
+                ['B CT Door', 'B Lower Door', 'CT Catwalk Mid-B'],
+                ['B Apps North', 'B Apps South', 'Mid Center North'],
+              ][Math.abs(laneChoice) % 3]
           : site === 'A'
-            ? ['Long A', 'Short A / Catwalk', 'A Ramp']
-            : ['Upper Tunnels', 'B Doors', 'Mid Doors'];
+            ? ['A Entry South', 'A Bend West', 'Connector East']
+            : ['B Apps North', 'B Lower Door', 'B Bend East'];
 
       const lanePick = pickNodeByNames(desiredNames, seed);
       if (lanePick !== null) return lanePick;
@@ -1335,68 +1368,147 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           if (lane === 0) {
             return buildMultiStagePath(
               pos,
-              ['A Long Doors', 'Long A'],
+              ['A Lane South Corner', 'A Bend West'],
               siteNodeId,
               routeSeed,
               avoidNodeIds,
-              ['A Long Doors', 'Long A', 'A Ramp']
+              [
+                'T Spawn East Gate',
+                'A Ramp Start',
+                'A Lane South Corner',
+                'Jalur A Corridor S',
+                'Jalur A Corridor N',
+                'A Bend East',
+                'A Bend West',
+                'A Lower Landing',
+                'A Final Ramp',
+                'A Entry South',
+              ]
             );
           }
           if (lane === 1) {
             return buildMultiStagePath(
               pos,
-              ['Top Mid', 'Short A / Catwalk'],
+              ['Mid South Entrance', 'Connector East'],
               siteNodeId,
               routeSeed,
               avoidNodeIds,
-              ['Top Mid', 'Mid', 'Short A / Catwalk']
+              [
+                'T Spawn Mid Gate',
+                'Top Mid Ramp',
+                'Mid South Entrance',
+                'Mid East Lane',
+                'Mid Connector Mouth',
+                'Connector West',
+                'Connector East',
+                'A Lower Landing',
+                'A Final Ramp',
+                'A Entry South',
+              ]
             );
           }
           return buildMultiStagePath(
             pos,
-            ['Mid Doors', 'CT Ramp A'],
+            ['Mid Catwalk Landing', 'CT Spawn Center'],
             siteNodeId,
             routeSeed,
             avoidNodeIds,
-            ['Mid', 'Mid Doors', 'CT Spawn', 'CT Ramp A']
+            [
+              'T Spawn Mid Gate',
+              'Top Mid Ramp',
+              'Mid South Entrance',
+              'Mid West Lane',
+              'Mid Center North',
+              'Mid Catwalk Ramp',
+              'Mid Catwalk Landing',
+              'CT Catwalk Corridor',
+              'CT Catwalk Mid-B',
+              'CT Spawn West',
+              'CT Spawn Center',
+              'CT Spawn East',
+              'CT Ramp A',
+              'A CT Door',
+            ]
           );
         } else {
           if (lane === 0) {
             return buildMultiStagePath(
               pos,
-              ['Outside Tunnels', 'Upper Tunnels'],
+              ['B Lane South Corner', 'B Apps South'],
               siteNodeId,
               routeSeed,
               avoidNodeIds,
-              ['Outside Tunnels', 'Upper Tunnels', 'B Site']
+              [
+                'T Spawn West Gate',
+                'B Ramp Start',
+                'B Lane South Corner',
+                'Jalur B Corridor S',
+                'Jalur B Corridor N',
+                'B Bend West',
+                'B Bend East',
+                'B Apps Ramp Base',
+                'B Apps Ramp Top',
+                'B Apps South',
+                'B Apps North',
+                'B Exit Ramp',
+                'B Entry',
+              ]
             );
           }
           if (lane === 1) {
             return buildMultiStagePath(
               pos,
-              ['Lower Tunnels', 'Mid Doors'],
+              ['Mid Center North', 'CT Catwalk Mid-B'],
               siteNodeId,
               routeSeed,
               avoidNodeIds,
-              ['Lower Tunnels', 'Mid Doors', 'CT Mid', 'B Doors']
+              [
+                'T Spawn Mid Gate',
+                'Top Mid Ramp',
+                'Mid South Entrance',
+                'Mid West Lane',
+                'Mid Center North',
+                'Mid Catwalk Ramp',
+                'Mid Catwalk Landing',
+                'CT Catwalk Corridor',
+                'CT Catwalk Mid-B',
+                'B Lower Door',
+              ]
             );
           }
           return buildMultiStagePath(
             pos,
-            ['Top Mid', 'CT Mid'],
+            ['Mid Catwalk Landing', 'CT Spawn West'],
             siteNodeId,
             routeSeed,
             avoidNodeIds,
-            ['Top Mid', 'Mid', 'Mid Doors', 'CT Mid', 'B Doors']
+            [
+              'T Spawn Mid Gate',
+              'Top Mid Ramp',
+              'Mid South Entrance',
+              'Mid West Lane',
+              'Mid Center North',
+              'Mid Catwalk Ramp',
+              'Mid Catwalk Landing',
+              'CT Catwalk Corridor',
+              'CT Catwalk Mid-B',
+              'CT Spawn West',
+              'B CT Door',
+            ]
           );
         }
       }
 
-      // CT wide defense & forward flank control
+      // CT balanced site anchor, forward S-bend control, and Mid/Connector rotation
       const holdGoal = pickHoldNodeId(team, role, site, laneChoice, routeSeed);
+      const preferCtNames =
+        site === 'A'
+          ? ['CT Spawn East', 'CT Ramp A', 'A CT Door', 'A Site North Cover', 'Connector East']
+          : ['CT Spawn West', 'B CT Door', 'CT Catwalk Mid-B', 'B Lower Door', 'B Platform North'];
       return findNavPath(pos, holdGoal, builtMap.navNodes, {
         jitterSeed: routeSeed,
         avoidNodeIds,
+        preferLaneNames: preferCtNames,
       });
     };
 
@@ -1419,6 +1531,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         spawnZ
       );
       model.group.position.copy(pos);
+      model.setHeadlampEnabled(isNightMap);
       scene.add(model.group);
 
       const roles: BotRole[] =
@@ -1531,6 +1644,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           model.bodyHitbox.userData = { remotePlayerId: m.id, part: 'body' };
           model.group.position.copy(initPos);
           model.group.rotation.y = (m.yaw ?? 0) + Math.PI;
+          model.setHeadlampEnabled(isNightMap && m.alive);
           scene.add(model.group);
           rp = {
             id: m.id,
@@ -1628,13 +1742,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const magGroup3d = new THREE.Group();
       const bodyMat = new THREE.MeshStandardMaterial({
         color: isDeagle ? 0x3b424d : 0x26292e,
-        metalness: 0.85,
-        roughness: 0.3,
+        roughness: 0.36,
+        metalness: 0.78,
       });
       const padMat = new THREE.MeshStandardMaterial({
         color: 0x15171b,
-        metalness: 0.25,
-        roughness: 0.72,
+        roughness: 0.68,
+        metalness: 0.12,
       });
       const bodyGeo = isDeagle
         ? new THREE.BoxGeometry(0.024, 0.115, 0.044)
@@ -1849,6 +1963,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         b.yaw = roundYaw;
         b.targetYaw = roundYaw;
         b.model.group.visible = true;
+        b.model.setHeadlampEnabled(isNightMap);
         b.model.group.position.copy(b.pos);
         b.model.group.rotation.y = roundYaw;
         b.model.group.scale.y = 1;
@@ -1944,6 +2059,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
     if (spectatorActive) {
       triggerRadio('Mode Spectator Aktif — Terbang & Tembus Tembok (V keluar)');
+    } else if (isNightMap) {
+      triggerRadio(
+        matchConfig.gameMode === 'bomb' && matchConfig.team === 'T' && bombCarrierName
+          ? playerState.hasC4
+            ? 'DUST LINE MALAM: Senter kepala aktif (L) · Kamu membawa C4!'
+            : `DUST LINE MALAM: Senter kepala aktif (L) · C4 dibawa ${bombCarrierName}`
+          : 'DUST LINE MALAM: Tanpa lampu peta — gunakan senter kepala (L)!'
+      );
     } else if (matchConfig.gameMode === 'bomb' && matchConfig.team === 'T' && bombCarrierName) {
       triggerRadio(
         playerState.hasC4
@@ -2064,6 +2187,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         bot.respawnTimer = 3.2;
         bot.deaths += 1;
         bot.model.group.visible = false;
+        bot.model.setHeadlampEnabled(false);
         if (activeDefusingBotId === bot.id) {
           activeDefusingBotId = null;
           botDefuseProgress = 0;
@@ -2540,6 +2664,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (e.code === 'Digit0' || e.code === 'KeyF') inputRef.current.switchSlotQueued = 'bomb';
       if (e.code === 'KeyV') {
         inputRef.current.toggleSpectatorQueued = true;
+      }
+      if (e.code === 'KeyL') {
+        inputRef.current.flashlightToggleQueued = true;
       }
       if (e.code === 'KeyB') setShowBuyMenu((prev) => !prev);
       if (e.code === 'Tab') {
@@ -3429,12 +3556,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         soundEngine.playUiClick();
       }
 
+      if (inputRef.current.flashlightToggleQueued) {
+        inputRef.current.flashlightToggleQueued = false;
+        if (playerState.alive || spectatorActive) {
+          playerFlashlightOn = !playerFlashlightOn;
+          soundEngine.playFlashlightClick(playerFlashlightOn);
+        }
+      }
+
       if (inputRef.current.restartMatchQueued) {
         inputRef.current.restartMatchQueued = false;
         if (isMp) {
           if (isMpHost) mpClient.send({ type: 'mp:restart_match' });
         } else {
-          resetFullMatch();
+          const mapSwitched = restartSinglePlayerRef.current?.() ?? false;
+          if (!mapSwitched) {
+            resetFullMatch();
+          }
         }
       }
 
@@ -4261,13 +4399,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
 
         // Smooth interpolation for remote multiplayer players & outbound player sync
-        if (isMp) {
+          if (isMp) {
           remotePlayers.forEach((rp) => {
             if (!rp.alive) {
               rp.model.group.visible = false;
+              rp.model.setHeadlampEnabled(false);
               return;
             }
             rp.model.group.visible = true;
+            rp.model.setHeadlampEnabled(isNightMap);
             const moveDelta = rp.pos.distanceTo(rp.targetPos);
             rp.pos.lerp(rp.targetPos, Math.min(1, dt * 16));
             rp.yaw = lerpAngle(rp.yaw, rp.targetYaw, dt * 18);
@@ -4354,6 +4494,57 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           });
           if (valid.length === 0) return Math.floor(Math.random() * builtMap.navNodes.length);
           return valid[Math.floor(Math.random() * valid.length)].id;
+        };
+
+        const canBotShortcutTo = (fromPos: THREE.Vector3, toPos: THREE.Vector3): boolean => {
+          const dx = toPos.x - fromPos.x;
+          const dz = toPos.z - fromPos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.05) return true;
+          if (dist > 4.6 || Math.abs(toPos.y - fromPos.y) > 1.15) return false;
+
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const px = -nz * 0.44;
+          const pz = nx * 0.44;
+
+          const steps = Math.max(2, Math.ceil(dist / 0.45));
+          let prevY = builtMap.getFloorHeightAt(fromPos.x, fromPos.z, fromPos.y);
+          for (let s = 1; s <= steps; s++) {
+            const t = s / steps;
+            const sx = fromPos.x + dx * t;
+            const sz = fromPos.z + dz * t;
+            const fh = builtMap.getFloorHeightAt(sx, sz, prevY);
+            if (Math.abs(fh - prevY) > 0.34) return false;
+            if (collidesWithLevel(sx, fh, sz, 0.44, 1.72, builtMap, 0.24)) return false;
+            prevY = fh;
+          }
+
+          if (
+            !hasLineOfSight(
+              _v1.set(fromPos.x, fromPos.y + 0.55, fromPos.z),
+              _v2.set(toPos.x, toPos.y + 0.55, toPos.z),
+              true
+            ) ||
+            !hasLineOfSight(
+              _v1.set(fromPos.x, fromPos.y + 1.25, fromPos.z),
+              _v2.set(toPos.x, toPos.y + 1.25, toPos.z),
+              true
+            ) ||
+            !hasLineOfSight(
+              _v1.set(fromPos.x + px, fromPos.y + 0.85, fromPos.z + pz),
+              _v2.set(toPos.x + px, toPos.y + 0.85, toPos.z + pz),
+              true
+            ) ||
+            !hasLineOfSight(
+              _v1.set(fromPos.x - px, fromPos.y + 0.85, fromPos.z - pz),
+              _v2.set(toPos.x - px, toPos.y + 0.85, toPos.z - pz),
+              true
+            )
+          ) {
+            return false;
+          }
+          return true;
         };
 
         const moveBotAlong = (bot: BotActor, moveX: number, moveZ: number): boolean => {
@@ -4452,12 +4643,43 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         };
 
         const alertAllies = (sender: BotActor, enemyPos: THREE.Vector3, msg: string) => {
+          const spottedNode =
+            builtMap.navNodes[findNearestNodeId(enemyPos, builtMap.navNodes)];
+          const isSiteAlert =
+            spottedNode && (spottedNode.zone === 'A' || spottedNode.zone === 'B');
+
           for (let k = 0; k < bots.length; k++) {
             const ally = bots[k];
             if (!ally.alive || ally.team !== sender.team || ally.id === sender.id) continue;
-            if (ally.pos.distanceTo(sender.pos) < 30) {
+            const dAlly = ally.pos.distanceTo(sender.pos);
+            if (dAlly < 32) {
               ally.lastKnownEnemyPos.copy(enemyPos);
-              ally.enemyMemoryTimer = 4.2;
+              ally.enemyMemoryTimer = 4.4;
+            }
+            // Live competitive rotation: off-site CT defenders rotate promptly when a site push is spotted
+            if (
+              matchConfig.gameMode === 'bomb' &&
+              sender.team === 'CT' &&
+              isSiteAlert &&
+              spottedNode &&
+              (spottedNode.zone === 'A' || spottedNode.zone === 'B') &&
+              bombState !== 'planted' &&
+              ally.targetSiteChoice !== spottedNode.zone &&
+              (ally.state === 'advance' || ally.state === 'hold_angle') &&
+              ally.role !== 'anchor'
+            ) {
+              ally.targetSiteChoice = spottedNode.zone;
+              ally.holdTimer = 0;
+              ally.laneChoice = (ally.laneChoice + 1) % 3;
+              ally.pathQueue = computeBotTacticalPath(
+                ally.pos,
+                'CT',
+                ally.role,
+                spottedNode.zone,
+                ally.laneChoice,
+                ally.routeSeed,
+                botStuckMap.get(ally.id)?.avoidNodeIds
+              );
             }
           }
           if (sender.team === matchConfig.team && sender.calloutCooldown <= 0) {
@@ -4521,6 +4743,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   const randNode = pickClearRandomNodeId(bot.pos);
                   bot.pathQueue = findNavPath(bot.pos, randNode, builtMap.navNodes);
                   bot.model.group.visible = true;
+                  bot.model.setHeadlampEnabled(isNightMap);
                   bot.model.group.position.copy(bot.pos);
                   bot.model.group.scale.y = 1;
                 }
@@ -5059,19 +5282,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                   );
                 }
 
-                // Look-ahead node smoothing so bots glide around corners cleanly
+                // Hardened look-ahead node smoothing with floor continuity + shoulder clearance
                 if (bot.pathQueue.length > 1) {
                   const nextObj = builtMap.navNodes[bot.pathQueue[1]];
-                  if (
-                    nextObj &&
-                    Math.abs(nextObj.pos.y - bot.pos.y) < 1.3 &&
-                    Math.hypot(nextObj.pos.x - bot.pos.x, nextObj.pos.z - bot.pos.z) < 4.2 &&
-                    hasLineOfSight(
-                      _v1.set(bot.pos.x, bot.pos.y + 1.15, bot.pos.z),
-                      _v2.set(nextObj.pos.x, nextObj.pos.y + 1.15, nextObj.pos.z),
-                      true
-                    )
-                  ) {
+                  if (nextObj && canBotShortcutTo(bot.pos, nextObj.pos)) {
                     bot.pathQueue.shift();
                   }
                 }
@@ -5088,8 +5302,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const dx = dest.x - bot.pos.x;
                 const dz = dest.z - bot.pos.z;
                 const dist = Math.hypot(dx, dz);
+                const arrivalRadius = bot.pathQueue.length > 1 ? 1.55 : 1.85;
 
-                if (dist < 1.85) {
+                let tracker = botStuckMap.get(bot.id);
+                const trackerTimer = tracker ? tracker.timer : 0;
+
+                if (dist < arrivalRadius || (dist < arrivalRadius + 0.7 && trackerTimer > 0.35)) {
                   bot.pathQueue.shift();
                   if (
                     bot.pathQueue.length === 0 &&
@@ -5552,6 +5770,65 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
       }
 
+      // Update Player Head-Mounted Flashlight & Pooled Nearest Soldier Headlamp
+      const playerLampActive = (playerState.alive || spectatorActive) && playerFlashlightOn;
+      const targetSpotIntensity = playerLampActive ? (isNightMap ? 46 : 16) : 0;
+      const targetSpillIntensity = playerLampActive ? (isNightMap ? 1.1 : 0.32) : 0;
+      headlampSpot.intensity = THREE.MathUtils.damp(headlampSpot.intensity, targetSpotIntensity, 28, dt);
+      headlampSpill.intensity = THREE.MathUtils.damp(headlampSpill.intensity, targetSpillIntensity, 28, dt);
+      headlampSpot.castShadow = useShadows && headlampSpot.intensity > 0.5;
+
+      if (pooledSoldierHeadlamp) {
+        let bestBotX = 0;
+        let bestBotY = 0;
+        let bestBotZ = 0;
+        let bestBotYaw = 0;
+        let bestDistSq = 24 * 24;
+        let foundNear = false;
+        const camX = camera.position.x;
+        const camZ = camera.position.z;
+
+        for (let i = 0; i < bots.length; i++) {
+          const b = bots[i];
+          if (!b.alive) continue;
+          const dx = b.pos.x - camX;
+          const dz = b.pos.z - camZ;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestBotX = b.pos.x;
+            bestBotY = b.pos.y + (b.crouching ? 1.24 : 1.72);
+            bestBotZ = b.pos.z;
+            bestBotYaw = b.yaw;
+            foundNear = true;
+          }
+        }
+        remotePlayers.forEach((rp) => {
+          if (!rp.alive) return;
+          const dx = rp.pos.x - camX;
+          const dz = rp.pos.z - camZ;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestBotX = rp.pos.x;
+            bestBotY = rp.pos.y + (rp.crouching ? 1.24 : 1.72);
+            bestBotZ = rp.pos.z;
+            bestBotYaw = rp.yaw + Math.PI;
+            foundNear = true;
+          }
+        });
+
+        if (foundNear) {
+          const fwdX = Math.sin(bestBotYaw);
+          const fwdZ = Math.cos(bestBotYaw);
+          pooledSoldierHeadlamp.position.set(bestBotX + fwdX * 0.22, bestBotY, bestBotZ + fwdZ * 0.22);
+          pooledSoldierHeadlamp.target.position.set(bestBotX + fwdX * 14, bestBotY - 1.2, bestBotZ + fwdZ * 14);
+          pooledSoldierHeadlamp.intensity = 22 * THREE.MathUtils.clamp(1 - Math.sqrt(bestDistSq) / 26, 0.2, 1);
+        } else {
+          pooledSoldierHeadlamp.intensity = 0;
+        }
+      }
+
       hudSyncTimer += dt;
       if (hudSyncTimer >= 0.065) {
         hudSyncTimer = 0;
@@ -5681,6 +5958,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           isSpectating: spectatorActive,
           spectatorFast,
           respawnInSec: Math.max(0, Math.ceil(playerState.respawnTimer)),
+          flashlightOn: playerFlashlightOn,
           matchWinner,
         });
       }
@@ -5708,7 +5986,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         composer.setSize(w, h);
       }
       if (bloomPass) {
-        bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+        bloomPass.setSize(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
       }
     };
 
@@ -5746,11 +6024,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           vfxFireTex.dispose();
           vfxFlareTex.dispose();
           bloomPass?.dispose();
-          gradePass?.dispose();
           composerTarget?.dispose();
           composer?.dispose();
+          envRT.dispose();
           builtMap.dispose();
-          envTex.dispose();
           renderer.dispose();
           if (renderer.domElement.parentNode === container) {
             container.removeChild(renderer.domElement);
@@ -5772,7 +6049,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         cleanupInner();
       } else {
         earlyBuiltMap?.dispose();
-        earlyEnvTex?.dispose();
         earlyRenderer?.dispose();
         if (earlyRenderer?.domElement.parentNode === container) {
           container.removeChild(earlyRenderer.domElement);
@@ -6368,6 +6644,28 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               )}
             </button>
 
+          {(isNightMap || hud.flashlightOn) && (
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={() => {
+                inputRef.current.flashlightToggleQueued = true;
+              }}
+              className={`flex items-center gap-1 rounded-lg border font-bold backdrop-blur-md transition active:scale-95 ${
+                isTouchUI ? 'min-h-[40px] px-2.5 py-1.5 text-xs' : 'min-h-[34px] px-2.5 py-1 text-xs'
+              } ${
+                hud.flashlightOn
+                  ? 'border-amber-300/80 bg-amber-400/25 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
+                  : 'border-white/20 bg-slate-950/75 text-stone-300 hover:bg-slate-900/90'
+              }`}
+              title="Senter Kepala On/Off (L)"
+            >
+              <Flashlight className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">{hud.flashlightOn ? 'SENTER ON' : 'SENTER OFF'}</span>
+            </button>
+          )}
           <button
             type="button"
             onTouchStart={(e) => {
@@ -6435,7 +6733,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         <div className="pointer-events-none fixed bottom-16 left-1/2 z-20 -translate-x-1/2 rounded bg-[#10151c]/75 px-3 py-1 text-center text-[11px] text-stone-300">
           {hud.isSpectating
             ? 'Klik layar untuk lihat · WASD Terbang · Space/C Naik/Turun · V Keluar'
-            : 'Klik layar untuk bidik · WASD Gerak · C/Shift Jongkok · R Reload · B Beli · Tab Skor'}
+            : isNightMap
+              ? 'Klik layar untuk bidik · WASD Gerak · L Senter · R Reload · B Beli · Tab Skor'
+              : 'Klik layar untuk bidik · WASD Gerak · C/Shift Jongkok · R Reload · B Beli · Tab Skor'}
         </div>
       )}
 

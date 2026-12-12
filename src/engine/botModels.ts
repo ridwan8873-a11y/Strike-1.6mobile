@@ -9,50 +9,155 @@ export interface BuiltBotModel {
   muzzleFlash: THREE.Mesh;
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
+  setHeadlampEnabled: (enabled: boolean) => void;
   dispose: () => void;
 }
 
-function createKnitTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#bbb';
-  g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#8a8a8a';
-  for (let x = 0; x < 128; x += 4) {
-    g.fillRect(x, 0, 2, 128);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+interface FabricPBRSet {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
 }
 
-function createCamoTexture(cs: [string, string, string]): THREE.CanvasTexture {
+function makeHdTex(
+  drawFn: (ctx: CanvasRenderingContext2D, bumpCtx: CanvasRenderingContext2D, size: number) => void,
+  size = 512
+): FabricPBRSet {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = size;
+  c.height = size;
   const g = c.getContext('2d')!;
-  g.fillStyle = cs[0];
-  g.fillRect(0, 0, 128, 128);
-  let s = 7;
-  const rnd = () => {
-    s = (s * 16807) % 2147483647;
-    return s / 2147483647;
-  };
-  for (let i = 0; i < 46; i++) {
-    g.fillStyle = cs[1 + (i % 2)];
-    g.beginPath();
-    g.ellipse(rnd() * 128, rnd() * 128, 6 + rnd() * 14, 4 + rnd() * 9, rnd() * 3, 0, Math.PI * 2);
-    g.fill();
+
+  const b = document.createElement('canvas');
+  b.width = size;
+  b.height = size;
+  const bg = b.getContext('2d')!;
+  bg.fillStyle = 'rgb(128,128,128)';
+  bg.fillRect(0, 0, size, size);
+
+  drawFn(g, bg, size);
+
+  // Add subtle high-frequency tactical fabric weave across both albedo & bump
+  g.fillStyle = 'rgba(255,255,255,0.03)';
+  bg.fillStyle = 'rgba(180,180,180,0.16)';
+  for (let i = 0; i < size; i += 4) {
+    g.fillRect(0, i, size, 1);
+    bg.fillRect(0, i, size, 1);
+    g.fillRect(i, 0, 1, size);
+    bg.fillRect(i, 0, 1, size);
   }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.RepeatWrapping;
-  t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(b);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = 4;
+
+  return { map, bumpMap };
+}
+
+function createKnitTexture(): FabricPBRSet {
+  return makeHdTex((g, bg, s) => {
+    g.fillStyle = '#8b6a52';
+    g.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 10) {
+      g.fillStyle = x % 20 === 0 ? '#694e3b' : '#9c7a60';
+      g.fillRect(x, 0, 6, s);
+      bg.fillStyle = x % 20 === 0 ? 'rgb(96,96,96)' : 'rgb(168,168,168)';
+      bg.fillRect(x, 0, 6, s);
+    }
+    for (let y = 0; y < s; y += 14) {
+      g.fillStyle = 'rgba(0,0,0,0.12)';
+      g.fillRect(0, y, s, 4);
+      bg.fillStyle = 'rgb(84,84,84)';
+      bg.fillRect(0, y, s, 4);
+    }
+  });
+}
+
+function createCamoTexture(cs: [string, string, string]): FabricPBRSet {
+  return makeHdTex((g, bg, s) => {
+    g.fillStyle = cs[0];
+    g.fillRect(0, 0, s, s);
+    let seed = 17;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let i = 0; i < 140; i++) {
+      g.fillStyle = cs[1 + (i % 2)];
+      const x = rnd() * s;
+      const y = rnd() * s;
+      const rx = 18 + rnd() * 44;
+      const ry = 10 + rnd() * 26;
+      g.beginPath();
+      g.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+      g.fill();
+    }
+    // BDU pocket & reinforced knee/seam stitches
+    g.strokeStyle = 'rgba(0,0,0,0.22)';
+    g.lineWidth = 4;
+    bg.strokeStyle = 'rgb(70,70,70)';
+    bg.lineWidth = 5;
+    for (let y = 64; y < s; y += 128) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(s, y);
+      g.stroke();
+      bg.beginPath();
+      bg.moveTo(0, y);
+      bg.lineTo(s, y);
+      bg.stroke();
+    }
+  });
+}
+
+function createVestTexture(baseHex: string, pocketHex: string): FabricPBRSet {
+  return makeHdTex((g, bg, s) => {
+    g.fillStyle = baseHex;
+    g.fillRect(0, 0, s, s);
+    for (let y = 16; y < s; y += 56) {
+      for (let x = 16; x < s; x += 56) {
+        g.fillStyle = pocketHex;
+        g.fillRect(x, y, 42, 46);
+        g.fillStyle = 'rgba(255,255,255,0.08)';
+        g.fillRect(x + 2, y + 2, 38, 6);
+        g.fillStyle = 'rgba(0,0,0,0.42)';
+        g.fillRect(x, y + 14, 42, 5);
+
+        bg.fillStyle = 'rgb(184,184,184)';
+        bg.fillRect(x, y, 42, 46);
+        bg.fillStyle = 'rgb(64,64,64)';
+        bg.fillRect(x, y + 14, 42, 5);
+      }
+    }
+  });
+}
+
+function createHeadlampBeamTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0.0, 'rgba(255, 246, 214, 0.92)');
+  grad.addColorStop(0.18, 'rgba(255, 238, 194, 0.42)');
+  grad.addColorStop(0.62, 'rgba(245, 224, 178, 0.12)');
+  grad.addColorStop(1.0, 'rgba(245, 224, 178, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export function buildBotModel(team: TeamId, botId: string): BuiltBotModel {
@@ -67,7 +172,7 @@ export function buildBotModel(team: TeamId, botId: string): BuiltBotModel {
 
   const flashMat = new THREE.MeshBasicMaterial({
     map: flareTex,
-    color: 0xffca28,
+    color: 0xffc83d,
     transparent: true,
     opacity: 0.96,
     blending: THREE.AdditiveBlending,
@@ -83,382 +188,357 @@ export function buildBotModel(team: TeamId, botId: string): BuiltBotModel {
     geometries.push(g);
     return g;
   };
-
   const trackMat = <T extends THREE.Material>(m: T): T => {
     materials.push(m);
     return m;
   };
 
-  const addPart = (
-    geo: THREE.BufferGeometry,
+  const trackPBR = (set: FabricPBRSet) => {
+    textures.push(set.map, set.bumpMap);
+    return set;
+  };
+
+  const ClothMat = (color: number, opts: THREE.MeshStandardMaterialParameters = {}) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.84,
+        metalness: 0.04,
+        bumpScale: 0.012,
+        ...opts,
+      })
+    );
+
+  const GearMat = (color: number, roughness = 0.62, metalness = 0.14) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness,
+        metalness,
+      })
+    );
+
+  const MetalMat = (color: number, roughness = 0.34, metalness = 0.82) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness,
+        metalness,
+      })
+    );
+
+  const B = (
+    w: number,
+    h: number,
+    d: number,
     mat: THREE.Material,
-    sx: number,
-    sy: number,
-    sz: number,
     x: number,
     y: number,
     z: number,
     parent: THREE.Object3D
   ): THREE.Mesh => {
-    const o = new THREE.Mesh(geo, mat);
-    o.scale.set(sx, sy, sz);
-    o.position.set(x, y, z);
-    o.castShadow = true;
-    o.receiveShadow = true;
-    parent.add(o);
-    return o;
+    const m = new THREE.Mesh(boxGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
   };
+
+  const C = (
+    radiusTop: number,
+    radiusBot: number,
+    height: number,
+    mat: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+    parent: THREE.Object3D,
+    segs = 14
+  ): THREE.Mesh => {
+    const m = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(radiusTop, radiusBot, height, segs)), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+
+  // High-detail smooth character meshes (14-16 radial segments, smooth PBR normals)
+  const barrelCylGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 12));
+  const headSkullGeo = trackGeo(new THREE.SphereGeometry(0.128, 16, 14));
+  const helmetDomeGeo = trackGeo(new THREE.SphereGeometry(0.144, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56));
+  const rimGeo = trackGeo(new THREE.CylinderGeometry(0.148, 0.154, 0.044, 18));
+
+  const gunMetalMat = MetalMat(0x282d36, 0.32, 0.84);
+  const darkMetalMat = MetalMat(0x1a1d24, 0.42, 0.72);
+  const woodMat = GearMat(0x6e3d1e, 0.64, 0.05);
+  const bootMat = GearMat(0x1e1a17, 0.56, 0.12);
+  const beltMat = GearMat(0x191a1d, 0.52, 0.16);
+  const gloveMat = GearMat(0x1e2024, 0.66, 0.08);
+  const skinMat = GearMat(0xdca883, 0.68, 0.02);
 
   let leftLeg: THREE.Object3D;
   let rightLeg: THREE.Object3D;
   let muzzleFlash: THREE.Mesh;
+  let headlampBeamGroup: THREE.Group | null = null;
+
+  const attachHeadlamp = (headParent: THREE.Group, isHelmed: boolean) => {
+    const strapMat = GearMat(0x181b20, 0.85, 0.08);
+    const bezelMat = MetalMat(0x2a313c, 0.34, 0.78);
+    const emitterMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff5db,
+        emissive: 0xffe8b0,
+        emissiveIntensity: 3.2,
+        roughness: 0.15,
+        metalness: 0.1,
+      })
+    );
+    const beamTex = createHeadlampBeamTexture();
+    textures.push(beamTex);
+    const beamMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: 0xfff0c8,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+
+    const mountY = isHelmed ? 0.118 : 0.098;
+    const mountZ = isHelmed ? 0.142 : 0.122;
+
+    // Headband strap + headlamp chassis stay on soldier head cleanly
+    B(isHelmed ? 0.285 : 0.25, 0.028, isHelmed ? 0.278 : 0.242, strapMat, 0, mountY, -0.005, headParent);
+    B(0.088, 0.044, 0.046, bezelMat, 0, mountY, mountZ, headParent);
+    B(0.068, 0.032, 0.012, bezelMat, 0, mountY, mountZ + 0.022, headParent);
+
+    // Toggleable lit lens & soft volumetric cone beam (only shown at night while alive)
+    const beamRoot = new THREE.Group();
+    beamRoot.position.set(0, mountY, mountZ + 0.028);
+    beamRoot.visible = false;
+    headParent.add(beamRoot);
+
+    const ledMesh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.008, 12)), emitterMat);
+    ledMesh.rotation.x = Math.PI / 2;
+    beamRoot.add(ledMesh);
+
+    const coneLen = 4.6;
+    const coneGeo = trackGeo(new THREE.CylinderGeometry(0.028, 0.92, coneLen, 16, 1, true));
+    const coneMesh = new THREE.Mesh(coneGeo, beamMat);
+    // Cylinder top (small radius) sits at emitter z=0; bottom (wide radius) projects along +Z and tilts slightly downward
+    coneMesh.position.set(0, -0.12, coneLen * 0.5);
+    coneMesh.rotation.x = -Math.PI / 2 + 0.055;
+    beamRoot.add(coneMesh);
+
+    headlampBeamGroup = beamRoot;
+  };
 
   if (!isCT) {
-    // =========================================================================
-    // CHIBI T (CS 1.6 style): knitted brown balaclava, fierce cute eyes,
-    // black vest + khaki tee + camo shorts, scaled to ~1.84m world height.
-    // =========================================================================
-    const visualRoot = new THREE.Group();
-    visualRoot.scale.setScalar(1.84 / 4.13);
-    group.add(visualRoot);
-
-    const sphereGeo = trackGeo(new THREE.SphereGeometry(1, 14, 10));
-    const cylGeo = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 10));
-    const knit = createKnitTexture();
-    const camo = createCamoTexture(['#6b6a45', '#8c8559', '#4b4a30']);
-    textures.push(knit, camo);
-
-    const TMat = (c: number, opts: THREE.MeshStandardMaterialParameters = {}) =>
-      trackMat(
-        new THREE.MeshStandardMaterial({
-          color: c,
-          roughness: 0.86,
-          metalness: 0.03,
-          flatShading: true,
-          ...opts,
-        })
-      );
+    const knitTex = trackPBR(createKnitTexture());
+    const camoTex = trackPBR(createCamoTexture(['#5d5b3e', '#7b744e', '#3f3e29']));
+    const vestTex = trackPBR(createVestTexture('#26282c', '#363a42'));
 
     const mk = {
-      mask: TMat(0x8a6a55, { map: knit }),
-      skin: TMat(0xf2b68e, { roughness: 0.78 }),
-      shirt: TMat(0xb5b58f),
-      vest: TMat(0x2b2b2e),
-      pouch: TMat(0x38383d),
-      camo: TMat(0xffffff, { map: camo }),
-      blk: TMat(0x151515),
-      boot: TMat(0x24201c),
-      white: TMat(0xffffff, { roughness: 0.35 }),
-      buckle: TMat(0xc8c8cc, { metalness: 0.5, roughness: 0.4 }),
-      blush: TMat(0xff8f9a, { roughness: 0.7 }),
-      wood: TMat(0x824420, { roughness: 0.72 }),
-      gun: TMat(0x25282e, { metalness: 0.38, roughness: 0.52 }),
+      mask: ClothMat(0xffffff, { map: knitTex.map, bumpMap: knitTex.bumpMap, roughness: 0.9 }),
+      shirt: ClothMat(0x9f9a74, { roughness: 0.86 }),
+      shirtDark: ClothMat(0x7c7857, { roughness: 0.86 }),
+      vest: ClothMat(0xffffff, { map: vestTex.map, bumpMap: vestTex.bumpMap, roughness: 0.72 }),
+      pouch: GearMat(0x32343a, 0.74, 0.08),
+      pants: ClothMat(0xffffff, { map: camoTex.map, bumpMap: camoTex.bumpMap, roughness: 0.88 }),
+      buckle: MetalMat(0xa1a7b0, 0.28, 0.86),
+      brow: GearMat(0x2a1d15, 0.8, 0.02),
+      eyeWhite: GearMat(0xe5dfd5, 0.3, 0.02),
+      eyePupil: GearMat(0x161412, 0.2, 0.05),
     };
 
-    const B = (
-      w: number,
-      h: number,
-      d: number,
-      m: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      par: THREE.Object3D
-    ) => addPart(boxGeo, m, w, h, d, x, y, z, par);
-
-    const E = (
-      a: number,
-      b: number,
-      c: number,
-      m: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      par: THREE.Object3D
-    ) => addPart(sphereGeo, m, a, b, c, x, y, z, par);
-
-    const body = new THREE.Group();
-    body.scale.set(1.35, 1.2, 1.3);
-    visualRoot.add(body);
-
-    // Legs + boots (hip-pivoted for walk cycle)
     const buildTLeg = (side: -1 | 1) => {
       const g = new THREE.Group();
-      g.position.set(side * 0.3, 0.85, 0);
-      body.add(g);
-      B(0.44, 0.55, 0.5, mk.camo, 0, -0.2, 0, g);
-      B(0.46, 0.34, 0.72, mk.boot, 0, -0.68, 0.12, g);
-      B(0.44, 0.12, 0.54, mk.blk, 0, -0.46, 0.02, g);
+      g.position.set(side * 0.115, 0.88, 0);
+      group.add(g);
+      C(0.094, 0.084, 0.42, mk.pants, 0, -0.21, 0, g, 14);
+      B(0.032, 0.16, 0.12, mk.shirtDark, side * 0.088, -0.22, 0.01, g);
+      C(0.082, 0.072, 0.34, mk.pants, 0, -0.58, 0, g, 14);
+      B(0.16, 0.15, 0.255, bootMat, 0, -0.805, 0.04, g);
       return g;
     };
     leftLeg = buildTLeg(-1);
     rightLeg = buildTLeg(1);
 
-    // Hips + belt + buckle
-    B(1.1, 0.4, 0.6, mk.camo, 0, 1.0, 0, body);
-    B(1.14, 0.13, 0.64, mk.blk, 0, 1.22, 0, body);
-    B(0.2, 0.12, 0.05, mk.buckle, 0, 1.22, 0.33, body);
+    B(0.39, 0.16, 0.23, mk.pants, 0, 0.92, 0, group);
+    B(0.41, 0.065, 0.25, beltMat, 0, 1.00, 0, group);
+    B(0.07, 0.06, 0.025, mk.buckle, 0, 1.00, 0.13, group);
 
-    // Torso: khaki shirt + black tactical vest + pouches
-    B(1.0, 0.8, 0.56, mk.shirt, 0, 1.6, 0, body);
-    B(1.0, 0.62, 0.64, mk.vest, 0, 1.55, 0, body);
-    ([-1, 1] as const).forEach((s) => {
-      [1.42, 1.64].forEach((py) => B(0.3, 0.2, 0.1, mk.pouch, s * 0.25, py, 0.36, body));
+    B(0.42, 0.46, 0.24, mk.shirt, 0, 1.24, 0, group);
+    B(0.44, 0.38, 0.265, mk.vest, 0, 1.23, 0, group);
+    B(0.08, 0.04, 0.26, beltMat, -0.13, 1.44, 0, group);
+    B(0.08, 0.04, 0.26, beltMat, 0.13, 1.44, 0, group);
+    ([-1, 0, 1] as const).forEach((i) => {
+      B(0.095, 0.13, 0.055, mk.pouch, i * 0.115, 1.15, 0.15, group);
     });
-    B(0.12, 0.62, 0.66, mk.pouch, -0.35, 1.55, 0, body);
-    B(0.12, 0.62, 0.66, mk.pouch, 0.35, 1.55, 0, body);
+    C(0.068, 0.074, 0.10, mk.mask, 0, 1.49, 0, group, 14);
 
-    // Arms + cute stylized AK-47 held forward (+Z)
+    const head = new THREE.Group();
+    head.position.set(0, 1.64, 0.01);
+    group.add(head);
+
+    const skull = new THREE.Mesh(headSkullGeo, mk.mask);
+    skull.scale.set(0.95, 1.08, 1.02);
+    skull.castShadow = true;
+    skull.receiveShadow = true;
+    head.add(skull);
+    B(0.175, 0.065, 0.045, skinMat, 0, 0.015, 0.102, head);
+    ([-1, 1] as const).forEach((s) => {
+      B(0.044, 0.022, 0.015, mk.eyeWhite, s * 0.042, 0.014, 0.122, head);
+      B(0.022, 0.022, 0.018, mk.eyePupil, s * 0.042, 0.014, 0.124, head);
+      const br = B(0.064, 0.018, 0.02, mk.brow, s * 0.044, 0.036, 0.124, head);
+      br.rotation.z = s * -0.14;
+    });
+    attachHeadlamp(head, false);
+
     const arms = ([-1, 1] as const).map((s) => {
       const g = new THREE.Group();
-      g.position.set(s * 0.66, 1.85, 0);
-      body.add(g);
-      B(0.32, 0.42, 0.32, mk.shirt, 0, -0.18, 0, g);
-      B(0.26, 0.3, 0.26, mk.skin, 0, -0.5, 0, g);
-      B(0.3, 0.26, 0.3, mk.blk, 0, -0.74, 0.02, g);
+      g.position.set(s * 0.26, 1.41, 0.02);
+      group.add(g);
+      C(0.072, 0.064, 0.24, mk.shirt, 0, -0.11, 0, g, 12);
+      C(0.058, 0.050, 0.22, skinMat, 0, -0.32, 0, g, 12);
+      B(0.11, 0.10, 0.115, gloveMat, 0, -0.46, 0.01, g);
       return g;
     });
-    arms[0].rotation.set(-1.18, 0.56, 0.12); // Left support hand reaching across to wooden handguard
-    arms[1].rotation.set(-1.26, -0.18, -0.14); // Right trigger hand holding rifle
+    arms[0].rotation.set(-1.14, 0.48, 0.12);
+    arms[1].rotation.set(-1.26, -0.14, -0.12);
 
     const rf = new THREE.Group();
-    rf.position.set(0, -0.74, 0.06);
-    rf.rotation.set(1.26, 0.16, 0); // Counter-rotate arm pitch/yaw so rifle aims straight along +Z
+    rf.position.set(0, -0.46, 0.03);
+    rf.rotation.set(1.26, 0.14, 0);
     arms[1].add(rf);
-    B(0.14, 0.22, 0.72, mk.gun, 0, 0.04, 0.18, rf);
-    B(0.12, 0.16, 0.36, mk.wood, 0, 0.0, -0.28, rf);
-    B(0.13, 0.14, 0.34, mk.wood, 0, 0.04, 0.56, rf);
-    const mag = B(0.1, 0.32, 0.14, mk.pouch, 0, -0.2, 0.26, rf);
-    mag.rotation.x = -0.28;
-    const br = new THREE.Mesh(cylGeo, mk.gun);
-    br.scale.set(0.042, 0.52, 0.042);
+
+    // HD AK-47 world model
+    B(0.054, 0.094, 0.34, gunMetalMat, 0, 0.01, 0.09, rf);
+    B(0.044, 0.08, 0.22, woodMat, 0, -0.01, -0.18, rf);
+    B(0.050, 0.072, 0.19, woodMat, 0, 0.015, 0.33, rf);
+    const mag = B(0.038, 0.165, 0.066, darkMetalMat, 0, -0.105, 0.15, rf);
+    mag.rotation.x = -0.3;
+    const br = new THREE.Mesh(barrelCylGeo, gunMetalMat);
+    br.scale.set(0.017, 0.28, 0.017);
     br.rotation.x = Math.PI / 2;
-    br.position.set(0, 0.07, 0.84);
+    br.position.set(0, 0.026, 0.52);
     rf.add(br);
 
-    const flashGeo = trackGeo(new THREE.PlaneGeometry(0.68, 0.68));
+    const flashGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.46));
     muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
-    muzzleFlash.position.set(0, 0.07, 1.18);
+    muzzleFlash.position.set(0, 0.026, 0.72);
     muzzleFlash.visible = false;
     const sideFlash = new THREE.Mesh(flashGeo, flashMat);
     sideFlash.rotation.y = Math.PI / 2;
     muzzleFlash.add(sideFlash);
     rf.add(muzzleFlash);
-
-    // Big cute Chibi T Head
-    const head = new THREE.Group();
-    head.position.y = 3.15;
-    head.scale.setScalar(0.98);
-    visualRoot.add(head);
-
-    E(1.05, 1, 1, mk.mask, 0, 0, 0, head);
-    E(0.8, 0.34, 0.3, mk.skin, 0, -0.12, 0.8, head);
-    ([-1, 1] as const).forEach((s) => {
-      E(0.11, 0.06, 0.03, mk.blush, s * 0.6, -0.33, 0.93, head);
-      E(0.26, 0.21, 0.08, mk.white, s * 0.36, -0.17, 1.05, head);
-      E(0.16, 0.19, 0.05, mk.blk, s * 0.33, -0.17, 1.12, head);
-      E(0.055, 0.06, 0.03, mk.white, s * 0.33 + 0.04, -0.1, 1.17, head);
-      const b = B(0.42, 0.1, 0.07, mk.blk, s * 0.36, 0.07, 1.1, head);
-      b.rotation.z = s * 0.35;
-      E(0.12, 0.1, 0.2, mk.skin, s * 0.98, -0.2, 0.1, head);
-    });
   } else {
-    // =========================================================================
-    // CHIBI CT: tactical helmet + goggles + dual NVG, big anime eyes, scarf,
-    // vest + pouches + backpack + cute rifle, scaled to ~1.84m world height.
-    // =========================================================================
-    const visualRoot = new THREE.Group();
-    visualRoot.scale.setScalar(1.84 / 4.48);
-    group.add(visualRoot);
-
-    const sphereGeo = trackGeo(new THREE.SphereGeometry(1, 22, 16));
-    const M = (c: number, opts: THREE.MeshStandardMaterialParameters = {}) =>
-      trackMat(
-        new THREE.MeshStandardMaterial({
-          color: c,
-          roughness: 0.72,
-          metalness: 0.06,
-          ...opts,
-        })
-      );
+    const bduTex = trackPBR(createCamoTexture(['#263445', '#1d2836', '#2f4054']));
+    const vestTex = trackPBR(createVestTexture('#1d2024', '#2c313a'));
 
     const mk = {
-      uni: M(0x24262f, { roughness: 0.84 }),
-      vest: M(0x3a3c33, { roughness: 0.84 }),
-      pouch: M(0x45473b, { roughness: 0.82 }),
-      helm: M(0x2c2e30, { roughness: 0.56, metalness: 0.14, side: THREE.DoubleSide }),
-      blk: M(0x14151a, { roughness: 0.65, metalness: 0.12 }),
-      bal: M(0x17181e, { roughness: 0.9 }),
-      skin: M(0xffd9c4, { roughness: 0.68 }),
-      nose: M(0xffc7ad, { roughness: 0.72 }),
-      blush: M(0xff9aa8, { roughness: 0.72 }),
-      iris: M(0x6b4a2a, { roughness: 0.3 }),
-      pupil: M(0x120c08, { roughness: 0.2 }),
-      white: M(0xffffff, { roughness: 0.2 }),
-      brow: M(0x3a2418, { roughness: 0.8 }),
-      glove: M(0x23241f, { roughness: 0.85 }),
-      boot: M(0x2b261f, { roughness: 0.78 }),
-      gold: M(0xc9a23a, { roughness: 0.42, metalness: 0.35 }),
-      lens: M(0x1d2a33, {
-        roughness: 0.18,
-        metalness: 0.4,
-        transparent: true,
-        opacity: 0.85,
-      }),
-      grn: M(0x2fe38a, {
-        emissive: 0x14a060,
-        emissiveIntensity: 0.85,
-        roughness: 0.3,
-      }),
-      scarf: M(0x3b3b30, { roughness: 0.9 }),
-      pad: M(0x1e1f22, { roughness: 0.52, metalness: 0.15 }),
+      uni: ClothMat(0xffffff, { map: bduTex.map, bumpMap: bduTex.bumpMap, roughness: 0.84 }),
+      vest: ClothMat(0xffffff, { map: vestTex.map, bumpMap: vestTex.bumpMap, roughness: 0.72 }),
+      pouch: GearMat(0x2c3037, 0.74, 0.1),
+      helm: GearMat(0x2d353e, 0.52, 0.22),
+      hood: ClothMat(0x181b20, { roughness: 0.88 }),
+      pad: GearMat(0x16181c, 0.48, 0.18),
+      goggles: MetalMat(0x1d3b52, 0.14, 0.65),
+      badge: MetalMat(0xb0b8c4, 0.28, 0.84),
     };
 
-    const B = (
-      w: number,
-      h: number,
-      d: number,
-      m: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      par: THREE.Object3D = visualRoot
-    ) => addPart(boxGeo, m, w, h, d, x, y, z, par);
-
-    const E = (
-      a: number,
-      b: number,
-      c: number,
-      m: THREE.Material,
-      x: number,
-      y: number,
-      z: number,
-      par: THREE.Object3D = visualRoot
-    ) => addPart(sphereGeo, m, a, b, c, x, y, z, par);
-
-    // Legs + knee pads + gold-trimmed boots
     const buildCTLeg = (side: -1 | 1) => {
       const g = new THREE.Group();
-      g.position.set(side * 0.32, 0.75, 0);
-      visualRoot.add(g);
-      B(0.5, 0.75, 0.55, mk.uni, 0, -0.05, 0, g);
-      E(0.3, 0.24, 0.18, mk.pad, 0, 0.0, 0.3, g);
-      B(0.54, 0.36, 0.82, mk.boot, 0, -0.5, 0.1, g);
-      B(0.56, 0.1, 0.86, mk.gold, 0, -0.7, 0.1, g);
+      g.position.set(side * 0.115, 0.88, 0);
+      group.add(g);
+      C(0.096, 0.086, 0.42, mk.uni, 0, -0.21, 0, g, 14);
+      B(0.032, 0.15, 0.12, mk.pouch, side * 0.092, -0.20, 0.01, g);
+      B(0.14, 0.11, 0.05, mk.pad, 0, -0.41, 0.095, g);
+      C(0.084, 0.074, 0.34, mk.uni, 0, -0.58, 0, g, 14);
+      B(0.165, 0.15, 0.26, bootMat, 0, -0.805, 0.04, g);
       return g;
     };
     leftLeg = buildCTLeg(-1);
     rightLeg = buildCTLeg(1);
 
-    // Hips, belt, torso, vest, gold patch, triple pouches, backpack & antenna, scarf
-    B(1.2, 0.45, 0.8, mk.uni, 0, 1.0, 0);
-    B(1.26, 0.14, 0.88, mk.blk, 0, 1.22, 0);
-    B(0.22, 0.12, 0.06, mk.blk, 0, 1.22, 0.45);
-    B(1.2, 0.95, 0.8, mk.uni, 0, 1.7, 0);
-    B(1.24, 0.78, 0.86, mk.vest, 0, 1.7, 0);
-    B(0.42, 0.2, 0.06, mk.gold, 0, 1.98, 0.45);
-    ([-1, 0, 1] as const).forEach((i) => B(0.32, 0.3, 0.14, mk.pouch, i * 0.37, 1.48, 0.5));
-    B(0.9, 0.9, 0.4, mk.vest, 0, 1.75, -0.62);
-    B(0.05, 0.7, 0.05, mk.blk, 0.4, 2.45, -0.65);
-    E(0.95, 0.26, 0.7, mk.scarf, 0, 2.12, 0.05);
+    B(0.40, 0.16, 0.235, mk.uni, 0, 0.92, 0, group);
+    B(0.42, 0.065, 0.255, beltMat, 0, 1.00, 0, group);
+    B(0.07, 0.055, 0.025, mk.badge, 0, 1.00, 0.135, group);
 
-    // Big cute Chibi CT Head + anime eyes + headset + FAST helmet + goggles + NVG
-    const head = new THREE.Group();
-    head.position.y = 3.0;
-    visualRoot.add(head);
-
-    E(1.02, 1, 1, mk.bal, 0, 0, 0, head);
-    E(0.78, 0.5, 0.3, mk.skin, 0, -0.08, 0.78, head);
-    E(0.8, 0.28, 0.32, mk.bal, 0, -0.55, 0.78, head);
-    E(0.06, 0.06, 0.06, mk.nose, 0, -0.17, 1.08, head);
-
-    const earCupGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 16));
-    const nvgBodyGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.18, 0.5, 12));
-    const nvgLensGeo = trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 12));
-
-    ([-1, 1] as const).forEach((s) => {
-      E(0.25, 0.29, 0.08, mk.iris, s * 0.34, -0.02, 1.03, head);
-      E(0.15, 0.18, 0.05, mk.pupil, s * 0.34, -0.03, 1.09, head);
-      E(0.07, 0.075, 0.03, mk.white, s * 0.34 + 0.07, 0.07, 1.13, head);
-      E(0.035, 0.04, 0.02, mk.white, s * 0.34 - 0.07, -0.1, 1.13, head);
-      E(0.3, 0.045, 0.04, mk.blk, s * 0.34, 0.27, 1.0, head).rotation.z = s * 0.1;
-      E(0.22, 0.035, 0.04, mk.brow, s * 0.36, 0.34, 0.95, head).rotation.z = s * 0.12;
-      E(0.14, 0.07, 0.03, mk.blush, s * 0.55, -0.2, 1.0, head);
-
-      const cup = new THREE.Mesh(earCupGeo, mk.vest);
-      cup.rotation.z = Math.PI / 2;
-      cup.position.set(s * 1.06, 0.05, 0.05);
-      cup.castShadow = true;
-      head.add(cup);
-
-      const nvg = new THREE.Group();
-      nvg.position.set(s * 0.2, 1.78, 0.6);
-      nvg.rotation.x = Math.PI / 2 - 0.4;
-      head.add(nvg);
-      const nvgBody = new THREE.Mesh(nvgBodyGeo, mk.blk);
-      nvgBody.castShadow = true;
-      nvg.add(nvgBody);
-      const nvgLens = new THREE.Mesh(nvgLensGeo, mk.grn);
-      nvgLens.position.y = 0.26;
-      nvg.add(nvgLens);
+    B(0.43, 0.47, 0.245, mk.uni, 0, 1.24, 0, group);
+    B(0.45, 0.39, 0.275, mk.vest, 0, 1.23, 0, group);
+    B(0.18, 0.06, 0.02, mk.badge, 0, 1.36, 0.145, group);
+    ([-1, 0, 1] as const).forEach((i) => {
+      B(0.095, 0.135, 0.058, mk.pouch, i * 0.115, 1.15, 0.155, group);
     });
+    B(0.28, 0.34, 0.13, mk.pouch, 0, 1.26, -0.18, group);
+    C(0.008, 0.01, 0.28, darkMetalMat, 0.12, 1.50, -0.20, group, 8);
 
-    const hmGeo = trackGeo(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2));
-    const hm = new THREE.Mesh(hmGeo, mk.helm);
-    hm.scale.set(1.08, 0.98, 1.12);
-    hm.position.set(0, 0.5, -0.04);
-    hm.castShadow = true;
-    head.add(hm);
+    C(0.072, 0.078, 0.10, mk.hood, 0, 1.49, 0, group, 14);
 
-    const rimGeo = trackGeo(new THREE.TorusGeometry(1, 0.07, 8, 28));
+    const head = new THREE.Group();
+    head.position.set(0, 1.64, 0.01);
+    group.add(head);
+
+    const skull = new THREE.Mesh(headSkullGeo, mk.hood);
+    skull.scale.set(0.95, 1.08, 1.02);
+    skull.castShadow = true;
+    skull.receiveShadow = true;
+    head.add(skull);
+
+    const helm = new THREE.Mesh(helmetDomeGeo, mk.helm);
+    helm.position.set(0, 0.045, -0.01);
+    helm.castShadow = true;
+    head.add(helm);
+
     const rim = new THREE.Mesh(rimGeo, mk.helm);
-    rim.rotation.x = Math.PI / 2;
-    rim.scale.set(1.08, 1.12, 1);
-    rim.position.set(0, 0.5, -0.04);
+    rim.position.set(0, 0.05, -0.01);
     head.add(rim);
 
-    const gg = new THREE.Group();
-    gg.position.set(0, 0.95, 0.96);
-    gg.rotation.x = -0.35;
-    head.add(gg);
-    B(1.3, 0.46, 0.22, mk.blk, 0, 0, 0, gg);
-    B(1.1, 0.32, 0.26, mk.lens, 0, 0, 0.01, gg);
-    B(0.22, 0.26, 0.3, mk.blk, 0, 1.58, 0.45, head);
-    B(0.5, 0.1, 0.14, mk.blk, 0, 1.78, 0.55, head);
+    B(0.245, 0.042, 0.23, beltMat, 0, 0.02, 0, head);
+    B(0.19, 0.072, 0.04, beltMat, 0, 0.02, 0.115, head);
+    B(0.165, 0.052, 0.046, mk.goggles, 0, 0.02, 0.12, head);
+    B(0.14, 0.065, 0.05, mk.pouch, 0, -0.06, 0.105, head);
+    attachHeadlamp(head, true);
 
-    // Arms + cute toy rifle aimed forward (+Z)
     const arms = ([-1, 1] as const).map((s) => {
       const g = new THREE.Group();
-      g.position.set(s * 0.8, 2.12, 0);
-      visualRoot.add(g);
-      E(0.24, 0.24, 0.24, mk.uni, 0, 0, 0, g);
-      B(0.38, 0.5, 0.4, mk.uni, 0, -0.22, 0, g);
-      B(0.34, 0.42, 0.36, mk.uni, 0, -0.62, 0, g);
-      B(0.4, 0.3, 0.4, mk.glove, 0, -0.92, 0.02, g);
+      g.position.set(s * 0.265, 1.41, 0.02);
+      group.add(g);
+      C(0.074, 0.066, 0.24, mk.uni, 0, -0.11, 0, g, 12);
+      C(0.064, 0.054, 0.22, mk.uni, 0, -0.32, 0, g, 12);
+      B(0.115, 0.105, 0.12, gloveMat, 0, -0.46, 0.01, g);
       return g;
     });
-    arms[0].rotation.set(-1.22, 0.48, 0.1);
-    arms[1].rotation.set(-1.28, -0.26, -0.12);
+    arms[0].rotation.set(-1.14, 0.48, 0.12);
+    arms[1].rotation.set(-1.26, -0.14, -0.12);
 
     const rf = new THREE.Group();
-    rf.position.set(0, -0.92, 0.05);
-    rf.rotation.set(1.28, 0.24, 0);
+    rf.position.set(0, -0.46, 0.03);
+    rf.rotation.set(1.26, 0.14, 0);
     arms[1].add(rf);
-    B(0.18, 0.3, 1.0, mk.blk, 0, 0.05, 0.05, rf);
-    B(0.12, 0.07, 0.7, mk.blk, 0, 0.22, 0.1, rf);
-    B(0.12, 0.34, 0.18, mk.pad, 0, -0.28, 0.12, rf);
-    B(0.16, 0.2, 0.5, mk.blk, 0, 0, -0.55, rf);
-    B(0.14, 0.04, 0.14, mk.gold, 0, -0.1, 0.75, rf);
 
-    const brGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 10));
-    const br = new THREE.Mesh(brGeo, mk.blk);
+    // HD M4A1 world model
+    B(0.056, 0.094, 0.34, darkMetalMat, 0, 0.01, 0.08, rf);
+    B(0.042, 0.036, 0.20, darkMetalMat, 0, 0.072, 0.07, rf);
+    B(0.046, 0.095, 0.22, darkMetalMat, 0, -0.005, -0.19, rf);
+    B(0.058, 0.064, 0.20, darkMetalMat, 0, 0.015, 0.34, rf);
+    B(0.036, 0.15, 0.064, gunMetalMat, 0, -0.095, 0.14, rf);
+    const br = new THREE.Mesh(barrelCylGeo, gunMetalMat);
+    br.scale.set(0.022, 0.30, 0.022);
     br.rotation.x = Math.PI / 2;
-    br.position.set(0, 0.08, 0.85);
+    br.position.set(0, 0.025, 0.54);
     rf.add(br);
 
-    const flashGeo = trackGeo(new THREE.PlaneGeometry(0.72, 0.72));
+    const flashGeo = trackGeo(new THREE.PlaneGeometry(0.46, 0.46));
     muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
-    muzzleFlash.position.set(0, 0.08, 1.2);
+    muzzleFlash.position.set(0, 0.025, 0.75);
     muzzleFlash.visible = false;
     const sideFlash = new THREE.Mesh(flashGeo, flashMat);
     sideFlash.rotation.y = Math.PI / 2;
@@ -466,18 +546,18 @@ export function buildBotModel(team: TeamId, botId: string): BuiltBotModel {
     rf.add(muzzleFlash);
   }
 
-  // Accurate Hitboxes aligned with the cute Chibi silhouette (~1.84m total height)
+  // Hitboxes aligned cleanly with soldier rig
   const hitboxMat = trackMat(new THREE.MeshBasicMaterial({ visible: false }));
 
-  const headHitboxGeo = trackGeo(new THREE.BoxGeometry(0.86, isCT ? 0.88 : 0.84, 0.86));
+  const headHitboxGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.44, 0.42));
   const headHitbox = new THREE.Mesh(headHitboxGeo, hitboxMat);
-  headHitbox.position.set(0, isCT ? 1.36 : 1.4, 0);
+  headHitbox.position.set(0, 1.63, 0);
   headHitbox.userData = { botId, part: 'head' };
   group.add(headHitbox);
 
-  const bodyHitboxGeo = trackGeo(new THREE.BoxGeometry(0.84, isCT ? 0.92 : 0.98, 0.62));
+  const bodyHitboxGeo = trackGeo(new THREE.BoxGeometry(0.62, 1.40, 0.44));
   const bodyHitbox = new THREE.Mesh(bodyHitboxGeo, hitboxMat);
-  bodyHitbox.position.set(0, isCT ? 0.46 : 0.49, 0);
+  bodyHitbox.position.set(0, 0.70, 0);
   bodyHitbox.userData = { botId, part: 'body' };
   group.add(bodyHitbox);
 
@@ -488,6 +568,9 @@ export function buildBotModel(team: TeamId, botId: string): BuiltBotModel {
     muzzleFlash,
     leftLeg,
     rightLeg,
+    setHeadlampEnabled: (enabled: boolean) => {
+      if (headlampBeamGroup) headlampBeamGroup.visible = enabled;
+    },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

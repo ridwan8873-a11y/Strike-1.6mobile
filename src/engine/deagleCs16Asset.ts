@@ -60,17 +60,24 @@ export function loadDeagleCs16Parts(maxAnisotropy = 4): Promise<DeagleCs16Data> 
                 ? (mesh.material[0] as THREE.MeshStandardMaterial | undefined)
                 : (mesh.material as THREE.MeshStandardMaterial | undefined);
               if (mat) {
-                mat.side = THREE.DoubleSide;
                 if (mat.map) {
                   foundTexture = mat.map;
                   foundTexture.colorSpace = THREE.SRGBColorSpace;
-                  foundTexture.anisotropy = Math.max(1, maxAnisotropy);
+                  foundTexture.magFilter = THREE.LinearFilter;
+                  foundTexture.minFilter = THREE.LinearMipmapLinearFilter;
+                  foundTexture.anisotropy = Math.max(4, maxAnisotropy);
                   foundTexture.needsUpdate = true;
                 }
-                // Preserve exact original Sketchfab PBR parameters (roughness 0.843, metalness 0.0)
-                mat.roughness = 0.84349;
-                mat.metalness = 0.0;
-                mat.needsUpdate = true;
+                const pbrMat = new THREE.MeshStandardMaterial({
+                  map: mat.map || null,
+                  color: 0xffffff,
+                  roughness: 0.34,
+                  metalness: 0.72,
+                  envMapIntensity: 1.35,
+                  side: THREE.DoubleSide,
+                });
+                mesh.material = pbrMat;
+                mat.dispose();
               }
             });
 

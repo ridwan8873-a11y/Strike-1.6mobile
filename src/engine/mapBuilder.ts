@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapId } from '../types/game';
 import { applyChristmasDecorations } from './christmasDecor';
-import { MeshCollisionIndex } from './meshCollision';
+import { buildDustLineMap } from './dustLineMap';
+import type { MeshCollisionIndex } from './meshCollision';
 import {
   createMapPBRTextures,
   createProceduralSkyDome,
@@ -84,43 +84,34 @@ function createSiteDecalTexture(letter: 'A' | 'B', color = 'rgba(217, 119, 6, 0.
   const ctx = canvas.getContext('2d')!;
 
   ctx.clearRect(0, 0, size, size);
-
-  // Subtle weathered dark tarmac/concrete stencil backing
   ctx.fillStyle = 'rgba(15, 18, 22, 0.34)';
   ctx.fillRect(24, 24, 208, 208);
 
-  // Stenciled corner bracket framing (AAA tactical bombsite floor marking)
   ctx.strokeStyle = color;
   ctx.lineWidth = 8;
   const cLen = 46;
   const pad = 26;
   const max = size - pad;
   ctx.beginPath();
-  // Top-left
   ctx.moveTo(pad, pad + cLen);
   ctx.lineTo(pad, pad);
   ctx.lineTo(pad + cLen, pad);
-  // Top-right
   ctx.moveTo(max - cLen, pad);
   ctx.lineTo(max, pad);
   ctx.lineTo(max, pad + cLen);
-  // Bottom-right
   ctx.moveTo(max, max - cLen);
   ctx.lineTo(max, max);
   ctx.lineTo(max - cLen, max);
-  // Bottom-left
   ctx.moveTo(pad + cLen, max);
   ctx.lineTo(pad, max);
   ctx.lineTo(pad, max - cLen);
   ctx.stroke();
 
-  // Inner dashed tactical boundary
   ctx.setLineDash([14, 10]);
   ctx.lineWidth = 3.5;
   ctx.strokeRect(44, 44, 168, 168);
   ctx.setLineDash([]);
 
-  // Crisp stenciled label + site letter
   ctx.fillStyle = color;
   ctx.font = 'bold 20px monospace';
   ctx.textAlign = 'center';
@@ -130,7 +121,6 @@ function createSiteDecalTexture(letter: 'A' | 'B', color = 'rgba(217, 119, 6, 0.
   ctx.font = '900 108px sans-serif';
   ctx.fillText(letter, 128, 146);
 
-  // Paint distress speckles so it feels sprayed onto rough stone/concrete
   ctx.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < 160; i++) {
     const sx = ((i * 73) % 210) + 23;
@@ -146,6 +136,9 @@ function createSiteDecalTexture(letter: 'A' | 'B', color = 'rgba(217, 119, 6, 0.
 }
 
 export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
+  if (mapId === 'dust_line' || mapId === 'dust_line_night') {
+    return buildDustLineMap(maxAnisotropy, mapId === 'dust_line_night');
+  }
   const group = new THREE.Group();
   const colliders: AABB[] = [];
   const occluders: THREE.Mesh[] = [];
@@ -183,10 +176,10 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const mat = new THREE.MeshStandardMaterial({
       map: pbr.map,
       bumpMap: pbr.bumpMap,
-      bumpScale: opts.bumpScale ?? 0.045,
+      bumpScale: opts.bumpScale ?? 0.04,
       roughnessMap: pbr.roughnessMap,
-      roughness: opts.roughness ?? 0.9,
-      metalness: opts.metalness ?? 0.04,
+      roughness: opts.roughness ?? 0.85,
+      metalness: opts.metalness ?? 0.05,
       envMapIntensity: opts.envMapIntensity ?? 1.0,
       ...(opts.side !== undefined ? { side: opts.side } : {}),
       ...(opts.transparent !== undefined ? { transparent: opts.transparent } : {}),
@@ -334,13 +327,13 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
   // Multi-part tactical military crate (recessed faces + iron corner rails + pallet base, preserving exact AABB)
   const sharedCrateFrameMat = new THREE.MeshStandardMaterial({
     color: 0x24282d,
-    roughness: 0.46,
-    metalness: 0.72,
+    roughness: 0.56,
+    metalness: 0.45,
   });
   const sharedStencilBandMat = new THREE.MeshStandardMaterial({
     color: 0x52524a,
-    roughness: 0.78,
-    metalness: 0.18,
+    roughness: 0.48,
+    metalness: 0.52,
   });
   materials.push(sharedCrateFrameMat, sharedStencilBandMat);
 
@@ -396,15 +389,14 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     bodyHex: number,
     mapColor = '#4b5563'
   ) => {
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.62, metalness: 0.35 });
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0f172a,
+    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.42, metalness: 0.45 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x162238,
       roughness: 0.14,
       metalness: 0.65,
-      clearcoat: 0.8,
     });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9, metalness: 0.08 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.38, metalness: 0.8 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.88, metalness: 0.05 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x71717a, roughness: 0.3, metalness: 0.82 });
     materials.push(bodyMat, glassMat, tireMat, rimMat);
 
     if (h > 0.7) {
@@ -487,9 +479,12 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
 
     const tex = registerTexture(new THREE.CanvasTexture(c));
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = maxAnisotropy;
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: 0.86,
+      roughness: 0.85,
       metalness: 0.08,
     });
     materials.push(mat);
@@ -536,7 +531,7 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const tunnelFloorMat = makePBRMat('dust16_tunnel_floor', 6, 6, { roughness: 0.9, metalness: 0.04, bumpScale: 0.055 }).mat;
     const crateMat = makePBRMat('dust16_crate', 1, 1, { roughness: 0.84, metalness: 0.06, bumpScale: 0.045 }).mat;
     const woodDoorMat = makePBRMat('dust16_wood_door', 1, 1.2, { roughness: 0.8, metalness: 0.08, bumpScale: 0.04 }).mat;
-    const sandDuneMat = new THREE.MeshStandardMaterial({ color: 0xcab086, roughness: 0.96, metalness: 0.0 });
+    const sandDuneMat = new THREE.MeshStandardMaterial({ color: 0xcab086, roughness: 0.94, metalness: 0.02 });
     const lanternGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
 
     materials.push(
@@ -990,14 +985,12 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     });
     mapUpdateFn = (_elapsed, dt) => {
       waterPbr.map.offset.x += dt * 0.03;
-      waterPbr.bumpMap.offset.x += dt * 0.03;
       waterPbr.map.offset.y += dt * 0.018;
-      waterPbr.bumpMap.offset.y += dt * 0.018;
     };
 
     const foliageMat = makePBRMat('aztec_foliage', 2, 2, { roughness: 0.8, metalness: 0.02, bumpScale: 0.04 }).mat;
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4322, roughness: 0.92, metalness: 0.02 });
-    const potMat = new THREE.MeshStandardMaterial({ color: 0xb45a3a, roughness: 0.74, metalness: 0.06 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4322, roughness: 0.88, metalness: 0.02 });
+    const potMat = new THREE.MeshStandardMaterial({ color: 0xb45a3a, roughness: 0.82, metalness: 0.04 });
 
     materials.push(trunkMat, potMat);
 
@@ -1026,10 +1019,10 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       }
     };
 
-    const roofDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e1812, roughness: 0.96, metalness: 0.02 });
+    const roofDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e1812, roughness: 0.9, metalness: 0.04 });
     const darkFloorMat = new THREE.MeshBasicMaterial({ color: 0x050302, transparent: true, opacity: 0.56, depthWrite: false });
     const darkWallTintMat = new THREE.MeshBasicMaterial({ color: 0x070504, transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide });
-    const lampMetalMat = new THREE.MeshStandardMaterial({ color: 0x2a241e, roughness: 0.5, metalness: 0.7 });
+    const lampMetalMat = new THREE.MeshStandardMaterial({ color: 0x2a241e, roughness: 0.46, metalness: 0.72 });
     const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd27d });
     materials.push(roofDarkMat, darkFloorMat, darkWallTintMat, lampMetalMat, lampGlowMat);
 
@@ -1094,8 +1087,8 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     addBox(2.7, 0.7, 126, 62, 8.9, 0, trimMat, false);
 
     // Distant Moroccan skyline
-    const skylineMat = new THREE.MeshStandardMaterial({ color: 0xd9ba8c, roughness: 0.9 });
-    const domeMat = new THREE.MeshStandardMaterial({ color: 0xa44a34, roughness: 0.7 });
+    const skylineMat = new THREE.MeshStandardMaterial({ color: 0xd9ba8c, roughness: 0.9, metalness: 0.02 });
+    const domeMat = new THREE.MeshStandardMaterial({ color: 0xa44a34, roughness: 0.74, metalness: 0.08 });
     materials.push(skylineMat, domeMat);
     addBox(26, 22, 18, -74, 0, -68, skylineMat, false);
     addBox(12, 6, 12, -74, 22, -68, domeMat, false);
@@ -1477,12 +1470,12 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const reliefMat = makePBRMat('aztec_gold_relief', 3, 1, { roughness: 0.62, metalness: 0.32, bumpScale: 0.06, envMapIntensity: 1.3 }).mat;
     const doorMat = makePBRMat('aztec_wood_door', 1, 1.2, { roughness: 0.82, metalness: 0.1, bumpScale: 0.05 }).mat;
     const bridgeWoodMat = makePBRMat('aztec_bridge_wood', 1, 4, { roughness: 0.86, metalness: 0.04, bumpScale: 0.05 }).mat;
-    const ropeMat = new THREE.MeshStandardMaterial({ color: 0x7c6447, roughness: 0.94, metalness: 0.0 });
+    const ropeMat = new THREE.MeshStandardMaterial({ color: 0x7c6447, roughness: 0.92, metalness: 0.02 });
     const crateMat = makePBRMat('aztec_crate', 1, 1, { roughness: 0.84, metalness: 0.05, bumpScale: 0.045 }).mat;
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3928, roughness: 0.94, metalness: 0.0 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3928, roughness: 0.9, metalness: 0.02 });
     const foliageMat = makePBRMat('aztec_foliage', 2, 2, { roughness: 0.82, metalness: 0.02, bumpScale: 0.045 }).mat;
     const bushMat = foliageMat;
-    const pyramidMat = new THREE.MeshStandardMaterial({ color: 0x424e42, roughness: 0.94, metalness: 0.02 });
+    const pyramidMat = new THREE.MeshStandardMaterial({ color: 0x424e42, roughness: 0.88, metalness: 0.04 });
     const torchEmberMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
     const { mat: waterMat, pbr: waterPbr } = makePBRMat('aztec_water', 16, 4, {
       color: 0x20a49b,
@@ -1497,7 +1490,6 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     });
     mapUpdateFn = (_elapsed, dt) => {
       waterPbr.map.offset.x += dt * 0.045;
-      waterPbr.bumpMap.offset.x += dt * 0.045;
     };
     materials.push(ropeMat, trunkMat, pyramidMat, torchEmberMat);
 
@@ -1901,51 +1893,45 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       icePbr.roughnessMap
     );
 
-    const floorMat = new THREE.MeshPhysicalMaterial({
+    const floorMat = new THREE.MeshStandardMaterial({
       map: floorPbr.map,
       bumpMap: floorPbr.bumpMap,
-      bumpScale: 0.03,
+      bumpScale: 0.045,
       roughnessMap: floorPbr.roughnessMap,
-      roughness: 0.24,
-      metalness: 0.14,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 1.5,
+      roughness: 0.56,
+      metalness: 0.08,
     });
-    const iceMat = new THREE.MeshPhysicalMaterial({
+    const iceMat = new THREE.MeshStandardMaterial({
       map: icePbr.map,
       bumpMap: icePbr.bumpMap,
       bumpScale: 0.045,
       roughnessMap: icePbr.roughnessMap,
-      roughness: 0.14,
-      metalness: 0.1,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.1,
+      roughness: 0.22,
+      metalness: 0.14,
       emissive: 0x075985,
-      emissiveIntensity: 0.24,
-      envMapIntensity: 1.75,
+      emissiveIntensity: 0.18,
     });
-    const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.85, metalness: 0.02 });
+    const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.84, metalness: 0.02 });
     const outpostSteelMat = new THREE.MeshStandardMaterial({
       color: 0x334155,
       roughness: 0.42,
-      metalness: 0.68,
+      metalness: 0.72,
     });
     const concreteBunkerMat = new THREE.MeshStandardMaterial({
       color: 0x64748b,
-      roughness: 0.88,
-      metalness: 0.06,
+      roughness: 0.86,
+      metalness: 0.05,
     });
     const arcticCrateMat = makePBRMat('crate', 1, 1, { roughness: 0.78, metalness: 0.12, bumpScale: 0.04 }).mat;
     const ctLaneMat = new THREE.MeshStandardMaterial({
       color: 0x2b4560,
-      roughness: 0.72,
-      metalness: 0.25,
+      roughness: 0.65,
+      metalness: 0.18,
     });
     const tLaneMat = new THREE.MeshStandardMaterial({
       color: 0x5c4433,
-      roughness: 0.72,
-      metalness: 0.25,
+      roughness: 0.65,
+      metalness: 0.18,
     });
     materials.push(floorMat, iceMat, snowCapMat, outpostSteelMat, concreteBunkerMat, ctLaneMat, tLaneMat);
 
@@ -1971,7 +1957,7 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     addBox(2.3, 0.6, 48, 23, 6.4, 0, snowCapMat, false);
 
     // Distant icy glacier ridges
-    const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.72 });
+    const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.72, metalness: 0.08 });
     materials.push(ridgeMat);
     addBox(42, 24, 20, -46, 0, -50, ridgeMat, false);
     addBox(48, 28, 22, 44, 0, -52, ridgeMat, false);
@@ -2622,15 +2608,28 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       }
 
       const mapTex = registerTexture(new THREE.CanvasTexture(cColor));
-      const bumpTex = registerTexture(new THREE.CanvasTexture(cBump));
-      const roughTex = registerTexture(new THREE.CanvasTexture(cRough));
       mapTex.colorSpace = THREE.SRGBColorSpace;
+      mapTex.wrapS = mapTex.wrapT = THREE.RepeatWrapping;
+      mapTex.repeat.set(repX, repY);
+      mapTex.magFilter = THREE.LinearFilter;
+      mapTex.minFilter = THREE.LinearMipmapLinearFilter;
+      mapTex.anisotropy = maxAnisotropy;
 
-      [mapTex, bumpTex, roughTex].forEach((t) => {
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(repX, repY);
-        t.anisotropy = maxAniso;
-      });
+      const bumpTex = registerTexture(new THREE.CanvasTexture(cBump));
+      bumpTex.colorSpace = THREE.NoColorSpace;
+      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(repX, repY);
+      bumpTex.magFilter = THREE.LinearFilter;
+      bumpTex.minFilter = THREE.LinearMipmapLinearFilter;
+      bumpTex.anisotropy = maxAnisotropy;
+
+      const roughTex = registerTexture(new THREE.CanvasTexture(cRough));
+      roughTex.colorSpace = THREE.NoColorSpace;
+      roughTex.wrapS = roughTex.wrapT = THREE.RepeatWrapping;
+      roughTex.repeat.set(repX, repY);
+      roughTex.magFilter = THREE.LinearFilter;
+      roughTex.minFilter = THREE.LinearMipmapLinearFilter;
+      roughTex.anisotropy = maxAnisotropy;
 
       const mat = new THREE.MeshStandardMaterial({
         map: mapTex,
@@ -2639,7 +2638,6 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
         roughnessMap: roughTex,
         roughness,
         metalness,
-        envMapIntensity: 0.58,
         side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
       });
       materials.push(mat);
@@ -2823,24 +2821,36 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       }
 
       const mapTex = registerTexture(new THREE.CanvasTexture(cColor));
-      const bumpTex = registerTexture(new THREE.CanvasTexture(cBump));
-      const roughTex = registerTexture(new THREE.CanvasTexture(cRough));
       mapTex.colorSpace = THREE.SRGBColorSpace;
+      mapTex.wrapS = mapTex.wrapT = THREE.RepeatWrapping;
+      mapTex.repeat.set(14, 8);
+      mapTex.magFilter = THREE.LinearFilter;
+      mapTex.minFilter = THREE.LinearMipmapLinearFilter;
+      mapTex.anisotropy = maxAnisotropy;
 
-      [mapTex, bumpTex, roughTex].forEach((t) => {
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(14, 8);
-        t.anisotropy = maxAniso;
-      });
+      const bumpTex = registerTexture(new THREE.CanvasTexture(cBump));
+      bumpTex.colorSpace = THREE.NoColorSpace;
+      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(14, 8);
+      bumpTex.magFilter = THREE.LinearFilter;
+      bumpTex.minFilter = THREE.LinearMipmapLinearFilter;
+      bumpTex.anisotropy = maxAnisotropy;
+
+      const roughTex = registerTexture(new THREE.CanvasTexture(cRough));
+      roughTex.colorSpace = THREE.NoColorSpace;
+      roughTex.wrapS = roughTex.wrapT = THREE.RepeatWrapping;
+      roughTex.repeat.set(14, 8);
+      roughTex.magFilter = THREE.LinearFilter;
+      roughTex.minFilter = THREE.LinearMipmapLinearFilter;
+      roughTex.anisotropy = maxAnisotropy;
 
       const mat = new THREE.MeshStandardMaterial({
         map: mapTex,
         bumpMap: bumpTex,
-        bumpScale: 0.28,
+        bumpScale: 0.16,
         roughnessMap: roughTex,
         roughness: 0.72,
-        metalness: 0.16,
-        envMapIntensity: 1.45,
+        metalness: 0.08,
         side: THREE.FrontSide,
       });
       materials.push(mat);
@@ -2877,13 +2887,12 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
 
     const railMat = new THREE.MeshStandardMaterial({
       color: '#5c3c2b',
-      roughness: 0.44,
-      metalness: 0.82,
-      envMapIntensity: 1.15,
+      roughness: 0.36,
+      metalness: 0.78,
     });
-    const sleeperMat = new THREE.MeshStandardMaterial({ color: '#382f20', roughness: 0.95 });
-    const mossClumpMat = new THREE.MeshStandardMaterial({ color: '#47692f', roughness: 0.95 });
-    const rubbleMat = new THREE.MeshStandardMaterial({ color: '#4d4d47', roughness: 0.94, metalness: 0.05 });
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: '#382f20', roughness: 0.9, metalness: 0.04 });
+    const mossClumpMat = new THREE.MeshStandardMaterial({ color: '#47692f', roughness: 0.92, metalness: 0.02 });
+    const rubbleMat = new THREE.MeshStandardMaterial({ color: '#4d4d47', roughness: 0.88, metalness: 0.04 });
     materials.push(railMat, sleeperMat, mossClumpMat, rubbleMat);
 
     const createFoliageTexture = (kind: 'grass' | 'vine' = 'grass') => {
@@ -2947,6 +2956,9 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
 
       const tex = registerTexture(new THREE.CanvasTexture(c));
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.anisotropy = maxAnisotropy;
       return tex;
     };
 
@@ -2956,17 +2968,17 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const grassBladeMat = new THREE.MeshStandardMaterial({
       map: grassBladeTex,
       alphaTest: 0.36,
-      side: THREE.DoubleSide,
-      roughness: 0.86,
+      roughness: 0.82,
       metalness: 0.02,
+      side: THREE.DoubleSide,
     });
 
     const wallVineMat = new THREE.MeshStandardMaterial({
       map: wallVineTex,
       alphaTest: 0.34,
-      side: THREE.DoubleSide,
-      roughness: 0.88,
+      roughness: 0.84,
       metalness: 0.02,
+      side: THREE.DoubleSide,
     });
     materials.push(grassBladeMat, wallVineMat);
 
@@ -3088,8 +3100,8 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     });
     const matDoorFrame = new THREE.MeshStandardMaterial({
       color: '#2b221c',
-      roughness: 0.52,
-      metalness: 0.72,
+      roughness: 0.78,
+      metalness: 0.12,
     });
 
     const matRoofRust = buildPBRMaterial({
@@ -3183,14 +3195,13 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       bumpScale: 0.22,
       doubleSide: false,
     });
-    const trainTrimMat = new THREE.MeshStandardMaterial({ color: '#1b3c5e', roughness: 0.48, metalness: 0.45 });
+    const trainTrimMat = new THREE.MeshStandardMaterial({ color: '#1b3c5e', roughness: 0.45, metalness: 0.45 });
     const trainWindowMat = new THREE.MeshStandardMaterial({
       color: '#111c19',
       roughness: 0.12,
-      metalness: 0.9,
-      envMapIntensity: 1.3,
+      metalness: 0.72,
     });
-    const acMetalMat = new THREE.MeshStandardMaterial({ color: '#7d6859', roughness: 0.52, metalness: 0.62 });
+    const acMetalMat = new THREE.MeshStandardMaterial({ color: '#7d6859', roughness: 0.48, metalness: 0.62 });
     materials.push(
       matDoorFrame,
       trainTrimMat,
@@ -3553,18 +3564,17 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       }
     }
 
-    const trainChassisMat = new THREE.MeshStandardMaterial({ color: '#1b1f24', roughness: 0.62, metalness: 0.78 });
+    const trainChassisMat = new THREE.MeshStandardMaterial({ color: '#1b1f24', roughness: 0.56, metalness: 0.58 });
     const trainSteelMat = new THREE.MeshStandardMaterial({
       color: '#707b84',
       roughness: 0.36,
-      metalness: 0.88,
-      envMapIntensity: 1.35,
+      metalness: 0.78,
     });
-    const trainDoorMat = new THREE.MeshStandardMaterial({ color: '#5b6670', roughness: 0.44, metalness: 0.72 });
-    const trainWarningMat = new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.55, metalness: 0.25 });
+    const trainDoorMat = new THREE.MeshStandardMaterial({ color: '#5b6670', roughness: 0.44, metalness: 0.52 });
+    const trainWarningMat = new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.58, metalness: 0.18 });
     const trainHeadlightMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
     const trainTaillightMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-    const rubberFrameMat = new THREE.MeshStandardMaterial({ color: '#14171a', roughness: 0.88, metalness: 0.1 });
+    const rubberFrameMat = new THREE.MeshStandardMaterial({ color: '#14171a', roughness: 0.88, metalness: 0.04 });
     materials.push(
       trainChassisMat,
       trainSteelMat,
@@ -4049,8 +4059,8 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       bumpScale: 0.16,
       doubleSide: false,
     });
-    const consoleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.48, metalness: 0.68 });
-    const benchWoodMat = new THREE.MeshStandardMaterial({ color: '#6b4c30', roughness: 0.85, metalness: 0.1 });
+    const consoleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.52, metalness: 0.35 });
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: '#6b4c30', roughness: 0.82, metalness: 0.04 });
     materials.push(consoleMat, benchWoodMat);
 
     const barrelGeo = new THREE.CylinderGeometry(0.58, 0.58, 1.55, 16);
@@ -4611,17 +4621,25 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       map.colorSpace = THREE.SRGBColorSpace;
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.repeat.set(repeatX, repeatY);
-      map.anisotropy = aniso;
+      map.magFilter = THREE.LinearFilter;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.anisotropy = maxAnisotropy;
 
       const bumpMap = registerTexture(new THREE.CanvasTexture(bMap));
+      bumpMap.colorSpace = THREE.NoColorSpace;
       bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
       bumpMap.repeat.set(repeatX, repeatY);
-      bumpMap.anisotropy = aniso;
+      bumpMap.magFilter = THREE.LinearFilter;
+      bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+      bumpMap.anisotropy = maxAnisotropy;
 
       const roughnessMap = registerTexture(new THREE.CanvasTexture(rMap));
+      roughnessMap.colorSpace = THREE.NoColorSpace;
       roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
       roughnessMap.repeat.set(repeatX, repeatY);
-      roughnessMap.anisotropy = aniso;
+      roughnessMap.magFilter = THREE.LinearFilter;
+      roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+      roughnessMap.anisotropy = maxAnisotropy;
 
       return { map, bumpMap, roughnessMap, bumpScale };
     };
@@ -4938,32 +4956,32 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       bumpMap: apronPBR.bumpMap,
       bumpScale: apronPBR.bumpScale,
       roughnessMap: apronPBR.roughnessMap,
-      roughness: 0.84,
-      metalness: 0.2,
+      roughness: 0.88,
+      metalness: 0.04,
     });
     const wallMat = new THREE.MeshStandardMaterial({
       map: wallPBR.map,
       bumpMap: wallPBR.bumpMap,
       bumpScale: wallPBR.bumpScale,
       roughnessMap: wallPBR.roughnessMap,
-      roughness: 0.8,
-      metalness: 0.24,
+      roughness: 0.82,
+      metalness: 0.08,
     });
     const brickMat = new THREE.MeshStandardMaterial({
       map: brickPBR.map,
       bumpMap: brickPBR.bumpMap,
       bumpScale: brickPBR.bumpScale,
       roughnessMap: brickPBR.roughnessMap,
-      roughness: 0.84,
-      metalness: 0.14,
+      roughness: 0.86,
+      metalness: 0.05,
     });
     const roofMat = new THREE.MeshStandardMaterial({
       map: roofPBR.map,
       bumpMap: roofPBR.bumpMap,
       bumpScale: roofPBR.bumpScale,
       roughnessMap: roofPBR.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.45,
+      roughness: 0.68,
+      metalness: 0.35,
       side: THREE.DoubleSide,
     });
     const crateMat = new THREE.MeshStandardMaterial({
@@ -4971,78 +4989,78 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       bumpMap: cratePBR.bumpMap,
       bumpScale: cratePBR.bumpScale,
       roughnessMap: cratePBR.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.2,
+      roughness: 0.84,
+      metalness: 0.06,
     });
     const oxideMat = new THREE.MeshStandardMaterial({
       map: equipmentPBR.map,
       bumpMap: equipmentPBR.bumpMap,
       bumpScale: equipmentPBR.bumpScale,
       roughnessMap: equipmentPBR.roughnessMap,
-      roughness: 0.66,
-      metalness: 0.55,
+      roughness: 0.56,
+      metalness: 0.48,
     });
     const gratingMat = new THREE.MeshStandardMaterial({
       map: gratingPBR.map,
       bumpMap: gratingPBR.bumpMap,
       bumpScale: gratingPBR.bumpScale,
       roughnessMap: gratingPBR.roughnessMap,
-      roughness: 0.46,
-      metalness: 0.75,
+      roughness: 0.38,
+      metalness: 0.72,
     });
     const hazardMat = new THREE.MeshStandardMaterial({
       map: hazardPBR.map,
       bumpMap: hazardPBR.bumpMap,
       bumpScale: hazardPBR.bumpScale,
       roughnessMap: hazardPBR.roughnessMap,
-      roughness: 0.64,
-      metalness: 0.26,
+      roughness: 0.62,
+      metalness: 0.16,
     });
 
     const tAccentMat = new THREE.MeshStandardMaterial({
       map: wallPBR.map,
       bumpMap: wallPBR.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: wallPBR.bumpScale,
       roughnessMap: wallPBR.roughnessMap,
       color: 0xc47735,
-      roughness: 0.72,
-      metalness: 0.34,
+      roughness: 0.76,
+      metalness: 0.12,
     });
     const ctAccentMat = new THREE.MeshStandardMaterial({
       map: wallPBR.map,
       bumpMap: wallPBR.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: wallPBR.bumpScale,
       roughnessMap: wallPBR.roughnessMap,
       color: 0x3b6fa3,
-      roughness: 0.72,
-      metalness: 0.36,
+      roughness: 0.76,
+      metalness: 0.12,
     });
     const siteAAccentMat = new THREE.MeshStandardMaterial({
       map: containerPBR.map,
       bumpMap: containerPBR.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: containerPBR.bumpScale,
       roughnessMap: containerPBR.roughnessMap,
       color: 0xc97d2e,
-      roughness: 0.65,
-      metalness: 0.48,
+      roughness: 0.52,
+      metalness: 0.42,
     });
     const siteBAccentMat = new THREE.MeshStandardMaterial({
       map: containerPBR.map,
       bumpMap: containerPBR.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: containerPBR.bumpScale,
       roughnessMap: containerPBR.roughnessMap,
       color: 0x2b6fa8,
-      roughness: 0.65,
-      metalness: 0.48,
+      roughness: 0.52,
+      metalness: 0.42,
     });
     const oliveAccentMat = new THREE.MeshStandardMaterial({
       map: brickPBR.map,
       bumpMap: brickPBR.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: brickPBR.bumpScale,
       roughnessMap: brickPBR.roughnessMap,
       color: 0x527355,
-      roughness: 0.78,
-      metalness: 0.25,
+      roughness: 0.84,
+      metalness: 0.08,
     });
 
     const tDoorPBR = makeUnrealDoor('#8f5320', '#3d220a');
@@ -5053,63 +5071,61 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       map: tDoorPBR.map,
       bumpMap: tDoorPBR.bumpMap,
       bumpScale: tDoorPBR.bumpScale,
-      roughnessMap: tDoorPBR.roughnessMap,
-      roughness: 0.56,
-      metalness: 0.68,
+      roughness: 0.52,
+      metalness: 0.42,
     });
     const ctDoorMat = new THREE.MeshStandardMaterial({
       map: ctDoorPBR.map,
       bumpMap: ctDoorPBR.bumpMap,
       bumpScale: ctDoorPBR.bumpScale,
-      roughnessMap: ctDoorPBR.roughnessMap,
-      roughness: 0.56,
-      metalness: 0.68,
+      roughness: 0.52,
+      metalness: 0.42,
     });
     const neutralDoorMat = new THREE.MeshStandardMaterial({
       map: neutralDoorPBR.map,
       bumpMap: neutralDoorPBR.bumpMap,
       bumpScale: neutralDoorPBR.bumpScale,
-      roughnessMap: neutralDoorPBR.roughnessMap,
-      roughness: 0.56,
-      metalness: 0.68,
+      roughness: 0.52,
+      metalness: 0.42,
     });
 
     const steelMat = new THREE.MeshStandardMaterial({
       map: containerPBR.map,
       bumpMap: containerPBR.bumpMap,
-      bumpScale: 0.045,
+      bumpScale: containerPBR.bumpScale,
+      roughnessMap: containerPBR.roughnessMap,
       color: 0x475569,
-      roughness: 0.48,
-      metalness: 0.72,
+      roughness: 0.42,
+      metalness: 0.68,
     });
     const jambMat = new THREE.MeshStandardMaterial({
       map: wallPBR.map,
       bumpMap: wallPBR.bumpMap,
-      bumpScale: 0.055,
+      bumpScale: wallPBR.bumpScale,
       color: 0x262f3d,
-      roughness: 0.66,
-      metalness: 0.62,
+      roughness: 0.58,
+      metalness: 0.35,
     });
     const barrierConcreteMat = new THREE.MeshStandardMaterial({
       map: wallPBR.map,
       bumpMap: wallPBR.bumpMap,
-      bumpScale: 0.055,
+      bumpScale: wallPBR.bumpScale,
       color: 0x909bab,
-      roughness: 0.85,
-      metalness: 0.14,
+      roughness: 0.88,
+      metalness: 0.04,
     });
     const sandbagMat = new THREE.MeshStandardMaterial({
       map: cratePBR.map,
       bumpMap: cratePBR.bumpMap,
-      bumpScale: 0.055,
+      bumpScale: cratePBR.bumpScale,
       color: 0xa1906e,
-      roughness: 0.9,
-      metalness: 0.06,
+      roughness: 0.92,
+      metalness: 0.02,
     });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.88, metalness: 0.1 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa8ba, roughness: 0.32, metalness: 0.86 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc49a3c, roughness: 0.72 });
-    const whiteMarkMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.76 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.88, metalness: 0.05 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9aa8ba, roughness: 0.28, metalness: 0.84 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc49a3c, roughness: 0.56, metalness: 0.22 });
+    const whiteMarkMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72, metalness: 0.06 });
 
     materials.push(
       concreteMat,
@@ -5491,8 +5507,11 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
       ctx.fillText(text, 256, 66);
       const tex = registerTexture(new THREE.CanvasTexture(c));
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.anisotropy = maxAnisotropy;
       const signGeo = new THREE.BoxGeometry(5.4, 1.35, 0.22);
-      const signMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.3 });
+      const signMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.48, metalness: 0.22 });
       geometries.push(signGeo);
       materials.push(signMat);
       const sign = new THREE.Mesh(signGeo, signMat);
@@ -5560,10 +5579,10 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const cabBodyMat = new THREE.MeshStandardMaterial({
       map: equipmentPBR.map,
       bumpMap: equipmentPBR.bumpMap,
-      bumpScale: 0.055,
+      bumpScale: equipmentPBR.bumpScale,
       color: 0x64748b,
-      roughness: 0.58,
-      metalness: 0.65,
+      roughness: 0.44,
+      metalness: 0.62,
     });
     const cabLedMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
     materials.push(cabBodyMat, cabLedMat);
@@ -6047,21 +6066,20 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const bodyMat = new THREE.MeshStandardMaterial({
       map: wallPBR.map,
       bumpMap: wallPBR.bumpMap,
-      bumpScale: 0.045,
-      roughnessMap: wallPBR.roughnessMap,
+      bumpScale: wallPBR.bumpScale,
       color: 0xc9d1dc,
-      roughness: 0.42,
-      metalness: 0.74,
+      roughness: 0.36,
+      metalness: 0.56,
     });
     const planeLiveryMat = new THREE.MeshStandardMaterial({
       map: containerPBR.map,
       bumpMap: containerPBR.bumpMap,
-      bumpScale: 0.04,
+      bumpScale: containerPBR.bumpScale,
       color: 0x3b6fa3,
-      roughness: 0.4,
-      metalness: 0.68,
+      roughness: 0.38,
+      metalness: 0.52,
     });
-    const cockpitGlassMat = new THREE.MeshStandardMaterial({ color: 0x162032, roughness: 0.16, metalness: 0.92 });
+    const cockpitGlassMat = new THREE.MeshStandardMaterial({ color: 0x162032, roughness: 0.12, metalness: 0.72 });
     materials.push(bodyMat, planeLiveryMat, cockpitGlassMat);
 
     const fuselageGeo = new THREE.CylinderGeometry(2.05, 1.85, 17, 24);
@@ -6166,20 +6184,20 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     const cabMat = new THREE.MeshStandardMaterial({
       map: equipmentPBR.map,
       bumpMap: equipmentPBR.bumpMap,
-      bumpScale: 0.045,
+      bumpScale: equipmentPBR.bumpScale,
       color: 0xd98a36,
-      roughness: 0.44,
-      metalness: 0.42,
+      roughness: 0.42,
+      metalness: 0.35,
     });
-    const cabGlassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15, metalness: 0.9 });
+    const cabGlassMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.14, metalness: 0.72 });
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
     const tankMat = new THREE.MeshStandardMaterial({
       map: containerPBR.map,
       bumpMap: containerPBR.bumpMap,
-      bumpScale: 0.04,
+      bumpScale: containerPBR.bumpScale,
       color: 0xd4dde8,
       roughness: 0.34,
-      metalness: 0.8,
+      metalness: 0.65,
     });
     materials.push(cabMat, cabGlassMat, hlMat, tankMat);
 
@@ -6267,8 +6285,8 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
     addJerseyBarrier(4.5, -39, 0);
 
     const barrelGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.45, 16);
-    const oxideBarrel = new THREE.MeshStandardMaterial({ color: 0x8c311e, roughness: 0.44, metalness: 0.5 });
-    const navyBarrel = new THREE.MeshStandardMaterial({ color: 0x264161, roughness: 0.44, metalness: 0.5 });
+    const oxideBarrel = new THREE.MeshStandardMaterial({ color: 0x8c311e, roughness: 0.52, metalness: 0.48 });
+    const navyBarrel = new THREE.MeshStandardMaterial({ color: 0x264161, roughness: 0.46, metalness: 0.55 });
     geometries.push(barrelGeo);
     materials.push(oxideBarrel, navyBarrel);
     const barrelSpecs: [number, number, number, THREE.Material][] = [
@@ -6453,426 +6471,8 @@ export function buildMap(mapId: MapId, maxAnisotropy = 4): BuiltMap {
   };
 }
 
-// Calibrated transform constants for public/assets/maps/de_dust2.glb
-// Viewer GLB uses 1/75 Hammer units (72u player = 0.96u).
-// Scaling by 2.70 produces a full-scale 161m x 191m x 21.9m tactical arena matching Strike 1.6 Mobile's
-// sprint speed (6.7-7.5 m/s) and 1.85m character models: 64u crates = 2.30m cover, 128u doors = 4.61m,
-// tunnels = 5.2m-5.8m clearance, and perimeter walls tower up to 9.2m-21.9m.
-const DUST2_SCALE = 2.70;
-const DUST2_COORD_RATIO = DUST2_SCALE / 1.85;
-const DUST2_VIEWER_CENTER_X = -4.266667;
-const DUST2_VIEWER_BASE_Y = 1006.328;
-const DUST2_VIEWER_CENTER_Z = 1217.066667;
-
-async function buildDust2ClassicAsync(maxAnisotropy = 4): Promise<BuiltMap> {
-  const group = new THREE.Group();
-  const geometries: THREE.BufferGeometry[] = [];
-  const materials: THREE.Material[] = [];
-  const textures: THREE.Texture[] = [];
-  const occluders: THREE.Mesh[] = [];
-
-  const sky = createProceduralSkyDome('cs16_desert', 420);
-  group.add(sky.mesh);
-  geometries.push(sky.geometry);
-  materials.push(sky.material);
-  textures.push(...sky.textures);
-
-  const response = await fetch('/assets/maps/de_dust2.glb');
-  if (!response.ok) {
-    throw new Error(`Gagal mengunduh model peta de_dust2.glb (HTTP ${response.status})`);
-  }
-  const glbBuffer = await response.arrayBuffer();
-
-  const loader = new GLTFLoader();
-  let gltf;
-  try {
-    gltf = await loader.parseAsync(glbBuffer, '');
-  } catch {
-    // Fallback for older Android WebViews where createImageBitmap fails on embedded GLB blobs
-    const origCreateImageBitmap = (window as unknown as { createImageBitmap?: unknown }).createImageBitmap;
-    try {
-      (window as unknown as { createImageBitmap?: unknown }).createImageBitmap = undefined;
-      gltf = await new GLTFLoader().parseAsync(glbBuffer, '');
-    } finally {
-      (window as unknown as { createImageBitmap?: unknown }).createImageBitmap = origCreateImageBitmap;
-    }
-  }
-
-  const modelWrap = new THREE.Group();
-  modelWrap.scale.setScalar(DUST2_SCALE);
-  modelWrap.position.set(
-    -DUST2_VIEWER_CENTER_X * DUST2_SCALE,
-    -DUST2_VIEWER_BASE_Y * DUST2_SCALE,
-    -DUST2_VIEWER_CENTER_Z * DUST2_SCALE
-  );
-  modelWrap.add(gltf.scene);
-  modelWrap.updateMatrixWorld(true);
-  group.add(modelWrap);
-
-  const seenGeos = new Set<THREE.BufferGeometry>();
-  const seenMats = new Set<THREE.Material>();
-  const seenTexs = new Set<THREE.Texture>();
-
-  gltf.scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = true;
-    if (mesh.geometry) {
-      mesh.geometry.computeBoundingBox();
-      mesh.geometry.computeBoundingSphere();
-      if (!seenGeos.has(mesh.geometry)) {
-        seenGeos.add(mesh.geometry);
-        geometries.push(mesh.geometry);
-      }
-    }
-    occluders.push(mesh);
-
-    const matList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (let i = 0; i < matList.length; i++) {
-      const m = matList[i];
-      if (!m) continue;
-      m.side = THREE.DoubleSide;
-      if (m instanceof THREE.MeshStandardMaterial) {
-        // Authentic CS 1.6 GoldSrc matte diffuse shading: no metallic sheen or glossy plastic reflections
-        m.roughness = 1.0;
-        m.metalness = 0.0;
-        m.envMapIntensity = 0.0;
-        const mapCandidates = [m.map, m.normalMap, m.roughnessMap, m.emissiveMap, m.aoMap];
-        for (let t = 0; t < mapCandidates.length; t++) {
-          const tex = mapCandidates[t];
-          if (tex) {
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.magFilter = THREE.LinearFilter;
-            tex.minFilter = THREE.LinearMipmapLinearFilter;
-            tex.anisotropy = 2; // Crisp classic GoldSrc texture filtering
-            if (!seenTexs.has(tex)) {
-              seenTexs.add(tex);
-              textures.push(tex);
-            }
-          }
-        }
-        m.needsUpdate = true;
-      }
-      if (!seenMats.has(m)) {
-        seenMats.add(m);
-        materials.push(m);
-      }
-    }
-  });
-
-  const meshCollision = new MeshCollisionIndex(modelWrap, -2.0);
-  const minimapWalls = meshCollision.generateMinimapRects(2.2, 1.5, 14.5);
-
-  const d2Pt = (x: number, yHint: number, z: number): THREE.Vector3 => {
-    const sx = x * DUST2_COORD_RATIO;
-    const sz = z * DUST2_COORD_RATIO;
-    const sy = meshCollision.getFloorHeightAt(sx, sz, yHint * DUST2_COORD_RATIO, 0.74);
-    return new THREE.Vector3(sx, sy, sz);
-  };
-
-  const ctSpawns = [
-    d2Pt(-4.0, 0.2, -30.0),
-    d2Pt(-6.5, 0.2, -30.5),
-    d2Pt(-1.5, 0.2, -30.0),
-    d2Pt(-5.0, 0.2, -27.5),
-    d2Pt(-2.5, 0.2, -27.5),
-  ];
-
-  const tSpawns = [
-    d2Pt(-24.0, 6.4, 48.0),
-    d2Pt(-27.5, 6.4, 48.0),
-    d2Pt(-20.5, 6.4, 48.0),
-    d2Pt(-26.0, 6.4, 45.0),
-    d2Pt(-22.0, 6.4, 45.0),
-  ];
-
-  const bombsiteA: BombSiteZone = {
-    id: 'A',
-    center: d2Pt(33.8, 5.6, -37.1),
-    radius: 7.5,
-  };
-  const bombsiteB: BombSiteZone = {
-    id: 'B',
-    center: d2Pt(-38.4, 3.2, -26.0),
-    radius: 7.5,
-  };
-
-  // Floor decals at Bombsite A & B for unmistakable visual clarity
-  const decalConfigs: Array<{ site: BombSiteZone; letter: 'A' | 'B'; color: string }> = [
-    { site: bombsiteA, letter: 'A', color: 'rgba(239, 68, 68, 0.92)' },
-    { site: bombsiteB, letter: 'B', color: 'rgba(245, 158, 11, 0.92)' },
-  ];
-  for (let i = 0; i < decalConfigs.length; i++) {
-    const cfg = decalConfigs[i];
-    const decalTex = createSiteDecalTexture(cfg.letter, cfg.color);
-    textures.push(decalTex);
-    const decalGeo = new THREE.PlaneGeometry(6.4, 6.4);
-    geometries.push(decalGeo);
-    const decalMat = new THREE.MeshBasicMaterial({
-      map: decalTex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    materials.push(decalMat);
-    const decal = new THREE.Mesh(decalGeo, decalMat);
-    decal.rotation.x = -Math.PI / 2;
-    decal.position.set(cfg.site.center.x, cfg.site.center.y + 0.04, cfg.site.center.z);
-    group.add(decal);
-  }
-
-  // 100% collision-verified 3D-aware dynamic navigation mesh generated from meshCollision
-  const step = 2.4;
-  const canStep = (
-    fromX: number,
-    fromY: number,
-    fromZ: number,
-    toX: number,
-    toZ: number
-  ): { ok: boolean; toY: number } => {
-    if (Math.abs(toX) > 78 || Math.abs(toZ) > 95) return { ok: false, toY: fromY };
-    const dist = Math.hypot(toX - fromX, toZ - fromZ);
-    const steps = Math.max(5, Math.ceil(dist / 0.32));
-    let lastY = fromY;
-    for (let i = 1; i <= steps; i++) {
-      const t = i / steps;
-      const x = fromX + (toX - fromX) * t;
-      const z = fromZ + (toZ - fromZ) * t;
-      const fy = meshCollision.getFloorHeightAt(x, z, lastY, 0.72);
-      if (fy <= -1.9) return { ok: false, toY: fy };
-      if (Math.abs(fy - lastY) > 0.72) return { ok: false, toY: fy };
-      const ceil = meshCollision.getCeilingHeightAt(x, z, fy);
-      if (ceil - fy < 1.65) return { ok: false, toY: fy };
-      if (meshCollision.collidesCylinder(x, fy, z, 0.36, 1.72, 0.68)) {
-        return { ok: false, toY: fy };
-      }
-      lastY = fy;
-    }
-    if (Math.abs(lastY - fromY) > 2.2) return { ok: false, toY: lastY };
-
-    // Verify reverse direction so bots never take a one-way cliff drop or merge overpass/underpass
-    let revY = lastY;
-    for (let i = steps - 1; i >= 0; i--) {
-      const t = i / steps;
-      const x = fromX + (toX - fromX) * t;
-      const z = fromZ + (toZ - fromZ) * t;
-      const fy = meshCollision.getFloorHeightAt(x, z, revY, 0.72);
-      if (Math.abs(fy - revY) > 0.72) return { ok: false, toY: lastY };
-      revY = fy;
-    }
-    if (Math.abs(revY - fromY) > 0.65) return { ok: false, toY: lastY };
-
-    const yCheck = Math.max(fromY, lastY);
-    if (meshCollision.isSegmentBlocked(fromX, yCheck + 1.05, fromZ, toX, yCheck + 1.05, toZ)) {
-      return { ok: false, toY: lastY };
-    }
-    return { ok: true, toY: lastY };
-  };
-
-  interface RawNavNode {
-    id: number;
-    pos: THREE.Vector3;
-    neighbors: number[];
-  }
-  const rawNodes: RawNavNode[] = [];
-  const xzBuckets = new Map<string, number[]>();
-  const findOrCreateNode = (x: number, y: number, z: number): { id: number; created: boolean } => {
-    const k = `${Math.round(x / step)},${Math.round(z / step)}`;
-    const bucket = xzBuckets.get(k) || [];
-    for (let i = 0; i < bucket.length; i++) {
-      const id = bucket[i];
-      if (Math.abs(rawNodes[id].pos.y - y) < 1.5) {
-        return { id, created: false };
-      }
-    }
-    const id = rawNodes.length;
-    rawNodes.push({ id, pos: new THREE.Vector3(x, y, z), neighbors: [] });
-    bucket.push(id);
-    xzBuckets.set(k, bucket);
-    return { id, created: true };
-  };
-
-  const queue: number[] = [];
-  const seedPoints = [
-    ctSpawns[0],
-    tSpawns[0],
-    bombsiteA.center,
-    bombsiteB.center,
-    d2Pt(-4.0, 0.0, -4.0),   // Mid
-    d2Pt(36.0, 3.0, 0.0),    // Long A
-    d2Pt(44.0, 5.5, -39.0),  // A Ramp
-    d2Pt(14.5, 4.0, -15.0),  // Short A / Catwalk
-    d2Pt(-38.0, 4.0, 8.0),   // Upper Tunnels
-    d2Pt(-18.0, 1.0, 0.0),   // Lower Tunnels
-  ];
-
-  seedPoints.forEach((sp) => {
-    const gx = Math.round(sp.x / step) * step;
-    const gz = Math.round(sp.z / step) * step;
-    const gy = meshCollision.getFloorHeightAt(gx, gz, sp.y, 0.74);
-    if (gy > -1.9 && !meshCollision.collidesCylinder(gx, gy, gz, 0.36, 1.72, 0.68)) {
-      const created = findOrCreateNode(gx, gy, gz);
-      if (created.created) {
-        queue.push(created.id);
-      }
-    }
-  });
-
-  const dirs = [
-    [step, 0],
-    [-step, 0],
-    [0, step],
-    [0, -step],
-    [step, step],
-    [-step, step],
-    [step, -step],
-    [-step, -step],
-  ];
-
-  while (queue.length > 0 && rawNodes.length < 4000) {
-    const currId = queue.shift()!;
-    const currNode = rawNodes[currId];
-
-    for (let d = 0; d < dirs.length; d++) {
-      const nx = currNode.pos.x + dirs[d][0];
-      const nz = currNode.pos.z + dirs[d][1];
-      const res = canStep(currNode.pos.x, currNode.pos.y, currNode.pos.z, nx, nz);
-      if (!res.ok) continue;
-
-      const nbr = findOrCreateNode(nx, res.toY, nz);
-      if (nbr.created) {
-        queue.push(nbr.id);
-      }
-      if (!currNode.neighbors.includes(nbr.id)) {
-        currNode.neighbors.push(nbr.id);
-      }
-      if (!rawNodes[nbr.id].neighbors.includes(currId)) {
-        rawNodes[nbr.id].neighbors.push(currId);
-      }
-    }
-  }
-
-  // Label semantic tactical zones and hold spots across all Dust2 lanes
-  const navNodes: NavNode[] = rawNodes.map((n) => {
-    const { x, y, z } = n.pos;
-    const distA = Math.hypot(x - bombsiteA.center.x, z - bombsiteA.center.z);
-    const distB = Math.hypot(x - bombsiteB.center.x, z - bombsiteB.center.z);
-    const distCT = Math.hypot(x - ctSpawns[0].x, z - ctSpawns[0].z);
-    const distT = Math.hypot(x - tSpawns[0].x, z - tSpawns[0].z);
-
-    let zone: NavNode['zone'] = 'MID';
-    let name = 'Mid';
-
-    if (distA <= 16 && y >= 6.8) {
-      zone = 'A';
-      name = distA <= 8.5 ? 'Bombsite A' : 'A Site Platform';
-    } else if (x >= 55 && z <= -34 && z >= -62) {
-      zone = 'A';
-      name = 'A Ramp';
-    } else if (x >= 26 && z > -38 && z <= 44) {
-      zone = 'A';
-      if (y < 3.6 && x >= 56) name = 'Long A Pit';
-      else if (z >= 18) name = 'A Long Doors';
-      else name = 'Long A';
-    } else if (x >= 8 && x <= 32 && z >= -36 && z <= 6 && y >= 4.2) {
-      zone = 'A';
-      name = 'Short A / Catwalk';
-    } else if (distB <= 16) {
-      zone = 'B';
-      name = distB <= 8.5 ? 'Bombsite B' : 'B Site';
-    } else if (x <= -38 && z > -24 && z <= 32) {
-      zone = 'B';
-      name = 'Upper Tunnels';
-    } else if (x <= -28 && z > 32 && z < 56) {
-      zone = 'T';
-      name = 'Outside Tunnels';
-    } else if (x >= -36 && x <= -16 && z <= -22 && z >= -48) {
-      zone = 'B';
-      name = 'B Doors';
-    } else if (x >= -38 && x <= -12 && z >= -10 && z <= 6 && y < 5.0) {
-      zone = 'MID';
-      name = 'Lower Tunnels';
-    } else if (x >= 10 && x <= 54 && z <= -32 && z >= -48 && y < 4.5) {
-      zone = 'CT';
-      name = 'CT Ramp A';
-    } else if (distCT <= 18 && y < 2.5) {
-      zone = 'CT';
-      name = z > -32 ? 'CT Mid' : 'CT Spawn';
-    } else if (z >= 56 || distT <= 18) {
-      zone = 'T';
-      name = 'T Spawn';
-    } else if (x >= -14 && x <= 14 && z <= -12 && z >= -26) {
-      zone = 'MID';
-      name = 'Mid Doors';
-    } else if (z >= 18 && x >= -14 && x <= 26) {
-      zone = 'MID';
-      name = 'Top Mid';
-    }
-
-    const isHoldSpot =
-      n.neighbors.length <= 3 ||
-      name === 'Bombsite A' ||
-      name === 'Bombsite B' ||
-      name === 'A Ramp' ||
-      name === 'Long A Pit' ||
-      name === 'Short A / Catwalk' ||
-      name === 'Upper Tunnels' ||
-      name === 'Lower Tunnels' ||
-      name === 'B Doors' ||
-      name === 'Mid Doors' ||
-      name === 'CT Mid';
-
-    return {
-      id: n.id,
-      pos: n.pos,
-      neighbors: n.neighbors,
-      zone,
-      name,
-      isHoldSpot,
-    };
-  });
-
-  const skyColor = 0x82b2e4;
-  const fogColor = 0xd8caa8;
-  const fogDensity = 0.0008;
-
-  return {
-    group,
-    colliders: [],
-    occluders,
-    ctSpawns,
-    tSpawns,
-    waypoints: navNodes.map((n) => n.pos),
-    navNodes,
-    bombsiteA,
-    bombsiteB,
-    minimapWalls,
-    skyColor,
-    fogColor,
-    fogDensity,
-    ctSpawnYaw: Math.PI,
-    tSpawnYaw: 0,
-    envMap: sky.envMap,
-    meshCollision,
-    getFloorHeightAt: (x: number, z: number, currentY?: number) =>
-      meshCollision.getFloorHeightAt(x, z, currentY, 0.74),
-    getCeilingHeightAt: (x: number, z: number, feetY: number) =>
-      meshCollision.getCeilingHeightAt(x, z, feetY),
-    raycastWall: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) =>
-      meshCollision.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist),
-    dispose: () => {
-      geometries.forEach((g) => g.dispose());
-      materials.forEach((m) => m.dispose());
-      textures.forEach((t) => t.dispose());
-    },
-  };
-}
-
-export async function buildMapAsync(_mapId?: MapId | string, maxAnisotropy = 4): Promise<BuiltMap> {
-  // de_dust2 is the exclusive, definitive map for Strike 1.6 Mobile
-  return buildDust2ClassicAsync(maxAnisotropy);
+export async function buildMapAsync(mapId?: MapId | string, maxAnisotropy = 4): Promise<BuiltMap> {
+  // Dust Line (UE5 HD) is the exclusive arena map (supports Day & Night variants)
+  return buildDustLineMap(maxAnisotropy, mapId === 'dust_line_night');
 }
 
