@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildWeaponModel } from '../engine/weaponModels';
 import type { SkinWeaponId, TeamId, WeaponSkin } from '../types/game';
+import { buildDesertLobbyBackdrop, type DesertLobbyBackdrop } from './desertLobbyBackdrop';
 
 interface LobbyCharacter3DProps {
   team: TeamId;
@@ -82,25 +84,6 @@ function createSpotlightPoolTexture(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(255, 236, 195, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createSpotlightConeTexture(): THREE.CanvasTexture {
-  const w = 64;
-  const h = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.85)');
-  grad.addColorStop(0.22, 'rgba(255, 255, 255, 0.42)');
-  grad.addColorStop(0.68, 'rgba(255, 255, 255, 0.12)');
-  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -541,281 +524,6 @@ function createUnitPatchTexture(team: TeamId, maxAniso: number): THREE.CanvasTex
   return tex;
 }
 
-function createCorrugatedWallPBR(
-  team: TeamId,
-  maxAniso: number
-): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const w = 512;
-  const h = 512;
-  const cColor = document.createElement('canvas');
-  cColor.width = w;
-  cColor.height = h;
-  const ctx = cColor.getContext('2d')!;
-
-  const cBump = document.createElement('canvas');
-  cBump.width = w;
-  cBump.height = h;
-  const bCtx = cBump.getContext('2d')!;
-
-  ctx.fillStyle = '#253142';
-  ctx.fillRect(0, 0, w, h);
-  bCtx.fillStyle = 'rgb(126,126,126)';
-  bCtx.fillRect(0, 0, w, h);
-
-  // Corrugated vertical ribs
-  for (let x = 0; x < w; x += 24) {
-    const ribGrad = ctx.createLinearGradient(x, 0, x + 24, 0);
-    ribGrad.addColorStop(0, '#1a2330');
-    ribGrad.addColorStop(0.35, '#2f3e52');
-    ribGrad.addColorStop(0.65, '#273446');
-    ribGrad.addColorStop(1, '#161e29');
-    ctx.fillStyle = ribGrad;
-    ctx.fillRect(x, 0, 24, h);
-
-    const bGrad = bCtx.createLinearGradient(x, 0, x + 24, 0);
-    bGrad.addColorStop(0, 'rgb(65,65,65)');
-    bGrad.addColorStop(0.45, 'rgb(200,200,200)');
-    bGrad.addColorStop(1, 'rgb(65,65,65)');
-    bCtx.fillStyle = bGrad;
-    bCtx.fillRect(x, 0, 24, h);
-  }
-
-  // Horizontal panel seams & rivets
-  [128, 256, 384].forEach((y) => {
-    ctx.fillStyle = '#111822';
-    ctx.fillRect(0, y - 3, w, 6);
-    bCtx.fillStyle = 'rgb(40,40,40)';
-    bCtx.fillRect(0, y - 3, w, 6);
-
-    for (let x = 12; x < w; x += 48) {
-      ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
-      ctx.fillRect(x, y - 10, 4, 4);
-      ctx.fillRect(x, y + 6, 4, 4);
-    }
-  });
-
-  // Lower grime weathering + caution stencil band
-  const grime = ctx.createLinearGradient(0, h * 0.65, 0, h);
-  grime.addColorStop(0, 'rgba(8, 12, 18, 0)');
-  grime.addColorStop(1, 'rgba(8, 12, 18, 0.65)');
-  ctx.fillStyle = grime;
-  ctx.fillRect(0, h * 0.65, w, h * 0.35);
-
-  ctx.fillStyle = team === 'CT' ? 'rgba(56, 189, 248, 0.42)' : 'rgba(245, 158, 11, 0.42)';
-  ctx.fillRect(0, h - 54, w, 12);
-
-  // Stenciled hangar bay number
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
-  ctx.font = 'bold 42px monospace';
-  ctx.fillText('BAY-04', 44, 198);
-  ctx.font = 'bold 18px monospace';
-  ctx.fillText('STRIKE OPS SECTOR // RESTRICTED', 44, 226);
-
-  const map = new THREE.CanvasTexture(cColor);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.anisotropy = Math.max(1, maxAniso);
-
-  const bumpMap = new THREE.CanvasTexture(cBump);
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.magFilter = THREE.LinearFilter;
-  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
-  bumpMap.anisotropy = Math.max(1, maxAniso);
-
-  return { map, bumpMap };
-}
-
-function createSteelBeamPBR(maxAniso: number): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const w = 256;
-  const h = 512;
-  const cColor = document.createElement('canvas');
-  cColor.width = w;
-  cColor.height = h;
-  const ctx = cColor.getContext('2d')!;
-
-  const cBump = document.createElement('canvas');
-  cBump.width = w;
-  cBump.height = h;
-  const bCtx = cBump.getContext('2d')!;
-
-  ctx.fillStyle = '#1c2533';
-  ctx.fillRect(0, 0, w, h);
-  bCtx.fillStyle = 'rgb(126,126,126)';
-  bCtx.fillRect(0, 0, w, h);
-
-  // Brushed industrial grain & flange edges
-  for (let i = 0; i < 2000; i++) {
-    const px = (i * 41) % w;
-    const py = (i * 113) % h;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.1)';
-    ctx.fillRect(px, py, 2, 6);
-  }
-
-  // Bolted splice plates & rivets
-  [90, 250, 410].forEach((y) => {
-    ctx.fillStyle = '#141b26';
-    ctx.fillRect(0, y, w, 26);
-    bCtx.fillStyle = 'rgb(185,185,185)';
-    bCtx.fillRect(0, y, w, 26);
-    for (let x = 22; x < w; x += 42) {
-      ctx.fillStyle = 'rgba(148,163,184,0.4)';
-      ctx.beginPath();
-      ctx.arc(x, y + 13, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
-
-  // Base caution stripe at bottom of steel column
-  ctx.fillStyle = '#b45309';
-  for (let x = -40; x < w + 40; x += 36) {
-    ctx.beginPath();
-    ctx.moveTo(x, h);
-    ctx.lineTo(x + 18, h);
-    ctx.lineTo(x + 36, h - 42);
-    ctx.lineTo(x + 18, h - 42);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  const map = new THREE.CanvasTexture(cColor);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.anisotropy = Math.max(1, maxAniso);
-
-  const bumpMap = new THREE.CanvasTexture(cBump);
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.magFilter = THREE.LinearFilter;
-  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
-  bumpMap.anisotropy = Math.max(1, maxAniso);
-
-  return { map, bumpMap };
-}
-
-function createMilitaryCratePBR(maxAniso: number): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const cColor = document.createElement('canvas');
-  cColor.width = size;
-  cColor.height = size;
-  const ctx = cColor.getContext('2d')!;
-
-  const cBump = document.createElement('canvas');
-  cBump.width = size;
-  cBump.height = size;
-  const bCtx = cBump.getContext('2d')!;
-
-  ctx.fillStyle = '#3c4936';
-  ctx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(126,126,126)';
-  bCtx.fillRect(0, 0, size, size);
-
-  // Horizontal wooden/composite slats
-  for (let y = 0; y < size; y += 42) {
-    ctx.fillStyle = '#293225';
-    ctx.fillRect(0, y, size, 4);
-    bCtx.fillStyle = 'rgb(52,52,52)';
-    bCtx.fillRect(0, y, size, 5);
-  }
-
-  // Outer reinforced brace border
-  ctx.strokeStyle = '#2a3326';
-  ctx.lineWidth = 22;
-  ctx.strokeRect(11, 11, size - 22, size - 22);
-  bCtx.strokeStyle = 'rgb(195,195,195)';
-  bCtx.lineWidth = 22;
-  bCtx.strokeRect(11, 11, size - 22, size - 22);
-
-  // Military stencil markings
-  ctx.fillStyle = 'rgba(245, 196, 81, 0.72)';
-  ctx.font = 'bold 26px monospace';
-  ctx.fillText('5.56 NATO', 48, 108);
-  ctx.font = 'bold 16px monospace';
-  ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
-  ctx.fillText('ORDNANCE // LOT-16', 44, 138);
-  ctx.fillRect(44, 154, 168, 4);
-  ctx.fillText('FRAGILE - THIS SIDE UP', 44, 180);
-
-  const map = new THREE.CanvasTexture(cColor);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.anisotropy = Math.max(1, maxAniso);
-
-  const bumpMap = new THREE.CanvasTexture(cBump);
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.magFilter = THREE.LinearFilter;
-  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
-  bumpMap.anisotropy = Math.max(1, maxAniso);
-
-  return { map, bumpMap };
-}
-
-function createConcreteBarrierPBR(maxAniso: number): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-} {
-  const size = 256;
-  const cColor = document.createElement('canvas');
-  cColor.width = size;
-  cColor.height = size;
-  const ctx = cColor.getContext('2d')!;
-
-  const cBump = document.createElement('canvas');
-  cBump.width = size;
-  cBump.height = size;
-  const bCtx = cBump.getContext('2d')!;
-
-  ctx.fillStyle = '#6c665b';
-  ctx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(128,128,128)';
-  bCtx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 2400; i++) {
-    const px = (i * 59) % size;
-    const py = (i * 103) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
-    ctx.fillRect(px, py, 2, 2);
-    bCtx.fillStyle = i % 2 === 0 ? 'rgb(162,162,162)' : 'rgb(94,94,94)';
-    bCtx.fillRect(px, py, 2, 2);
-  }
-
-  // Hazard stripe band along top
-  ctx.fillStyle = '#d97706';
-  for (let x = -32; x < size + 32; x += 32) {
-    ctx.beginPath();
-    ctx.moveTo(x, 42);
-    ctx.lineTo(x + 16, 42);
-    ctx.lineTo(x + 28, 12);
-    ctx.lineTo(x + 12, 12);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  const map = new THREE.CanvasTexture(cColor);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.anisotropy = Math.max(1, maxAniso);
-
-  const bumpMap = new THREE.CanvasTexture(cBump);
-  bumpMap.colorSpace = THREE.NoColorSpace;
-  bumpMap.magFilter = THREE.LinearFilter;
-  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
-  bumpMap.anisotropy = Math.max(1, maxAniso);
-
-  return { map, bumpMap };
-}
-
 function makePlateCarrierGeo(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
   const hw = width * 0.5;
   const hh = height * 0.5;
@@ -844,623 +552,6 @@ function makePlateCarrierGeo(width: number, height: number, depth: number): THRE
   return geo;
 }
 
-function createTwilightSkyTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#070e1b');
-  grad.addColorStop(0.32, '#102036');
-  grad.addColorStop(0.5, '#223855');
-  grad.addColorStop(0.62, '#694a39');
-  grad.addColorStop(0.72, '#a35d31');
-  grad.addColorStop(0.84, '#1a222d');
-  grad.addColorStop(1.0, '#090d14');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  const sunGlow = ctx.createRadialGradient(w * 0.5, h * 0.67, 12, w * 0.5, h * 0.67, 260);
-  sunGlow.addColorStop(0, 'rgba(255, 196, 124, 0.38)');
-  sunGlow.addColorStop(1, 'rgba(255, 196, 124, 0)');
-  ctx.fillStyle = sunGlow;
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.fillStyle = '#0e1520';
-  const horizonY = h * 0.67;
-  let x = 0;
-  let seed = 17;
-  while (x < w) {
-    seed = (seed * 16807) % 2147483647;
-    const bw = 22 + (seed % 46);
-    seed = (seed * 16807) % 2147483647;
-    const bh = 12 + (seed % 44);
-    ctx.fillRect(x, horizonY - bh, bw, bh + 50);
-    if (seed % 5 === 0) {
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.6)';
-      ctx.fillRect(x + 6, horizonY - bh + 6, 4, 3);
-      ctx.fillStyle = '#0e1520';
-    }
-    x += bw + 4;
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-function createHangarFloorPBR(maxAniso: number): {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
-  const size = 512;
-  const cColor = document.createElement('canvas');
-  cColor.width = size;
-  cColor.height = size;
-  const ctx = cColor.getContext('2d')!;
-
-  const cBump = document.createElement('canvas');
-  cBump.width = size;
-  cBump.height = size;
-  const bCtx = cBump.getContext('2d')!;
-
-  const cRough = document.createElement('canvas');
-  cRough.width = size;
-  cRough.height = size;
-  const rCtx = cRough.getContext('2d')!;
-
-  ctx.fillStyle = '#1b2330';
-  ctx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(132,132,132)';
-  bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(138,138,138)';
-  rCtx.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 3600; i++) {
-    const px = (i * 73) % size;
-    const py = (i * 139) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.038)' : 'rgba(0,0,0,0.09)';
-    ctx.fillRect(px, py, 2, 2);
-    bCtx.fillStyle = i % 2 === 0 ? 'rgb(156,156,156)' : 'rgb(106,106,106)';
-    bCtx.fillRect(px, py, 2, 2);
-  }
-
-  // Polished tactical hangar epoxy reflection puddles
-  for (let p = 0; p < 6; p++) {
-    const rx = ((p * 173 + 64) % 420) + 46;
-    const ry = ((p * 251 + 92) % 420) + 46;
-    const rg = rCtx.createRadialGradient(rx, ry, 8, rx, ry, 88);
-    rg.addColorStop(0, 'rgb(38,38,38)');
-    rg.addColorStop(1, 'rgba(145,145,145,0)');
-    rCtx.fillStyle = rg;
-    rCtx.beginPath();
-    rCtx.arc(rx, ry, 88, 0, Math.PI * 2);
-    rCtx.fill();
-  }
-
-  ctx.strokeStyle = 'rgba(8, 12, 18, 0.84)';
-  ctx.lineWidth = 4;
-  bCtx.strokeStyle = 'rgb(45,45,45)';
-  bCtx.lineWidth = 5;
-  for (let k = 0; k <= size; k += 128) {
-    [ctx, bCtx].forEach((c) => {
-      c.beginPath();
-      c.moveTo(k, 0);
-      c.lineTo(k, size);
-      c.moveTo(0, k);
-      c.lineTo(size, k);
-      c.stroke();
-    });
-  }
-
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.34)';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([18, 14]);
-  ctx.strokeRect(18, 18, size - 36, size - 36);
-  ctx.setLineDash([]);
-
-  const setup = (c: HTMLCanvasElement, isColor: boolean) => {
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.wrapS = THREE.RepeatWrapping;
-    t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(5, 5);
-    t.magFilter = THREE.LinearFilter;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.anisotropy = Math.max(1, maxAniso);
-    return t;
-  };
-
-  return {
-    map: setup(cColor, true),
-    bumpMap: setup(cBump, false),
-    roughnessMap: setup(cRough, false),
-  };
-}
-
-function createSnowflakeTexture(): THREE.CanvasTexture {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-  grad.addColorStop(0.55, 'rgba(226, 232, 240, 0.72)');
-  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function buildHangarBackdrop(
-  team: TeamId,
-  maxAniso: number
-): {
-  group: THREE.Group;
-  accentStripMat: THREE.MeshBasicMaterial;
-  beamMat: THREE.MeshBasicMaterial;
-  wallMat: THREE.MeshStandardMaterial;
-  dustPoints: THREE.Points;
-  dustGeo: THREE.BufferGeometry;
-  snowPoints: THREE.Points;
-  snowGeo: THREE.BufferGeometry;
-  dispose: () => void;
-} {
-  const group = new THREE.Group();
-  const geos: THREE.BufferGeometry[] = [];
-  const mats: THREE.Material[] = [];
-  const texs: THREE.Texture[] = [];
-
-  // 1. Panoramic twilight sky dome
-  const skyTex = createTwilightSkyTexture();
-  texs.push(skyTex);
-  const skyGeo = new THREE.SphereGeometry(26, 36, 20);
-  const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
-  geos.push(skyGeo);
-  mats.push(skyMat);
-  group.add(new THREE.Mesh(skyGeo, skyMat));
-
-  // 2. High-detail concrete hangar deck floor with real bump & roughness PBR
-  const floorPBR = createHangarFloorPBR(maxAniso);
-  texs.push(floorPBR.map, floorPBR.bumpMap, floorPBR.roughnessMap);
-  const floorGeo = new THREE.CircleGeometry(15, 48);
-  const floorMat = new THREE.MeshStandardMaterial({
-    map: floorPBR.map,
-    bumpMap: floorPBR.bumpMap,
-    bumpScale: 0.018,
-    roughnessMap: floorPBR.roughnessMap,
-    roughness: 0.56,
-    metalness: 0.24,
-  });
-  geos.push(floorGeo);
-  mats.push(floorMat);
-  const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-  floorMesh.rotation.x = -Math.PI / 2;
-  floorMesh.position.y = -0.145;
-  floorMesh.receiveShadow = true;
-  group.add(floorMesh);
-
-  // Subtle floor perimeter warning ring around the podium
-  const floorRingGeo = new THREE.RingGeometry(1.55, 1.62, 64);
-  const floorRingMat = new THREE.MeshBasicMaterial({
-    color: 0xf59e0b,
-    transparent: true,
-    opacity: 0.28,
-    side: THREE.DoubleSide,
-  });
-  geos.push(floorRingGeo);
-  mats.push(floorRingMat);
-  const floorRing = new THREE.Mesh(floorRingGeo, floorRingMat);
-  floorRing.rotation.x = -Math.PI / 2;
-  floorRing.position.y = -0.14;
-  group.add(floorRing);
-
-  // Volumetric overhead spotlight cone aligned to overhead rig -> podium
-  const coneTex = createSpotlightConeTexture();
-  texs.push(coneTex);
-  const beamGeo = new THREE.CylinderGeometry(0.24, 1.62, 4.7, 32, 1, true);
-  const beamMat = new THREE.MeshBasicMaterial({
-    map: coneTex,
-    color: team === 'CT' ? 0xbae6fd : 0xfde68a,
-    transparent: true,
-    opacity: 0.085,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  geos.push(beamGeo);
-  mats.push(beamMat);
-  const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-  beamMesh.position.set(0.08, 2.38, 0.14);
-  beamMesh.rotation.z = 0.035;
-  beamMesh.rotation.x = -0.04;
-  group.add(beamMesh);
-
-  // 3. Textured Structural Hangar Bay Columns, Corrugated Cladding & Overhead Gantry Trusses
-  const steelPBR = createSteelBeamPBR(maxAniso);
-  const wallPBR = createCorrugatedWallPBR(team, maxAniso);
-  const concretePBR = createConcreteBarrierPBR(maxAniso);
-  const cratePBR = createMilitaryCratePBR(maxAniso);
-  texs.push(
-    steelPBR.map,
-    steelPBR.bumpMap,
-    wallPBR.map,
-    wallPBR.bumpMap,
-    concretePBR.map,
-    concretePBR.bumpMap,
-    cratePBR.map,
-    cratePBR.bumpMap
-  );
-
-  const steelMat = new THREE.MeshStandardMaterial({
-    map: steelPBR.map,
-    bumpMap: steelPBR.bumpMap,
-    bumpScale: 0.025,
-    roughness: 0.38,
-    metalness: 0.72,
-  });
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: wallPBR.map,
-    bumpMap: wallPBR.bumpMap,
-    bumpScale: 0.032,
-    roughness: 0.48,
-    metalness: 0.58,
-  });
-  const concreteBarrierMat = new THREE.MeshStandardMaterial({
-    map: concretePBR.map,
-    bumpMap: concretePBR.bumpMap,
-    bumpScale: 0.03,
-    roughness: 0.88,
-    metalness: 0.05,
-  });
-  const crateMat = new THREE.MeshStandardMaterial({
-    map: cratePBR.map,
-    bumpMap: cratePBR.bumpMap,
-    bumpScale: 0.025,
-    roughness: 0.78,
-    metalness: 0.08,
-  });
-  const crateStripeMat = new THREE.MeshStandardMaterial({
-    color: 0xd97706,
-    roughness: 0.45,
-    metalness: 0.25,
-  });
-  const accentStripMat = new THREE.MeshBasicMaterial({
-    color: team === 'CT' ? 0x38bdf8 : 0xf59e0b,
-  });
-  const lampLensMat = new THREE.MeshBasicMaterial({
-    color: 0xfff7ed,
-  });
-  mats.push(
-    steelMat,
-    wallMat,
-    concreteBarrierMat,
-    crateMat,
-    crateStripeMat,
-    accentStripMat,
-    lampLensMat
-  );
-
-  const pillarGeo = new THREE.BoxGeometry(0.46, 6.2, 0.58);
-  const crossBeamGeo = new THREE.BoxGeometry(4.2, 0.36, 0.4);
-  const stripGeo = new THREE.BoxGeometry(0.1, 2.8, 0.08);
-  const backPanelGeo = new THREE.BoxGeometry(3.8, 3.8, 0.24);
-  const rafterGeo = new THREE.BoxGeometry(0.24, 0.28, 6.2);
-  geos.push(pillarGeo, crossBeamGeo, stripGeo, backPanelGeo, rafterGeo);
-
-  const bayRadius = 7.4;
-  const numBays = 10;
-  for (let i = 0; i < numBays; i++) {
-    const angle = (i / numBays) * Math.PI * 2;
-    const px = Math.sin(angle) * bayRadius;
-    const pz = Math.cos(angle) * bayRadius;
-
-    const pillar = new THREE.Mesh(pillarGeo, steelMat);
-    pillar.position.set(px, 2.95, pz);
-    pillar.rotation.y = angle;
-    group.add(pillar);
-
-    const strip = new THREE.Mesh(stripGeo, accentStripMat);
-    strip.position.set(
-      Math.sin(angle) * (bayRadius - 0.32),
-      2.1,
-      Math.cos(angle) * (bayRadius - 0.32)
-    );
-    strip.rotation.y = angle;
-    group.add(strip);
-
-    const beam = new THREE.Mesh(crossBeamGeo, steelMat);
-    beam.position.set(
-      Math.sin(angle + 0.31) * (bayRadius - 0.2),
-      5.75,
-      Math.cos(angle + 0.31) * (bayRadius - 0.2)
-    );
-    beam.rotation.y = angle + 0.31;
-    group.add(beam);
-
-    if (i % 2 === 0) {
-      const rafter = new THREE.Mesh(rafterGeo, steelMat);
-      rafter.position.set(Math.sin(angle) * 4.2, 5.2, Math.cos(angle) * 4.2);
-      rafter.rotation.y = angle;
-      rafter.rotation.x = 0.14;
-      group.add(rafter);
-    }
-
-    const isRearArch = pz < -4.5 && Math.abs(px) < 4.2;
-    if (!isRearArch && i % 2 === 0) {
-      const panel = new THREE.Mesh(backPanelGeo, wallMat);
-      panel.position.set(
-        Math.sin(angle + 0.31) * (bayRadius + 0.35),
-        1.75,
-        Math.cos(angle + 0.31) * (bayRadius + 0.35)
-      );
-      panel.rotation.y = angle + 0.31;
-      group.add(panel);
-    }
-  }
-
-  // Overhead Central Spotlight Rig / Truss & Lamp Cans above the Podium
-  const trussRingGeo = new THREE.TorusGeometry(0.95, 0.065, 10, 32);
-  const lampCanGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.26, 14);
-  const lampLensGeo = new THREE.CircleGeometry(0.155, 14);
-  geos.push(trussRingGeo, lampCanGeo, lampLensGeo);
-
-  const trussRing = new THREE.Mesh(trussRingGeo, steelMat);
-  trussRing.rotation.x = Math.PI / 2;
-  trussRing.position.set(0.08, 4.72, 0.14);
-  group.add(trussRing);
-
-  [
-    [0.2, 4.66, 0.48],
-    [-0.52, 4.66, -0.22],
-    [0.58, 4.66, -0.18],
-  ].forEach(([lx, ly, lz]) => {
-    const can = new THREE.Mesh(lampCanGeo, steelMat);
-    can.position.set(lx, ly, lz);
-    can.lookAt(0, 0.6, 0);
-    can.rotateX(Math.PI / 2);
-    group.add(can);
-
-    const lens = new THREE.Mesh(lampLensGeo, lampLensMat);
-    lens.position.set(lx, ly - 0.13, lz);
-    lens.rotation.x = Math.PI / 2;
-    group.add(lens);
-  });
-
-  // 4. Tactical Mid-ground Armory Props (Stenciled Military Cases, Steel Ammo Crates & Barriers)
-  const crateGeo = new THREE.BoxGeometry(1.12, 0.88, 1.12);
-  const crateFrameTopGeo = new THREE.BoxGeometry(1.18, 0.1, 1.18);
-  const crateFrameBotGeo = new THREE.BoxGeometry(1.18, 0.12, 1.18);
-  const crateLatchGeo = new THREE.BoxGeometry(0.16, 0.22, 1.16);
-  const barrierGeo = new THREE.BoxGeometry(2.1, 0.62, 0.48);
-  const barrierTopGeo = new THREE.BoxGeometry(2.1, 0.28, 0.28);
-  geos.push(crateGeo, crateFrameTopGeo, crateFrameBotGeo, crateLatchGeo, barrierGeo, barrierTopGeo);
-
-  const darkTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x1e242b,
-    roughness: 0.44,
-    metalness: 0.55,
-  });
-  mats.push(darkTrimMat);
-
-  const crateSpots: [number, number, number, number][] = [
-    [-3.4, -0.14 + 0.44, -3.5, 0.28],
-    [-4.3, -0.14 + 0.44, -2.5, -0.18],
-    [-3.7, -0.14 + 1.32, -3.3, 0.08],
-    [3.6, -0.14 + 0.44, -3.2, -0.34],
-    [4.4, -0.14 + 0.44, -2.1, 0.22],
-    [-3.1, -0.14 + 0.44, 3.8, 0.42],
-    [3.4, -0.14 + 0.44, 3.5, -0.25],
-  ];
-  crateSpots.forEach(([cx, cy, cz, ry]) => {
-    const crate = new THREE.Mesh(crateGeo, crateMat);
-    crate.position.set(cx, cy, cz);
-    crate.rotation.y = ry;
-    crate.castShadow = true;
-    crate.receiveShadow = true;
-    group.add(crate);
-
-    const topRim = new THREE.Mesh(crateFrameTopGeo, darkTrimMat);
-    topRim.position.set(cx, cy + 0.4, cz);
-    topRim.rotation.y = ry;
-    group.add(topRim);
-
-    const botRim = new THREE.Mesh(crateFrameBotGeo, darkTrimMat);
-    botRim.position.set(cx, cy - 0.38, cz);
-    botRim.rotation.y = ry;
-    group.add(botRim);
-
-    const latch = new THREE.Mesh(crateLatchGeo, crateStripeMat);
-    latch.position.set(cx, cy + 0.22, cz);
-    latch.rotation.y = ry;
-    group.add(latch);
-  });
-
-  const barrierSpots: [number, number, number, number][] = [
-    [-2.4, -0.14 + 0.31, -4.8, 0.32],
-    [2.5, -0.14 + 0.31, -4.7, -0.28],
-  ];
-  barrierSpots.forEach(([bx, by, bz, ry]) => {
-    const barrier = new THREE.Mesh(barrierGeo, concreteBarrierMat);
-    barrier.position.set(bx, by, bz);
-    barrier.rotation.y = ry;
-    barrier.receiveShadow = true;
-    group.add(barrier);
-
-    const bTop = new THREE.Mesh(barrierTopGeo, concreteBarrierMat);
-    bTop.position.set(bx, by + 0.44, bz);
-    bTop.rotation.y = ry;
-    bTop.receiveShadow = true;
-    group.add(bTop);
-  });
-
-  // 5. Subdued Tactical Winter Pine & Hard-Shell Weapon Pelican Cases
-  const treeBaseX = 2.15;
-  const treeBaseZ = -2.45;
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x1b3425, roughness: 0.88, metalness: 0.02 });
-  const pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xd9e2ec, roughness: 0.82, metalness: 0.02 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x473020, roughness: 0.9, metalness: 0.02 });
-  const pelicanOliveMat = new THREE.MeshStandardMaterial({ color: 0x363f30, roughness: 0.62, metalness: 0.14 });
-  const pelicanTanMat = new THREE.MeshStandardMaterial({ color: 0x625846, roughness: 0.62, metalness: 0.14 });
-  mats.push(pineMat, pineSnowMat, trunkMat, pelicanOliveMat, pelicanTanMat);
-
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.52, 8);
-  const tier1Geo = new THREE.ConeGeometry(0.92, 1.15, 10);
-  const tier2Geo = new THREE.ConeGeometry(0.72, 0.98, 10);
-  const tier3Geo = new THREE.ConeGeometry(0.48, 0.8, 10);
-  const snowCapGeo = new THREE.ConeGeometry(0.5, 0.34, 10);
-  geos.push(trunkGeo, tier1Geo, tier2Geo, tier3Geo, snowCapGeo);
-
-  const trunkMesh = new THREE.Mesh(trunkGeo, trunkMat);
-  trunkMesh.position.set(treeBaseX, -0.14 + 0.26, treeBaseZ);
-  group.add(trunkMesh);
-
-  const t1 = new THREE.Mesh(tier1Geo, pineMat);
-  t1.position.set(treeBaseX, -0.14 + 0.92, treeBaseZ);
-  group.add(t1);
-
-  const t2 = new THREE.Mesh(tier2Geo, pineMat);
-  t2.position.set(treeBaseX, -0.14 + 1.56, treeBaseZ);
-  group.add(t2);
-
-  const t3 = new THREE.Mesh(tier3Geo, pineMat);
-  t3.position.set(treeBaseX, -0.14 + 2.12, treeBaseZ);
-  group.add(t3);
-
-  const cap = new THREE.Mesh(snowCapGeo, pineSnowMat);
-  cap.position.set(treeBaseX, -0.14 + 2.38, treeBaseZ);
-  group.add(cap);
-
-  // Warm tungsten bay marker beacons
-  const bulbGeo = new THREE.BoxGeometry(0.12, 0.08, 0.08);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
-  geos.push(bulbGeo);
-  mats.push(bulbMat);
-  const lobbyBeacons = new THREE.InstancedMesh(bulbGeo, bulbMat, numBays);
-  const bDummy = new THREE.Object3D();
-  for (let i = 0; i < numBays; i++) {
-    const angle = (i / numBays) * Math.PI * 2;
-    const rad = bayRadius - 0.34;
-    bDummy.position.set(Math.sin(angle) * rad, 3.65, Math.cos(angle) * rad);
-    bDummy.rotation.set(0, angle, 0);
-    bDummy.scale.setScalar(1);
-    bDummy.updateMatrix();
-    lobbyBeacons.setMatrixAt(i, bDummy.matrix);
-  }
-  lobbyBeacons.instanceMatrix.needsUpdate = true;
-  lobbyBeacons.computeBoundingSphere();
-  group.add(lobbyBeacons);
-
-  // Hard-shell rifle Pelican cases flanking the stage
-  const caseBodyGeo = new THREE.BoxGeometry(0.86, 0.26, 0.44);
-  const caseLidGeo = new THREE.BoxGeometry(0.88, 0.07, 0.46);
-  const caseStrapGeo = new THREE.BoxGeometry(0.08, 0.34, 0.47);
-  geos.push(caseBodyGeo, caseLidGeo, caseStrapGeo);
-
-  const casePlacements: [number, number, number, number, boolean][] = [
-    [1.68, -0.14 + 0.13, -1.78, 0.35, true],
-    [1.72, -0.14 + 0.42, -1.76, 0.18, false],
-    [-1.88, -0.14 + 0.13, -1.92, -0.4, true],
-    [-2.25, -0.14 + 0.13, -1.48, 0.22, false],
-  ];
-  casePlacements.forEach(([gx, gy, gz, ry, isOlive]) => {
-    const cMat = isOlive ? pelicanOliveMat : pelicanTanMat;
-    const body = new THREE.Mesh(caseBodyGeo, cMat);
-    body.position.set(gx, gy, gz);
-    body.rotation.y = ry;
-    body.receiveShadow = true;
-    group.add(body);
-
-    const lid = new THREE.Mesh(caseLidGeo, cMat);
-    lid.position.set(gx, gy + 0.15, gz);
-    lid.rotation.y = ry;
-    group.add(lid);
-
-    [-0.24, 0.24].forEach((off) => {
-      const s = new THREE.Mesh(caseStrapGeo, darkTrimMat);
-      s.position.set(gx + Math.cos(ry) * off, gy + 0.01, gz - Math.sin(ry) * off);
-      s.rotation.y = ry;
-      group.add(s);
-    });
-  });
-
-  // 6. Floating Dust / Ember Particles around the spotlight stage
-  const dustCount = 62;
-  const positions = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) {
-    const ang = (i / dustCount) * Math.PI * 2 * 3;
-    const rad = 0.75 + ((i * 37) % 100) * 0.036;
-    positions[i * 3] = Math.cos(ang) * rad;
-    positions[i * 3 + 1] = ((i * 53) % 100) * 0.032;
-    positions[i * 3 + 2] = Math.sin(ang) * rad;
-  }
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const dustMat = new THREE.PointsMaterial({
-    color: 0xfde68a,
-    size: 0.036,
-    transparent: true,
-    opacity: 0.56,
-    depthWrite: false,
-  });
-  mats.push(dustMat);
-  const dustPoints = new THREE.Points(dustGeo, dustMat);
-  group.add(dustPoints);
-
-  // 7. Toggleable Falling 3D Snow in the Lobby
-  const snowTex = createSnowflakeTexture();
-  texs.push(snowTex);
-  const snowCount = 135;
-  const snowPos = new Float32Array(snowCount * 3);
-  for (let i = 0; i < snowCount; i++) {
-    snowPos[i * 3] = (((i * 79) % 200) / 200 - 0.5) * 9.5;
-    snowPos[i * 3 + 1] = ((i * 43) % 100) * 0.042;
-    snowPos[i * 3 + 2] = (((i * 113) % 200) / 200 - 0.5) * 8.5 - 0.8;
-  }
-  const snowGeo = new THREE.BufferGeometry();
-  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-  const snowMat = new THREE.PointsMaterial({
-    map: snowTex,
-    color: 0xf8fafc,
-    size: 0.11,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-  });
-  mats.push(snowMat);
-  const snowPoints = new THREE.Points(snowGeo, snowMat);
-  group.add(snowPoints);
-
-  return {
-    group,
-    accentStripMat,
-    beamMat,
-    wallMat,
-    dustPoints,
-    dustGeo,
-    snowPoints,
-    snowGeo,
-    dispose: () => {
-      geos.forEach((g) => g.dispose());
-      dustGeo.dispose();
-      snowGeo.dispose();
-      mats.forEach((m) => m.dispose());
-      texs.forEach((t) => t.dispose());
-    },
-  };
-}
-
 function buildOperativeWithWeapon(
   team: TeamId,
   weaponId: SkinWeaponId,
@@ -1469,6 +560,10 @@ function buildOperativeWithWeapon(
 ): {
   root: THREE.Group;
   upperBody: THREE.Group;
+  weaponMount: THREE.Group;
+  baseWeaponPosY: number;
+  baseWeaponRotX: number;
+  baseWeaponRotZ: number;
   updateWeaponEffect?: (elapsedSec: number) => void;
   dispose: () => void;
 } {
@@ -1824,6 +919,10 @@ function buildOperativeWithWeapon(
   return {
     root,
     upperBody,
+    weaponMount,
+    baseWeaponPosY: weaponMount.position.y,
+    baseWeaponRotX: weaponMount.rotation.x,
+    baseWeaponRotZ: weaponMount.rotation.z,
     updateWeaponEffect: builtWeapon.updateEffect,
     dispose: () => {
       builtWeapon.dispose();
@@ -1838,21 +937,18 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
   team,
   weaponId,
   skin,
-  snowEnabled = true,
   paused = false,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const holderRef = useRef<THREE.Group | null>(null);
   const builtRef = useRef<ReturnType<typeof buildOperativeWithWeapon> | null>(null);
   const ringMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
-  const backdropStripMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
-  const beamMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const outerRingMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const backdropRef = useRef<DesertLobbyBackdrop | null>(null);
   const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const kickerLightRef = useRef<THREE.DirectionalLight | null>(null);
   const podiumSpotRef = useRef<THREE.SpotLight | null>(null);
   const maxAnisoRef = useRef(4);
-  const snowEnabledRef = useRef(snowEnabled);
-  snowEnabledRef.current = snowEnabled;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const resumeLoopRef = useRef<(() => void) | null>(null);
@@ -1872,11 +968,11 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x131b28);
-    scene.fog = new THREE.FogExp2(0x161f2d, 0.036);
+    scene.background = new THREE.Color(0xcde2f2);
+    scene.fog = new THREE.FogExp2(0xead6b6, 0.022);
 
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 60);
-    camera.position.set(0.0, 1.24, 3.95);
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 90);
+    camera.position.set(0.0, 1.24, 4.1);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -1884,7 +980,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.02;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
@@ -1892,112 +988,109 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     container.appendChild(renderer.domElement);
     maxAnisoRef.current = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-    const ambient = new THREE.AmbientLight(0xd8e2ee, 0.52);
-    scene.add(ambient);
+    // Crisp IBL reflections for weapon finishes, visors, and metallic platform trim
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    pmremGenerator.dispose();
 
-    const hemi = new THREE.HemisphereLight(0xcbd5e1, 0x201c18, 0.72);
+    // Cool sky / warm desert sand hemisphere bounce
+    const hemi = new THREE.HemisphereLight(0xa4d2ff, 0xc79a63, 0.92);
     scene.add(hemi);
 
-    // Warm front-right tactical key light casting soft studio ground & boot shadows
-    const keyLight = new THREE.DirectionalLight(0xffe6c0, 1.45);
-    keyLight.position.set(2.5, 4.3, 3.0);
+    // Warm golden Mediterranean sunlight key light casting soft ground & boot shadows
+    const keyLight = new THREE.DirectionalLight(0xffebc8, 2.25);
+    keyLight.position.set(4.5, 6.2, 4.2);
     keyLight.castShadow = !isSoftwareGl;
     if (keyLight.castShadow) {
       keyLight.shadow.mapSize.set(1024, 1024);
       keyLight.shadow.camera.near = 0.5;
-      keyLight.shadow.camera.far = 14;
-      const d = 1.7;
+      keyLight.shadow.camera.far = 26;
+      const d = 8.5;
       keyLight.shadow.camera.left = -d;
       keyLight.shadow.camera.right = d;
       keyLight.shadow.camera.top = d;
       keyLight.shadow.camera.bottom = -d;
-      keyLight.shadow.bias = -0.0004;
+      keyLight.shadow.bias = -0.0005;
     }
     scene.add(keyLight);
 
-    // Overhead Dramatic Podium Spotlight casting operative & boot shadows downward
+    // Overhead Podium Accent Fill highlighting operative gear
     const spotTarget = new THREE.Object3D();
     spotTarget.position.set(0, 0.45, 0);
     scene.add(spotTarget);
 
-    const podiumSpot = new THREE.SpotLight(0xfff4df, 18, 12, 0.42, 0.72, 1.5);
-    podiumSpot.position.set(0.22, 4.65, 0.48);
+    const podiumSpot = new THREE.SpotLight(0xfff6e3, 14, 14, 0.48, 0.72, 1.4);
+    podiumSpot.position.set(0.3, 4.8, 1.2);
     podiumSpot.target = spotTarget;
-    podiumSpot.castShadow = !isSoftwareGl;
-    if (podiumSpot.castShadow) {
-      podiumSpot.shadow.mapSize.set(1024, 1024);
-      podiumSpot.shadow.camera.near = 1.1;
-      podiumSpot.shadow.camera.far = 9.0;
-      podiumSpot.shadow.bias = -0.0004;
-    }
     scene.add(podiumSpot);
     podiumSpotRef.current = podiumSpot;
 
-    // Dual Rim Lights separating operative shoulders, helmet & rifle from hangar backdrop
-    const rimLight = new THREE.DirectionalLight(team === 'CT' ? 0x38bdf8 : 0xfb923c, 1.65);
-    rimLight.position.set(-2.6, 2.65, -2.5);
+    // Subtle rim lights separating operative silhouette from warm sandstone towers
+    const rimLight = new THREE.DirectionalLight(team === 'CT' ? 0x19bceb : 0xffc928, 1.35);
+    rimLight.position.set(-3.2, 2.8, -2.8);
     scene.add(rimLight);
     rimLightRef.current = rimLight;
 
-    const kickerLight = new THREE.DirectionalLight(team === 'CT' ? 0x93c5fd : 0xfcd34d, 1.05);
-    kickerLight.position.set(2.6, 2.25, -2.35);
+    const kickerLight = new THREE.DirectionalLight(0xffe4b5, 0.85);
+    kickerLight.position.set(3.2, 2.3, -2.6);
     scene.add(kickerLight);
     kickerLightRef.current = kickerLight;
 
-    // 360-degree Tactical Operations Hangar Environment Backdrop
-    const hangar = buildHangarBackdrop(team, maxAnisoRef.current);
-    backdropStripMatRef.current = hangar.accentStripMat;
-    beamMatRef.current = hangar.beamMat;
-    scene.add(hangar.group);
+    // 360-degree Sunlit Mediterranean Desert Military Base Environment
+    const desertBackdrop = buildDesertLobbyBackdrop(team, maxAnisoRef.current);
+    backdropRef.current = desertBackdrop;
+    scene.add(desertBackdrop.group);
 
-    // Multi-tiered Textured Spotlight Podium
+    // Multi-tiered Circular Illuminated Navy / Yellow / Blue Platform
     const stageGroup = new THREE.Group();
     const deckPBR = createPodiumDeckPBR(maxAnisoRef.current);
     const hazardTex = createHazardChevronTexture(maxAnisoRef.current);
     const spotPoolTex = createSpotlightPoolTexture();
 
-    const pedBaseGeo = new THREE.CylinderGeometry(1.04, 1.18, 0.06, 40);
+    const pedBaseGeo = new THREE.CylinderGeometry(1.12, 1.26, 0.065, 48);
     const pedBaseMat = new THREE.MeshStandardMaterial({
-      color: 0x121923,
-      roughness: 0.46,
-      metalness: 0.58,
+      color: 0x111827,
+      roughness: 0.44,
+      metalness: 0.62,
     });
     const pedBaseMesh = new THREE.Mesh(pedBaseGeo, pedBaseMat);
     pedBaseMesh.position.y = -0.11;
     pedBaseMesh.receiveShadow = true;
     stageGroup.add(pedBaseMesh);
 
-    const pedCollarGeo = new THREE.CylinderGeometry(0.92, 1.03, 0.055, 40);
+    const pedCollarGeo = new THREE.CylinderGeometry(0.96, 1.09, 0.055, 48);
     const pedCollarMat = new THREE.MeshStandardMaterial({
       map: hazardTex,
-      roughness: 0.62,
-      metalness: 0.24,
+      roughness: 0.56,
+      metalness: 0.28,
     });
     const pedCollarMesh = new THREE.Mesh(pedCollarGeo, pedCollarMat);
-    pedCollarMesh.position.y = -0.058;
+    pedCollarMesh.position.y = -0.056;
     pedCollarMesh.receiveShadow = true;
     stageGroup.add(pedCollarMesh);
 
-    const pedGeo = new THREE.CylinderGeometry(0.86, 0.91, 0.036, 40);
+    const pedGeo = new THREE.CylinderGeometry(0.88, 0.94, 0.036, 48);
     const pedMat = new THREE.MeshStandardMaterial({
       map: deckPBR.map,
       bumpMap: deckPBR.bumpMap,
       bumpScale: 0.015,
       roughnessMap: deckPBR.roughnessMap,
-      roughness: 0.42,
-      metalness: 0.68,
+      roughness: 0.4,
+      metalness: 0.72,
     });
     const pedMesh = new THREE.Mesh(pedGeo, pedMat);
     pedMesh.position.y = -0.018;
     pedMesh.receiveShadow = true;
     stageGroup.add(pedMesh);
 
-    const ringGeo = new THREE.RingGeometry(0.84, 0.885, 64);
+    const accentHex = team === 'CT' ? 0x19bceb : 0xffc928;
+    const ringGeo = new THREE.RingGeometry(0.84, 0.895, 64);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: team === 'CT' ? 0x38bdf8 : 0xf59e0b,
+      color: accentHex,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.96,
     });
     ringMatRef.current = ringMat;
     const ringMesh = new THREE.Mesh(ringGeo, ringMat);
@@ -2005,8 +1098,21 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     ringMesh.position.y = 0.002;
     stageGroup.add(ringMesh);
 
-    // Subtle illuminated spotlight pool on podium surface
-    const poolGeo = new THREE.PlaneGeometry(1.75, 1.75);
+    const outerRingGeo = new THREE.RingGeometry(1.18, 1.24, 64);
+    const outerRingMat = new THREE.MeshBasicMaterial({
+      color: team === 'CT' ? 0x19bceb : 0xffc928,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.55,
+    });
+    outerRingMatRef.current = outerRingMat;
+    const outerRingMesh = new THREE.Mesh(outerRingGeo, outerRingMat);
+    outerRingMesh.rotation.x = -Math.PI / 2;
+    outerRingMesh.position.y = -0.132;
+    stageGroup.add(outerRingMesh);
+
+    // Subtle warm illuminated spotlight pool on podium surface
+    const poolGeo = new THREE.PlaneGeometry(1.85, 1.85);
     const poolMat = new THREE.MeshBasicMaterial({
       map: spotPoolTex,
       transparent: true,
@@ -2020,7 +1126,7 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
 
     // Ambient stance occlusion shadow directly beneath operative
     const shadowTex = createContactShadowTexture();
-    const shadowGeo = new THREE.PlaneGeometry(1.12, 0.94);
+    const shadowGeo = new THREE.PlaneGeometry(1.16, 0.96);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
@@ -2089,9 +1195,6 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       frameId = window.setTimeout(poll, 5);
     };
 
-    const dustAttr = hangar.dustGeo.getAttribute('position') as THREE.BufferAttribute;
-    const snowAttr = hangar.snowGeo.getAttribute('position') as THREE.BufferAttribute;
-
     const tick = () => {
       if (disposed || pausedRef.current) {
         loopActive = false;
@@ -2099,28 +1202,24 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       }
       loopActive = true;
       const elapsed = (performance.now() - startTime) * 0.001;
+
       if (builtRef.current) {
-        builtRef.current.upperBody.position.y = 0.88 + Math.sin(elapsed * 2.0) * 0.011;
-        builtRef.current.updateWeaponEffect?.(elapsed);
+        const b = builtRef.current;
+        // Natural breathing, torso sway, and subtle weapon bob
+        b.upperBody.position.y = 0.88 + Math.sin(elapsed * 1.9) * 0.012;
+        b.upperBody.rotation.y = -0.22 + Math.sin(elapsed * 0.72) * 0.032;
+        b.upperBody.rotation.z = Math.sin(elapsed * 0.95) * 0.009;
+        b.weaponMount.position.y = b.baseWeaponPosY + Math.sin(elapsed * 1.9 + 0.45) * 0.008;
+        b.weaponMount.rotation.x = b.baseWeaponRotX + Math.sin(elapsed * 1.35) * 0.016;
+        b.weaponMount.rotation.z = b.baseWeaponRotZ + Math.cos(elapsed * 0.9) * 0.01;
+        b.updateWeaponEffect?.(elapsed);
       }
 
-      const arr = dustAttr.array as Float32Array;
-      for (let i = 0; i < arr.length; i += 3) {
-        arr[i + 1] += 0.0032;
-        if (arr[i + 1] > 2.9) arr[i + 1] = 0.05;
+      if (outerRingMatRef.current) {
+        outerRingMatRef.current.opacity = 0.42 + Math.sin(elapsed * 2.2) * 0.16;
       }
-      dustAttr.needsUpdate = true;
 
-      hangar.snowPoints.visible = snowEnabledRef.current;
-      if (snowEnabledRef.current) {
-        const sArr = snowAttr.array as Float32Array;
-        for (let i = 0; i < sArr.length; i += 3) {
-          sArr[i + 1] -= 0.013;
-          sArr[i] += Math.sin(elapsed * 1.4 + i) * 0.0022;
-          if (sArr[i + 1] < -0.1) sArr[i + 1] = 4.2;
-        }
-        snowAttr.needsUpdate = true;
-      }
+      desertBackdrop.update(elapsed);
 
       controls.update();
       renderer.render(scene, camera);
@@ -2167,7 +1266,9 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
         builtRef.current.dispose();
         builtRef.current = null;
       }
-      hangar.dispose();
+      backdropRef.current = null;
+      desertBackdrop.dispose();
+      envRT.dispose();
       deckPBR.map.dispose();
       deckPBR.bumpMap.dispose();
       deckPBR.roughnessMap.dispose();
@@ -2181,6 +1282,8 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
       pedMat.dispose();
       ringGeo.dispose();
       ringMat.dispose();
+      outerRingGeo.dispose();
+      outerRingMat.dispose();
       poolGeo.dispose();
       poolMat.dispose();
       shadowTex.dispose();
@@ -2207,24 +1310,22 @@ export const LobbyCharacter3D: React.FC<LobbyCharacter3DProps> = ({
     holder.add(built.root);
     builtRef.current = built;
 
-    const accentHex = team === 'CT' ? 0x38bdf8 : 0xf59e0b;
+    const accentHex = team === 'CT' ? 0x19bceb : 0xffc928;
     if (ringMatRef.current) {
       ringMatRef.current.color.setHex(accentHex);
     }
-    if (backdropStripMatRef.current) {
-      backdropStripMatRef.current.color.setHex(accentHex);
+    if (outerRingMatRef.current) {
+      outerRingMatRef.current.color.setHex(accentHex);
     }
-    if (beamMatRef.current) {
-      beamMatRef.current.color.setHex(team === 'CT' ? 0xbae6fd : 0xfde68a);
-    }
+    backdropRef.current?.setTeamAccent(team);
     if (rimLightRef.current) {
-      rimLightRef.current.color.setHex(team === 'CT' ? 0x38bdf8 : 0xfb923c);
+      rimLightRef.current.color.setHex(accentHex);
     }
     if (kickerLightRef.current) {
-      kickerLightRef.current.color.setHex(team === 'CT' ? 0x93c5fd : 0xfcd34d);
+      kickerLightRef.current.color.setHex(team === 'CT' ? 0xbae6fd : 0xffe4b5);
     }
     if (podiumSpotRef.current) {
-      podiumSpotRef.current.color.setHex(team === 'CT' ? 0xf0f9ff : 0xfff4df);
+      podiumSpotRef.current.color.setHex(team === 'CT' ? 0xf0f9ff : 0xfff6e3);
     }
   }, [team, weaponId, skin]);
 

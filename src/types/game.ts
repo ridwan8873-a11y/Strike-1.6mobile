@@ -1,6 +1,6 @@
 export type TeamId = 'CT' | 'T';
 
-export type GameMode = 'bomb' | 'deathmatch';
+export type GameMode = 'bomb' | 'deathmatch' | 'ctf' | 'domination';
 
 export type MapId =
   | 'dust_line'

@@ -33,6 +33,9 @@ export const PATCH_NOTES_1_2: { title: string; detail: string }[] = [
 export const HERO_IMAGE_URL = '/src/assets/images/hero_cs_mobile_1796290628946.jpg';
 export const APP_ICON_URL = '/src/assets/images/app_icon_cs_1796290630050.jpg';
 
+export const DUST_LINE_DAY_IMAGE_URL = '/src/assets/images/map_dust_line_day_1798017426596.jpg';
+export const DUST_LINE_NIGHT_IMAGE_URL = '/src/assets/images/map_dust_line_night_1798017426409.jpg';
+
 export const MAPS: MapInfo[] = [
   {
     id: 'dust_line',
@@ -41,7 +44,7 @@ export const MAPS: MapInfo[] = [
     environment: 'Rotasi Acak Siang & Malam (Senter Kepala) · PBR Sandstone · Jalur A/B Terbuka',
     description:
       'Peta taktis Dust Line bergrafis HD PBR: setiap pertandingan memilih secara acak versi Siang gurun cerah atau versi Malam gelap gulita tanpa lampu peta dengan senter taktis di atas kepala.',
-    image: '/assets/map_dust_line_thumb.svg',
+    image: DUST_LINE_DAY_IMAGE_URL,
     recommendedMode: 'Mode Bom C4 5v5',
   },
 ];

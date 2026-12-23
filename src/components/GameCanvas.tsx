@@ -2239,7 +2239,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             headshot: isHeadshot,
           });
         } else {
-          if (matchConfig.gameMode === 'deathmatch') {
+          if (matchConfig.gameMode !== 'bomb') {
             if (attackerTeam === 'CT') ctScore += 1;
             else tScore += 1;
           }
@@ -2302,7 +2302,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         const killerBot = bots.find((b) => b.name === attackerName);
         if (killerBot) killerBot.kills += 1;
-        if (matchConfig.gameMode === 'deathmatch') {
+        if (matchConfig.gameMode !== 'bomb') {
           if (attackerTeam === 'CT') ctScore += 1;
           else tScore += 1;
         }
@@ -3542,7 +3542,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             }
             playerState.velY = 0;
             playerState.onGround = true;
-          } else if (!isMp && matchConfig.gameMode === 'deathmatch' && playerState.respawnTimer <= 0) {
+          } else if (!isMp && matchConfig.gameMode !== 'bomb' && playerState.respawnTimer <= 0) {
             spawnPlayer();
           }
           triggerRadio('Mode Spectator Nonaktif — Kembali ke Posisi Aman');
@@ -4387,7 +4387,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
         } else {
           if (currentWeaponModel) currentWeaponModel.group.visible = false;
-          if (!isMp && matchConfig.gameMode === 'deathmatch') {
+          if (!isMp && matchConfig.gameMode !== 'bomb') {
             playerState.respawnTimer -= dt;
             if (playerState.respawnTimer <= 0) {
               spawnPlayer();
@@ -4719,7 +4719,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         if (!isMp || isMpHost) {
           bots.forEach((bot, idx) => {
             if (!bot.alive) {
-              if (matchConfig.gameMode === 'deathmatch') {
+              if (matchConfig.gameMode !== 'bomb') {
                 bot.respawnTimer -= dt;
                 if (bot.respawnTimer <= 0) {
                   const spawns = bot.team === 'CT' ? builtMap.ctSpawns : builtMap.tSpawns;
@@ -7384,8 +7384,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#161b17] p-5">
             <h3 className="font-display text-lg font-bold text-stone-100">Menu Pertandingan</h3>
             <p className="mt-1 text-xs text-stone-400">
-              {currentMapDisplayName} · {hud.gameMode === 'bomb' ? 'Mode Bom C4' : 'Deathmatch'} · Tim{' '}
-              {matchConfig.team}
+              {currentMapDisplayName} ·{' '}
+              {hud.gameMode === 'bomb'
+                ? 'Bomb Defusal'
+                : hud.gameMode === 'ctf'
+                  ? 'Capture the Flag'
+                  : hud.gameMode === 'domination'
+                    ? 'Sector Domination'
+                    : 'Team Deathmatch'}{' '}
+              · Tim {matchConfig.team}
             </p>
             <div className="mt-4 flex flex-col gap-2.5">
               <button

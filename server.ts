@@ -153,6 +153,11 @@ function safeDifficulty(raw: unknown): BotDifficulty {
   return raw === 'easy' || raw === 'hard' ? raw : 'normal';
 }
 
+function safeGameMode(raw: unknown): GameMode {
+  if (raw === 'deathmatch' || raw === 'ctf' || raw === 'domination') return raw;
+  return 'bomb';
+}
+
 function safeWsSend(ws: WebSocket, payload: string): boolean {
   if (ws.readyState !== WebSocket.OPEN) return false;
   try {
@@ -513,7 +518,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     const isPrivate = Boolean(msg.isPrivate);
     const password = msg.password ? String(msg.password).trim().slice(0, 20) : null;
     const safeMapId = resolveMapId(msg.mapId);
-    const safeMode: GameMode = msg.gameMode === 'deathmatch' ? 'deathmatch' : 'bomb';
+    const safeMode: GameMode = safeGameMode(msg.gameMode);
     const safeDiff = safeDifficulty(msg.difficulty);
 
     const member: InternalMember = {
@@ -737,7 +742,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
       disconnectedAt: null,
       kills: 0,
       deaths: 0,
-      alive: room.status === 'waiting' || room.gameMode === 'deathmatch' || room.freezeTimeSec > 0,
+      alive: room.status === 'waiting' || room.gameMode !== 'bomb' || room.freezeTimeSec > 0,
       hp: 100,
       armor: 100,
       weaponId: assignedTeam === 'CT' ? 'm4a1' : 'ak47',
@@ -812,7 +817,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     const p = msg.patch;
     if (p.name !== undefined) room.name = sanitizeName(p.name, room.name);
     if (p.mapId) room.mapId = resolveMapId(p.mapId);
-    if (p.gameMode) room.gameMode = p.gameMode === 'deathmatch' ? 'deathmatch' : 'bomb';
+    if (p.gameMode) room.gameMode = safeGameMode(p.gameMode);
     if (p.maxPlayers !== undefined) {
       room.maxPlayers = clamp(Math.round(Number(p.maxPlayers) || 10), Math.max(2, room.members.length), 10);
     }
@@ -1017,7 +1022,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
 
       handleBombDropOnDeath(room, target);
 
-      if (room.gameMode === 'deathmatch') {
+      if (room.gameMode !== 'bomb') {
         if (member.team === 'CT') room.ctScore += 1;
         else room.tScore += 1;
         if (room.ctScore >= room.targetKills) room.matchWinner = 'CT';
@@ -1074,7 +1079,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
 
       handleBombDropOnDeath(room, member);
 
-      if (room.gameMode === 'deathmatch') {
+      if (room.gameMode !== 'bomb') {
         if (msg.attackerTeam === 'CT') room.ctScore += 1;
         else room.tScore += 1;
         if (room.ctScore >= room.targetKills) room.matchWinner = 'CT';
@@ -1248,7 +1253,7 @@ function handleMessage(client: ClientConn, msg: ClientToServerMessage): void {
     const killerMember = room.members.find((m) => m.id === msg.killerId);
     if (killerMember) killerMember.kills += 1;
 
-    if (room.gameMode === 'deathmatch') {
+    if (room.gameMode !== 'bomb') {
       if (msg.killerTeam === 'CT') room.ctScore += 1;
       else room.tScore += 1;
       if (room.ctScore >= room.targetKills) room.matchWinner = 'CT';

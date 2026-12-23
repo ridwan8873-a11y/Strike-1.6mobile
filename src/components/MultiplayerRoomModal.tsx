@@ -25,6 +25,7 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { playVoiceNoteAudio } from '../audio/voiceNote';
 import { MAPS, resolveMapId } from '../data/gameData';
+import { GAME_MODE_META } from '../data/lobbyMeta';
 import {
   DEFAULT_MASTER_SERVER,
   isNativeApkRuntime,
@@ -721,8 +722,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                         className="rounded border border-[#525f48] bg-[#1a1e16] px-2 py-0.5 text-xs text-white"
                       >
                         <option value="all">Semua Mode</option>
-                        <option value="bomb">Bom C4 (Defusal)</option>
-                        <option value="deathmatch">Deathmatch (FFA)</option>
+                        <option value="bomb">Bomb Defusal (C4)</option>
+                        <option value="deathmatch">Team Deathmatch</option>
+                        <option value="ctf">Capture the Flag</option>
+                        <option value="domination">Sector Domination</option>
                       </select>
                     </div>
 
@@ -860,7 +863,7 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
 
                               {/* Game / Mode */}
                               <td className="px-2 py-1 text-[#9fb090] hidden sm:table-cell truncate">
-                                {r.gameMode === 'bomb' ? 'Bomb Defusal' : 'Deathmatch'}
+                                {GAME_MODE_META[r.gameMode]?.label || 'Bomb Defusal'}
                               </td>
 
                               {/* Map */}
@@ -1151,8 +1154,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                         onChange={(e) => setCreateMode(e.target.value as GameMode)}
                         className="w-full rounded border border-[#525f48] bg-[#141810] px-3 py-2 text-xs font-bold text-white outline-none focus:border-amber-400"
                       >
-                        <option value="bomb">Bom C4 (Defusal)</option>
-                        <option value="deathmatch">Deathmatch (FFA)</option>
+                        <option value="bomb">Bomb Defusal (C4)</option>
+                        <option value="deathmatch">Team Deathmatch</option>
+                        <option value="ctf">Capture the Flag</option>
+                        <option value="domination">Sector Domination</option>
                       </select>
                     </div>
                   </div>
@@ -1353,8 +1358,10 @@ export const MultiplayerRoomModal: React.FC<MultiplayerRoomModalProps> = ({
                   }
                   className="rounded border border-[#525f48] bg-[#141810] px-2 py-1 text-xs font-bold text-white disabled:opacity-60"
                 >
-                  <option value="bomb">Bom C4</option>
-                  <option value="deathmatch">Deathmatch</option>
+                  <option value="bomb">Bomb Defusal</option>
+                  <option value="deathmatch">Team Deathmatch</option>
+                  <option value="ctf">Capture the Flag</option>
+                  <option value="domination">Sector Domination</option>
                 </select>
 
                 <button

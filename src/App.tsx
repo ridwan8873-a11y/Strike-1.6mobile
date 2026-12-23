@@ -15,6 +15,8 @@ import {
   DEFAULT_WINTER_OPS_STATE,
   loadWinterOpsState,
   saveWinterOpsState,
+  WINTER_DAILY_MISSIONS,
+  WINTER_LOGIN_REWARDS,
   WINTER_OPS_STORAGE_KEY,
 } from './data/winterOpsData';
 import { mpClient } from './network/multiplayerClient';
@@ -267,7 +269,17 @@ export default function App() {
     [matchConfig.mapId]
   );
 
-  const claimableEventCount = 0;
+  const claimableEventCount =
+    WINTER_LOGIN_REWARDS.filter(
+      (r) =>
+        r.day <= winterOpsState.unlockedLoginDays &&
+        !winterOpsState.claimedLoginDays.includes(r.day)
+    ).length +
+    WINTER_DAILY_MISSIONS.filter(
+      (m) =>
+        (winterOpsState.missionCounters[m.metric] || 0) >= m.target &&
+        !winterOpsState.claimedMissionIds.includes(m.id)
+    ).length;
 
   const [startInSpectator, setStartInSpectator] = useState(false);
 
@@ -347,6 +359,10 @@ export default function App() {
           inviteRoomCode={inviteRoomCode}
           onStartMultiplayerMatch={handleStartMultiplayerMatch}
           winterOpsState={winterOpsState}
+          onUpdateWinterOps={(next) => {
+            userEditedRef.current.progress = true;
+            setWinterOpsState(next);
+          }}
           onOpenWinterOps={() => {}}
           claimableEventCount={claimableEventCount}
         />
